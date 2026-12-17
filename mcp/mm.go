@@ -227,7 +227,7 @@ func init() {
 
 	reg(&tool{Name: "mm_play", Title: "음악 틀기 (MineMusic)",
 		Desc: "MineMusic 에서 곡을 틂 (창이 없으면 열림). 사용자가 틀어 달라고 할 때만 쓸 것. " +
-			"songs 를 주면 그 곡들로 재생 목록을 바꿔 start 번째부터(mode=replace), 지금 곡 다음에(mode=next) 또는 맨 뒤에(mode=queue) 넣음. list_id 를 주면 그 리스트 전체를 재생.",
+			"songs 를 주면 그 곡들로 재생 목록을 바꿔 start 번째부터(mode=replace), 지금 곡 다음에(mode=next) 또는 맨 뒤에(mode=queue) 넣음. list_id 를 주면 그 리스트 전체를 재생하고 창에 그 리스트 화면을 보여 줌 (리스트를 만들어 틀 때는 mm_list_edit 다음 list_id 로 부를 것).",
 		Props: []prop{songsProp, {Name: "list_id", Type: "string", Desc: "리스트 전체 재생 ('my' = 내 리스트)"}, {Name: "start", Type: "integer", Desc: "몇 번째 곡부터 (0부터, 기본 0)"},
 			{Name: "mode", Type: "string", Enum: []string{"replace", "next", "queue"}}, pNightOK},
 		run: mmPlay})
@@ -404,13 +404,21 @@ func mmListEdit(a argMap) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// 창이 열려 있으면 리스트를 다시 읽게 (닫혀 있으면 보내지 않음: 보내면 창이 열림)
-	if appMM.uiOpen() {
-		appMM.cmd(map[string]any{"c": "lists"})
-	}
 	out := map[string]any{"result": msg}
-	if nid := mstr(r, "id"); nid != "" {
-		out["id"] = nid
+	if nid := mstr(r, "id"); nid != "" && op == "create" {
+		id = nid
+	}
+	if op != "delete" {
+		out["id"] = id
+	}
+	// 창이 열려 있으면 고친 리스트 화면을 보여 줌 (닫혀 있으면 보내지 않음: 보내면 창이 열림)
+	if appMM.uiOpen() {
+		if op == "delete" {
+			appMM.cmd(map[string]any{"c": "lists"})
+		} else {
+			appMM.cmd(map[string]any{"c": "showList", "id": id})
+			out["shown"] = "MineMusic 창에 이 리스트를 띄웠습니다"
+		}
 	}
 	return ok(out)
 }
@@ -476,6 +484,9 @@ func mmPlay(a argMap) ([]any, error) {
 	wasOpen := appMM.uiOpen()
 	if err := appMM.cmd(map[string]any{"c": "load", "songs": songs, "queue": queue, "i": st}); err != nil {
 		return nil, err
+	}
+	if lid := a.str("list_id"); lid != "" { // 리스트를 틀면 그 리스트 화면도 함께
+		appMM.cmd(map[string]any{"c": "showList", "id": lid})
 	}
 	msg := fmt.Sprintf("MineMusic 에서 '%s - %s'부터 %d곡을 틉니다", mstr(songs[st], "artist"), mstr(songs[st], "title"), len(songs))
 	if !wasOpen {

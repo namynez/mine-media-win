@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.36 (MineMedia MCP 1단계 포함) · PC 리모컨 1.2.3 · 트레이 1.0.4
+- PC 묶음 2.1.37 (MineMedia MCP 1단계 포함) · PC 리모컨 1.2.3 · 트레이 1.0.4
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -67,6 +67,11 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
   - 글꼴 그리기용으로 third_party 에 x/image 의 font·font/sfnt·font/opentype·vector, x/text 의 encoding·charmap·transform 일부를 들여옴 (go.mod replace).
 - 설치 파일: 'Claude 연결 (MineMedia MCP)' 항목(기본 켬, 설치만 하고 등록은 사용자가), `Claude 연결 사용법.txt`. 워크플로가 mcp 를 콘솔로 빌드(-H windowsgui 없이). setver.sh suite 가 mcp 버전도 바꿈.
 - 리눅스에서 확인: 세 앱 + MCP 를 띄우고 stdio로 모든 사진 도구, 목록 고치기, 상태, playwright 로 연 화면에 td_open(해시 바뀜)·mm_play·mm_control(볼륨) 확인, td_scenes 는 가짜 스토리보드로 확인. 유튜브·멜론은 작업 공간에서 막혀 실제 검색·자막·댓글·장면·한 장은 PC에서 확인 필요.
+
+## 2026-12-17 MCP 실기기 첫 사용 뒤 (PC 2.1.37)
+- 실기기에서 됨: Claude 데스크톱 등록·bridge(클라우드 대화에서 mcp__remote-devices__minemedia__*), td_search·td_open·td_list_edit(만든 목록은 `#/mylist/<id>` 로 띄움), photo_list·photo_show·photo_view·photo_edit, mm_search·mm_list_edit·mm_play.
+- MineMusic 리모컨 명령 `showList`(id): 리스트를 다시 읽고 '내 리스트' 탭에서 그 리스트를 보여 줌. MCP: mm_play(list_id) 는 틀면서 리스트 화면도, mm_list_edit 는 창이 열려 있으면 고친 리스트 화면을 띄움. (kpopplayer/web/index.html 이라 안드로이드 MineMusic 에도 들어가지만 해 없음, 다음에 안드로이드 사본 맞출 때 같이)
+- 사용자 요청 대기/후보: '사진 폴더'·'바탕 화면' 같은 말(또는 ~\Pictures)을 경로로 알아듣기(물어봤지만 답 없음), 머리카락 정리 같은 생성 편집은 4단계(먼저 할지 물어봄).
 
 ## 남은 것
 - **MCP 1단계 실기기 확인**: 설치 → 시작 메뉴 'Claude에 연결' → Claude 앱 다시 켬 → 도구 목록에 minemedia. 확인할 것: td_search·td_transcript·td_comments·td_scenes·td_frame(처음 ffmpeg 받기), 앱이 창 없이 켜지는지(--mcp)와 MCP가 꺼진 뒤 몇 분 뒤 저절로 꺼지는지, td_open·mm_play 때 창이 뜨는지, 클라우드 대화에서 PC 연결 bridge로 보이는지.
