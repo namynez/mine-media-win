@@ -14,6 +14,7 @@ import (
 )
 
 const (
+	idAIProg  = 89
 	idAIOff   = 90
 	idAIStart = 91
 	idAIWin0  = 100 // 100..129 = 창

@@ -185,6 +185,17 @@ def get_model(name, loader, heavy=True):
         return obj
 
 
+def dir_bytes(d):
+    n = 0
+    for dp, _, fs in os.walk(d):
+        for f in fs:
+            try:
+                n += os.path.getsize(os.path.join(dp, f))
+            except OSError:
+                pass
+    return n
+
+
 def free_gb(dev=0):
     try:
         t = torch_()
@@ -1324,8 +1335,23 @@ def task_warmup(j, a):
                "lama": load_lama, "scrfd": load_scrfd, "qwenedit": load_qwenedit}
     loaders.update(WARM_EXTRA)
     done, errors = [], {}
+    mdir = os.path.join(ROOT, "models")
+    base_b = [dir_bytes(mdir)]
+    cur = {"n": "", "i": 0}
+    stop = threading.Event()
+    KO = {"whisper": "받아 적기", "ast": "소리 분류", "clap": "말로 소리 찾기", "siglip": "장면·사진 찾기", "cutout": "배경 분리", "lama": "지우기",
+          "scrfd": "얼굴 찾기", "arcface": "얼굴 알아보기", "esrgan": "사진 키우기", "dino": "물건 찾기", "tts": "음성 합성", "llm": "번역·글자 읽기",
+          "qwenedit": "생성 편집 (가장 큼)"}
+
+    def sizer():  # 받은 양을 함께 보여 줌 (트레이 진행 창)
+        while not stop.wait(5):
+            got = (dir_bytes(mdir) - base_b[0]) / 2**30
+            if cur["n"]:
+                j["msg"] = "받는 중: %s (%d/%d) · 이번에 받은 양 %.1fGB" % (KO.get(cur["n"], cur["n"]), cur["i"] + 1, len(names), max(0.0, got))
+    threading.Thread(target=sizer, daemon=True).start()
     for i, n in enumerate(names):
-        prog(j, i / max(1, len(names)), "받는 중: %s (%d/%d)" % (n, i + 1, len(names)))
+        cur["n"], cur["i"] = n, i
+        prog(j, i / max(1, len(names)), "받는 중: %s (%d/%d)" % (KO.get(n, n), i + 1, len(names)))
         if FAKE:
             done.append(n)
             continue
@@ -1339,6 +1365,7 @@ def task_warmup(j, a):
         except Exception as e:
             errors[n] = friendly(e)
             log("warmup", n, "실패", repr(e))
+    stop.set()
     if a.get("marker"):
         try:
             old = json.load(open(os.path.join(ROOT, "prefetch-done.json"), encoding="utf-8")).get("done") or []

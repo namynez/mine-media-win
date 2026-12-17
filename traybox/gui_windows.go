@@ -245,6 +245,9 @@ func trunc(s string, n int) string {
 }
 
 func wndProc(hwnd, msg, wp, lp uintptr) uintptr {
+	if aiWndMsg(uint32(msg)) {
+		return 0
+	}
 	switch uint32(msg) {
 	case wmTray:
 		switch uint32(lp) & 0xFFFF {
@@ -381,6 +384,9 @@ func showMenu(hwnd uintptr) {
 		appendItem(m, mfGrayed, 0, "설치된 프로그램 없음")
 	}
 	pAppendMenu.Call(m, mfSep, 0, 0)
+	if p := aiCur(); p.Phase != "none" && p.Phase != "" { // AI 받기 진행
+		appendItem(m, mfString, idAIProg, "AI 준비 상태: "+p.Short)
+	}
 	if avail, up, on, wins := aiMenuState(); avail { // 다른 창 실시간 번역 (MineMedia AI)
 		sub, _, _ := pCreateMenu.Call()
 		if !up {

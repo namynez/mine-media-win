@@ -10,3 +10,6 @@ func guiTip(s string)              { logf("tip: %s", s) }
 func guiNotify(title, text string) { logf("notify: %s / %s", title, text); fmt.Print("") }
 func guiQuit()                     {}
 func setRunAtLogin(on bool)        {}
+
+func guiAIShow()   { logf("AI 창: %+v", aiCur()) }
+func guiAIUpdate() {}

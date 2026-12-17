@@ -28,7 +28,7 @@ import (
 
 const (
 	appName    = "MineMediaTray"
-	appVersion = "1.0.5"
+	appVersion = "1.0.6"
 	hostAddr   = "127.0.0.1:37890"
 	trayHeader = "X-MineMedia-Tray"
 )
@@ -258,6 +258,8 @@ func menuPick(id int) {
 		}
 	case id == idQuitMe:
 		quit()
+	case id == idAIProg:
+		guiAIShow()
 	case id >= idAIOff && id < idAIWin0+30:
 		aiPick(id)
 	case id >= 1000:
@@ -294,6 +296,10 @@ func balloonClicked() {
 	k := pending.app
 	pending.app = ""
 	pending.Unlock()
+	if k == "ai" {
+		guiAIShow()
+		return
+	}
 	if a, ok := appByKey(k); ok {
 		go doItem(a, 900)
 	}
@@ -317,6 +323,9 @@ func refreshTip() {
 		} else {
 			lines = append(lines, s.Name)
 		}
+	}
+	if p := aiCur(); p.Phase == "setup" || p.Phase == "models" {
+		lines = append(lines, p.Short)
 	}
 	tip := "MineMedia"
 	switch {
@@ -351,6 +360,9 @@ func watch() {
 		time.Sleep(2 * time.Second) // 툴팁의 상태(오프라인 저장 진행률 등)를 자주 바꿈
 		refreshTip()
 		n := 0
+		if p := aiCur(); p.Phase == "setup" || p.Phase == "models" { // AI 받는 동안은 트레이를 남김 (진행 보기)
+			n++
+		}
 		stateMu.Lock()
 		for _, s := range lastStates {
 			if s.Running {
@@ -447,6 +459,7 @@ func main() {
 	setRunAtLogin(stayOn()) // 실행 파일 위치가 바뀌어도 맞춰 둠
 	logf("%s %s 시작 (설치 폴더 %s, 남기기 %v)", appName, appVersion, baseDir, stayOn())
 	go serve(ln)
+	go aiWatch()
 	go func() {
 		refreshTip()
 		watch()

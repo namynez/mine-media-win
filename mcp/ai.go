@@ -122,6 +122,7 @@ func startAISetup() error {
 	if err != nil {
 		return err
 	}
+	startTray()
 	upd := s.State == "ready" && s.Torch != ""
 	writeAIState(aiState{State: "running", Step: "시작", Version: appVersion, Torch: s.Torch, GPU: s.GPU, Upd: upd})
 	cmd, err := startDetached(exe, filepath.Dir(exe), "--ai-setup")
@@ -146,25 +147,39 @@ func runAISetup() {
 	}
 	prev := readAIState()
 	st := aiState{State: "running", PID: os.Getpid(), Version: appVersion, Torch: prev.Torch, GPU: prev.GPU, Upd: prev.Upd}
+	var stMu sync.Mutex
+	baseStep := ""
 	step := func(p float64, s string) {
+		stMu.Lock()
+		baseStep = s
 		st.Step, st.Progress = s, p
 		writeAIState(st)
+		stMu.Unlock()
 		slog("[%.0f%%] %s", p*100, s)
 	}
 	fail := func(err error) {
+		stMu.Lock()
 		st.State, st.Error = "error", err.Error()
 		writeAIState(st)
+		stMu.Unlock()
 		slog("실패: %v", err)
 	}
-	// 받는 동안 1분마다 살아 있다고 기록 (멈춤 판단용)
+	// 받는 동안 10초마다: 받은 양을 덧붙여 기록 (트레이의 진행 창이 보여 줌, 멈춤 판단에도 씀)
 	stop := make(chan struct{})
 	go func() {
+		start := dirBytes(filepath.Join(dir, "uv-cache")) + dirBytes(filepath.Join(dir, "venv")) + dirBytes(filepath.Join(dir, "python"))
 		for {
 			select {
 			case <-stop:
 				return
-			case <-time.After(60 * time.Second):
+			case <-time.After(10 * time.Second):
+				now := dirBytes(filepath.Join(dir, "uv-cache")) + dirBytes(filepath.Join(dir, "venv")) + dirBytes(filepath.Join(dir, "python"))
+				stMu.Lock()
+				if now > start {
+					st.Step = fmt.Sprintf("%s · 지금까지 %.1fGB", baseStep, float64(now-start)/(1<<30))
+				}
 				writeAIState(st)
+				stMu.Unlock()
 			}
 		}
 	}()
@@ -292,8 +307,10 @@ func runAISetup() {
 		fail(fmt.Errorf("설치 확인에 실패했습니다: %s", tail(out, 400)))
 		return
 	}
+	stMu.Lock()
 	st.State, st.Step, st.Progress, st.Error, st.ReqHash, st.Upd = "ready", "준비 끝", 1, "", aiReqHash(), false
 	writeAIState(st)
+	stMu.Unlock()
 	slog("준비 끝 (torch %s)", okTorch)
 	// 모델 미리 받기 (작은 것부터, 생성 편집은 마지막): 도우미를 켜서 맡기고 끝냄 (도우미가 이어서 받음)
 	if err := aiPrefetch(); err != nil {
@@ -345,6 +362,7 @@ func aiPrefetch() error {
 			}
 		}
 	}
+	startTray()
 	b, _ := json.Marshal(map[string]any{"kind": "warmup", "args": map[string]any{"names": missing, "marker": true}})
 	resp, err := client.Post(aiBase()+"/job", "application/json", bytes.NewReader(b))
 	if err != nil {
@@ -884,4 +902,46 @@ func init() {
 			}
 			return m, nil
 		})
+}
+
+// 폴더 크기 (받은 양 보기용)
+func dirBytes(d string) int64 {
+	var n int64
+	filepath.Walk(d, func(_ string, fi os.FileInfo, err error) error {
+		if err == nil && !fi.IsDir() {
+			n += fi.Size()
+		}
+		return nil
+	})
+	return n
+}
+
+// 트레이(MineMediaTray.exe)를 켬: AI 받기 진행 창·알림을 보여 줌 (이미 켜져 있으면 새로 뜬 것은 바로 끝남)
+func startTray() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	t := filepath.Join(filepath.Dir(exe), "MineMediaTray.exe")
+	if _, err := os.Stat(t); err != nil {
+		return
+	}
+	if cmd, err := startDetached(t, filepath.Dir(t)); err == nil {
+		go cmd.Wait()
+	}
+}
+
+// --ai-prepare: 트레이의 '받기 시작 / 이어 받기' — 실행 환경이 없거나 모자라면 받고, 있으면 남은 모델을 받음
+func runAIPrepare() {
+	if !aiReady() {
+		startAISetup()
+		return
+	}
+	if err := ensureAIServer(); err != nil {
+		logf("--ai-prepare: %v", err)
+		return
+	}
+	if err := aiPrefetch(); err != nil {
+		logf("--ai-prepare 모델: %v", err)
+	}
 }
