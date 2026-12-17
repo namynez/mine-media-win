@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const appVersion = "2.1.49"
+const appVersion = "2.1.50"
 
 var (
 	logger *log.Logger
@@ -139,6 +139,9 @@ func main() {
 			os.Exit(0)
 		case "--version":
 			fmt.Println(appVersion)
+			return
+		case "--ai-code-version": // TubeDeck 이 옛 판 도우미를 알아보는 데 씀
+			fmt.Println(aiCodeVersion())
 			return
 		}
 	}

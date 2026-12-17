@@ -5,12 +5,15 @@ package main
 // 폰 리모컨에서는 막음 (remoteDeny "/api/ai/").
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -21,6 +24,34 @@ var (
 	aiStartMu sync.Mutex
 	aiQuick   = &http.Client{Timeout: 2 * time.Second}
 )
+
+// 켜져 있는 도우미의 코드 판 (꺼져 있으면 "")
+func aiRunningVersion() string {
+	resp, err := aiQuick.Get(aiHelper + "/status")
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var st struct{ Version string }
+	json.NewDecoder(resp.Body).Decode(&st)
+	if st.Version == "" {
+		return "?"
+	}
+	return st.Version
+}
+
+// 설치된 MineMediaMCP.exe 에 든 도우미 코드 판
+func aiWantVersion(exe string) string {
+	cmd := exec.Command(exe, "--ai-code-version")
+	hideWindow(cmd)
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+var aiChecked bool // 이 TubeDeck 이 켜진 뒤 도우미 판을 한 번 맞춰 봤는지
 
 func aiUp() bool {
 	resp, err := aiQuick.Get(aiHelper + "/status")
@@ -43,24 +74,32 @@ func mcpExe() string {
 
 // 도우미를 켬 (최대 90초 기다림)
 func ensureAIHelper() error {
-	if aiUp() {
-		return nil
-	}
 	aiStartMu.Lock()
 	defer aiStartMu.Unlock()
-	if aiUp() {
-		return nil
-	}
 	exe := mcpExe()
+	if aiUp() {
+		if aiChecked || exe == "" {
+			return nil
+		}
+		// 새 판을 설치했는데 옛 판 도우미가 아직 떠 있으면 바꿔 켬 (옛 판 번역 모델 문제가 남지 않게)
+		aiChecked = true
+		want := aiWantVersion(exe)
+		if want == "" || want == aiRunningVersion() {
+			return nil
+		}
+		logf("AI 도우미 판이 달라 다시 켬: %s → %s", aiRunningVersion(), want)
+	}
 	if exe == "" {
 		return errors.New("MineMediaMCP.exe 를 찾지 못했습니다 (MineMedia 설치에서 'AI 앱 연결'을 골라 주세요)")
 	}
+	aiChecked = true
+	want := aiWantVersion(exe)
 	if err := startDetachedArgs(exe, "--ai-serve"); err != nil {
 		return err
 	}
 	for i := 0; i < 180; i++ {
 		time.Sleep(500 * time.Millisecond)
-		if aiUp() {
+		if v := aiRunningVersion(); v != "" && (want == "" || v == want) {
 			return nil
 		}
 	}

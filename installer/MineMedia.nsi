@@ -9,7 +9,7 @@ ${StrStr}
 
 !define APPNAME "MineMedia"
 !define APPTITLE "MineMedia (TubeDeck + MineMusicPlayer + MineImageViewer + PC 리모컨)"
-!define VERSION "2.1.49"
+!define VERSION "2.1.50"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MineMedia"
 
 Name "${APPTITLE}"
@@ -19,7 +19,7 @@ InstallDirRegKey HKLM "Software\MineMedia" "InstallDir"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 BrandingText "MineMedia ${VERSION} · © octopusy"
-VIProductVersion "2.1.49.0"
+VIProductVersion "2.1.50.0"
 VIAddVersionKey /LANG=1042 "ProductName" "${APPTITLE}"
 VIAddVersionKey /LANG=1042 "FileDescription" "TubeDeck · MineMusicPlayer · MineImageViewer · PC 리모컨 설치"
 VIAddVersionKey /LANG=1042 "FileVersion" "${VERSION}"
@@ -54,6 +54,9 @@ VIAddVersionKey /LANG=1042 "CompanyName" "octopusy"
   Pop $0
   Sleep 1500
   ; 트레이를 먼저 닫음 (트레이가 프로그램을 다시 띄우는 일이 없게)
+  ; MineMedia AI 도우미(옛 판 코드로 떠 있으면 새 판이 안 쓰임)도 끔. 다음에 쓸 때 새 판으로 다시 켜짐
+  nsExec::Exec 'powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "try { Invoke-WebRequest -UseBasicParsing -Method Post -TimeoutSec 2 -Uri http://127.0.0.1:37891/quit | Out-Null } catch {}"'
+  Pop $0
   nsExec::Exec 'taskkill /F /IM MineMediaTray.exe'
   Pop $0
   nsExec::Exec 'taskkill /F /IM MineTubeDeck.exe'
