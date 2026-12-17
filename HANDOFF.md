@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.40 (MCP 전용 화면 조작 통로) · PC 리모컨 1.2.3 · 트레이 1.0.4
+- PC 묶음 2.1.41 (생방송 지켜보기·실시간 번역/통역·해설·영상 편집) · PC 리모컨 1.2.3 · 트레이 1.0.4
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,19 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-18 새벽 생방송·통역·편집 (PC 2.1.41) — 사용자: "모두 해줘" (2.1.41 생방송 판 + 2.1.42 편집 판을 한 판으로)
+- 2.1.39 AI 실 PC 확인: 실행 환경 22:04 끝(torch 2.14.1+cu130, RTX 5070 Ti), 모델 8개 22:17 받기·올리기 됨(실제 추론은 아직 안 해 봄). 생방송은 td_frame·자막이 안 돼서 플레이어 장면 저장(td_control snapshot)으로 봄 → 2.1.41에서 고침.
+- AI 도우미 코드가 세 파일: mcp/ai/server.py(기본) + live.py(지켜보기·통역·음성) + edit.py(편집). server.py 가 같은 폴더의 둘을 자기 이름 공간에서 exec. 판(VERSION) = 세 파일 이어 붙인 sha1 앞 12자 (Go aiCodeVersion 과 같게).
+- 라이브러리가 바뀌면(requirements.txt sha1 ≠ setup-state.json req) MCP 가 '--ai-setup' 을 다시 띄워 더 받음 (PyTorch 는 있으면 확인만). 받지 않은 모델은 prefetch-done.json 의 done 에 없는 것만 미리 받음.
+- 새 모델: XTTS v2(coqui-tts 0.28, 음성; transformers 5.27 에서 캐시가 'cache' 로 넘어와 GPT2InferenceModel.forward 를 감쌈, torchcodec 은 설치만 하고 녹음은 soundfile 로 읽음, 긴 글은 문장 단위 90자로 나눠 읽음 — spacy 없이), Qwen3-VL-8B-Instruct 4비트(번역·화면 글자·예/아니오, 안 되면 Qwen2.5-VL-7B → Qwen3-VL-4B), Grounding DINO base(물건·개수), ArcFace w600k_r50(buffalo_l.zip 안, 얼굴 대조; 같은 사람 0.84~0.96, 다른 사람 ~0). 실시간용 모델은 비어 있는 메모리가 많은 그래픽카드에(pick_dev).
+- 지켜보기(live_watch): Python Feed 가 ffmpeg 두 개(화면 1~2장/초 1280x720, 소리 48k)로 TubeDeck 중계 HLS(-live_start_index -1)를 계속 읽음. 조건 face·scene·object·text·ask·sound·speech, 맞으면 사진\MineMedia 지켜보기\… 에 jpg(+소리면 wav) 저장, PowerShell 로 Windows 알림. 도우미가 1분마다 TubeDeck /api/mcp/hold. Claude 꺼도 계속(최대 hours).
+- TubeDeck: /api/mcp/src·/api/mcp/frame 이 생방송이면 HLS 화질 하나(liveVariant)를 TubeDeck 중계로. /api/ai/* → 127.0.0.1:37891 중계(꺼져 있으면 ../MineMediaMCP.exe --ai-serve 로 켬), 폰에서는 막음.
+- 통역(web/aitrans.js, 플레이어 ⚙ '실시간 번역·통역'): 생방송은 captureStream 소리를 16kHz 로 1초씩 /api/ai/live/push → 말 끊어 받아 적기 → 번역 → 자막(+음성). 일반·내 동영상은 도우미가 영상 주소를 90초 앞서 읽어 시각이 정확(ahead). 해설(td_narrate)은 script 모드. 음성이 나오는 동안 v._duck=0.25 (player.js volHook).
+- 편집(video_edit): PC 영상만(유튜브는 파일로 안 만듦). 장면마다 정규화 → xfade/acrossfade → 자막 PNG overlay → 해설 음성 adelay+amix, sidechaincompress 로 원래 소리 줄임, bgm. NVENC 되면 h264_nvenc. 결과 동영상\MineMedia 편집\…mp4 + .srt.
+- 새 도구: live_watch·live_tail·live_translate·td_narrate·ai_look·tts_voices·tts_say·video_info·video_frames·video_edit (MCP 56개).
+- 리눅스 시험: FAKE 모드 전부 + 진짜 SCRFD/ArcFace + 작은 무작위 XTTS(불러오기·목소리 추가·나눠 읽기) + 가짜 생방송 HLS + 브라우저(ahead·stream·script, 메뉴, 소리 줄이기) 통과. Qwen3-VL·DINO·XTTS 진짜 무게는 실 PC에서 처음.
+- 남은 일: 실 PC에서 번역 품질·지연, 통역 음성 목소리(기본 Ana Florence 가 한국어로 자연스러운지 → 다른 기본 목소리 고르기), 지켜보기 기준값(scene 0.1·ask 0.7·sound 0.3) 맞추기.
 
 ## 2026-12-17 밤 MCP 화면 조작 (PC 2.1.40) — 사용자: "마우스로 할 수 있는 거의 모든 동작을 MCP로" + "리모컨 명령 말고"
 - 리모컨(/api/remote/cmd) 안 씀. 앱마다 전용 통로: `/api/mcp/ui/events`(SSE, 창 역할 main|mini), `/api/mcp/ui/call`(MCP→창, 답 올 때까지 대기, 창 없으면 409), `/api/mcp/ui/reply`, `/api/mcp/win?act=show|minimize|fullscreen|mini|mini_only|mini_close`. tubedeck·kpopplayer 의 mcpui.go·mcpwin.go.

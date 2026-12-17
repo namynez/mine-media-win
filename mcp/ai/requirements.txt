@@ -19,3 +19,6 @@ sentencepiece==0.2.3
 protobuf==7.37.0
 gguf==0.19.0
 bitsandbytes==0.51.0
+coqui-tts==0.28.0
+torchcodec==1.0.0
+six==1.17.0

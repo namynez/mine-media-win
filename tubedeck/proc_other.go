@@ -26,6 +26,14 @@ func protectData(d []byte) ([]byte, error)   { return d, nil }
 func unprotectData(d []byte) ([]byte, error) { return d, nil }
 
 func startDetached(path string) error { return exec.Command(path).Start() }
+func startDetachedArgs(path string, args ...string) error {
+	c := exec.Command(path, args...)
+	if err := c.Start(); err != nil {
+		return err
+	}
+	go c.Wait()
+	return nil
+}
 
 func profileProcessRunning(prof string) bool { return false }
 
@@ -53,7 +61,7 @@ type driveInfo struct {
 }
 
 func listDrives() []driveInfo           { return []driveInfo{{Path: "/", Name: "/", Kind: "disk"}} }
-func userPlaces() [][2]string            { return nil }
+func userPlaces() [][2]string           { return nil }
 func isHiddenEntry(fi os.FileInfo) bool { return false }
 
 func bringMainWindowFront() bool { return false }

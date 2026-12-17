@@ -191,6 +191,18 @@ func unprotectData(d []byte) ([]byte, error) {
 	return out.bytes(), nil
 }
 
+func startDetachedArgs(path string, args ...string) error {
+	cmd := exec.Command(path, args...)
+	cmd.Dir = filepath.Dir(path)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createBreakawayFromJob | 0x08000000}
+	if err := cmd.Start(); err != nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
+		return cmd.Start()
+	}
+	go cmd.Wait()
+	return nil
+}
+
 func startDetached(path string) error {
 	cmd := exec.Command(path)
 	cmd.Dir = filepath.Dir(path)
@@ -646,7 +658,9 @@ func knownFolder(g syscall.GUID) string {
 }
 
 func userPlaces() [][2]string {
-	g := func(a uint32, b, c uint16, d [8]byte) syscall.GUID { return syscall.GUID{Data1: a, Data2: b, Data3: c, Data4: d} }
+	g := func(a uint32, b, c uint16, d [8]byte) syscall.GUID {
+		return syscall.GUID{Data1: a, Data2: b, Data3: c, Data4: d}
+	}
 	list := []struct {
 		name string
 		id   syscall.GUID

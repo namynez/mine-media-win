@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const appVersion = "2.1.40"
+const appVersion = "2.1.41"
 
 var (
 	logger *log.Logger
@@ -78,7 +78,12 @@ const serverInstructions = `MineMedia: 이 PC의 TubeDeck(유튜브)·MineMusic(
 - 영상 내용을 볼 때: td_transcript(자막) + td_scenes(장면 미리보기 한 장) → 더 자세히는 td_frame(그 시점 한 장).
 - 이 PC의 AI(그래픽카드): 자막 없는 영상은 media_transcribe, 새소리·차 소리 같은 소리는 media_sounds, 말로 장면 찾기는 media_find, 사진 폴더 말로 찾기는 photo_search,
   배경 분리 photo_cutout, 지우기 photo_erase, 얼굴 가리기 photo_faces, 말로 고치기 photo_genedit. 처음엔 실행 환경·모델을 받느라 오래 걸릴 수 있음(ai_status 로 진행 확인).
-  오래 걸리면 '아직 하는 중'과 id 를 주므로 ai_job 으로 결과를 받을 것. 찾은 장면·소리는 td_frame·photo_view 로 확인한 뒤 알려 줄 것.`
+  오래 걸리면 '아직 하는 중'과 id 를 주므로 ai_job 으로 결과를 받을 것. 찾은 장면·소리는 td_frame·photo_view 로 확인한 뒤 알려 줄 것.
+- 생방송: 지금 화면 td_frame(at 무시), 최근 몇 분 말 live_tail, 계속 지켜보다 알림 live_watch(얼굴·장면·물건·화면 글자·예/아니오·소리·말), 번역 자막·통역 음성 live_translate.
+  live_watch 로 잡힌 화면은 events 로 직접 보고 맞는지 확인해서 알려 줄 것. 얼굴 지켜보기는 사용자가 준 사진의 공인·동의한 사람만.
+- 해설·편집: 유튜브 영상은 td_narrate(보면서 해설 음성 얹기, 파일 안 만듦), PC 영상은 video_info·video_frames 로 보고 video_edit(새 파일). 해설 대본은 Claude 가 쓰고 먼저 사용자에게 보여 줄 것.
+  목소리는 tts_voices (본인·허락받은 목소리만 추가). 저작권 음악을 넣어 내보내지 않음 (사용자 음악은 사용자 책임으로 bgm).
+- 창·화면: app_window(열기·미니·끝내기), app_ui(화면 요소 보고 누르기), td_control·mm_control(재생 세부 조작).`
 
 func main() {
 	debug.SetGCPercent(50)
@@ -111,6 +116,13 @@ func main() {
 			hideConsole()
 			runAISetup()
 			return
+		case "--ai-serve": // AI 도우미만 켜고 끝 (TubeDeck 의 실시간 번역이 부름)
+			hideConsole()
+			if err := ensureAIServer(); err != nil {
+				logf("--ai-serve: %v", err)
+				os.Exit(1)
+			}
+			os.Exit(0)
 		case "--version":
 			fmt.Println(appVersion)
 			return

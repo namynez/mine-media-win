@@ -1068,8 +1068,9 @@ class Player {
     let user = Math.min(1, d.get.call(v) / v._gm);
     Object.defineProperty(v, 'volume', { configurable: true, enumerable: true,
       get: () => user,
-      set: (x) => { x = Math.max(0, Math.min(1, +x || 0)); user = x; d.set.call(v, x * v._gm); } });
-    v._reVol = () => { if (Object.getOwnPropertyDescriptor(v, 'volume')) d.set.call(v, user * v._gm); };
+      set: (x) => { x = Math.max(0, Math.min(1, +x || 0)); user = x; d.set.call(v, x * v._gm * (v._duck > 0 ? v._duck : 1)); } });
+    // _duck: 통역·해설 음성이 나오는 동안 원래 소리를 줄임 (aitrans.js)
+    v._reVol = () => { if (Object.getOwnPropertyDescriptor(v, 'volume')) d.set.call(v, user * v._gm * (v._duck > 0 ? v._duck : 1)); };
   }
   // ---- 소리 없음 감지 ----
   // 몇몇 영상(음악 모음 등)은 빠른 재생 방식(HLS)의 소리가 비어 있음. 화면은 나오는데 6초 넘게 완전히 조용하면
@@ -1222,6 +1223,8 @@ class Player {
         const dl = this.dashLangs();
         if (dl.length > 1) add(`${ic('lang')}오디오 언어<span class="k">${esc((dl.find(x => x.a.id === this.curAud.id) || dl.find(x => x.lang === Player.langOf(this.curAud.lang)) || dl[0]).name)}</span>`, () => this.openMenu('daudio'));
       }
+      if (this.mode === 'main' && this.info && window.AITrans && AITrans.can())
+        add(`${ic('lang')}실시간 번역·통역<span class="k">${AITrans.label(this)}</span>`, () => this.openMenu('aitr'));
       if (this.mode === 'main' && this.info && (this.info.captions || []).length)
         add(`${ic('cc')}자막<span class="k">${this.capCur ? esc(this.capCur.name) : '사용 안 함'}</span>`, () => this.openMenu('cc'));
       if (this.mode === 'main' && typeof Watch !== 'undefined' && Watch.player === this && Watch.deckIt && this.info && Watch.deckIt.id === this.info.id && !this.info.local)
@@ -1295,6 +1298,8 @@ class Player {
         S.captions = true; S.captionLang = c.lang.replace('-orig', ''); saveSettings({ captions: true, captionLang: S.captionLang });
         this.setupCaptions(c); this.closeMenu();
       }, this.capCur && this.capCur.url === c.url ? 'on' : '');
+    } else if (page === 'aitr' && window.AITrans) {
+      AITrans.menu(this, add, head);
     }
     this.el.appendChild(m);
     this.menuEl = m; this.menuOpen = true; this.ui();

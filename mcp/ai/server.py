@@ -10,7 +10,9 @@
 import os, sys, json, time, uuid, hashlib, threading, traceback, subprocess, re, zipfile, shutil, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-VERSION = hashlib.sha1(open(__file__, "rb").read()).hexdigest()[:12]  # 코드가 바뀌면 MCP 가 새로 켬
+HERE = os.path.dirname(os.path.abspath(__file__))
+PARTS = ["live.py", "edit.py"]  # 같은 폴더의 덧붙는 코드 (이 파일의 이름 공간에서 실행)
+VERSION = hashlib.sha1(b"".join(open(os.path.join(HERE, f), "rb").read() for f in ["server.py"] + PARTS if os.path.exists(os.path.join(HERE, f)))).hexdigest()[:12]  # 코드가 바뀌면 MCP 가 새로 켬
 ROOT = os.environ.get("MINEMEDIA_AI_DIR") or os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~/.cache")), "MineMedia", "ai")
 CACHE = os.path.join(ROOT, "cache")
 os.makedirs(CACHE, exist_ok=True)
@@ -127,6 +129,40 @@ def fdtype():
 
 LOADED = {}  # 이름 → (객체, 마지막 사용 시각, 무거움)
 MLOCK = threading.RLock()
+_ULOCKS = {}
+
+
+def use_lock(name):
+    """같은 모델을 여러 곳(일감·지켜보기·통역)이 동시에 쓰지 않게"""
+    with MLOCK:
+        if name not in _ULOCKS:
+            _ULOCKS[name] = threading.Lock()
+        return _ULOCKS[name]
+
+
+def pick_dev():
+    """실시간 일(지켜보기·통역)용 모델을 올릴 그래픽카드: 비어 있는 메모리가 가장 많은 것 (2장이면 나눠 씀)"""
+    if FAKE:
+        return "cpu"
+    t = torch_()
+    if not t.cuda.is_available():
+        return "cpu"
+    best, bf = 0, -1
+    for i in range(t.cuda.device_count()):
+        try:
+            f = t.cuda.mem_get_info(i)[0]
+        except Exception:
+            f = 0
+        if f > bf:
+            best, bf = i, f
+    return "cuda:%d" % best
+
+
+def mdev(m):
+    try:
+        return next(m.parameters()).device
+    except Exception:
+        return device()
 
 
 def get_model(name, loader, heavy=True):
@@ -158,14 +194,17 @@ def unload(name):
                 _torch.cuda.empty_cache()
 
 
+BUSY_HOOKS = []  # 지켜보기·통역이 돌고 있으면 스스로 끝나지 않음
+
+
 def janitor():
     while True:
         time.sleep(30)
         now = time.time()
         with MLOCK:
-            for n in [n for n, v in LOADED.items() if now - v[1] > 300]:
+            for n in [n for n, v in LOADED.items() if now - v[1] > 300 and not use_lock(n).locked()]:
                 unload(n)
-        busy = any(j["state"] in ("queued", "running") for j in list(JOBS.values()))
+        busy = any(j["state"] in ("queued", "running") for j in list(JOBS.values())) or any(h() for h in BUSY_HOOKS)
         if not busy and now - LAST_ACTIVE[0] > 1800:
             log("30분 동안 일이 없어 끝냄")
             os._exit(0)
@@ -180,6 +219,12 @@ def gpu_info():
             p = t.cuda.get_device_properties(0)
             free, total = t.cuda.mem_get_info()
             out.update(device="cuda", gpu=p.name, vram_gb=round(total / 2**30, 1), vram_free_gb=round(free / 2**30, 1), cuda=t.version.cuda)
+            if t.cuda.device_count() > 1:
+                gl = []
+                for i in range(t.cuda.device_count()):
+                    f, tt = t.cuda.mem_get_info(i)
+                    gl.append("%d: %s %.1f/%.1fGB 비어 있음" % (i, t.cuda.get_device_properties(i).name, f / 2**30, tt / 2**30))
+                out["gpus"] = gl
     except Exception as e:
         out["error"] = str(e)[:200]
     return out
@@ -1038,11 +1083,13 @@ def load_scrfd():
     return ort.InferenceSession(onnx, providers=prov)
 
 
-def detect_faces(im, thresh=0.5):
-    """SCRFD 10G: [(x1,y1,x2,y2,점수)] 원본 좌표"""
+def detect_faces(im, thresh=0.5, kps=False):
+    """SCRFD 10G: [(x1,y1,x2,y2,점수)] 원본 좌표. kps=True 면 (x1,y1,x2,y2,점수,[[x,y]×5]) — 눈·코·입꼬리"""
     import numpy as np
     if FAKE:
         w, h = im.size
+        if kps:
+            return [(w * 0.4, h * 0.2, w * 0.6, h * 0.45, 0.99, [[w * .45, h * .28], [w * .55, h * .28], [w * .5, h * .33], [w * .46, h * .39], [w * .54, h * .39]])]
         return [(w * 0.4, h * 0.2, w * 0.6, h * 0.45, 0.99)]
     sess = get_model("scrfd", load_scrfd, heavy=False)
     W, H = im.size
@@ -1052,9 +1099,10 @@ def detect_faces(im, thresh=0.5):
     canvas = np.zeros((S, S, 3), dtype=np.uint8)
     canvas[:nh, :nw] = np.asarray(im.convert("RGB").resize((nw, nh)))
     blob = ((canvas.astype(np.float32) - 127.5) / 128.0).transpose(2, 0, 1)[None]
-    outs = sess.run(None, {sess.get_inputs()[0].name: blob})
+    with use_lock("scrfd"):
+        outs = sess.run(None, {sess.get_inputs()[0].name: blob})
     fmc = 3
-    boxes, scores = [], []
+    boxes, scores, pts = [], [], []
     for idx, stride in enumerate([8, 16, 32]):
         sc = outs[idx].reshape(-1)
         bb = outs[idx + fmc].reshape(-1, 4) * stride
@@ -1067,9 +1115,14 @@ def detect_faces(im, thresh=0.5):
         x1, y1, x2, y2 = c[:, 0] - b[:, 0], c[:, 1] - b[:, 1], c[:, 0] + b[:, 2], c[:, 1] + b[:, 3]
         boxes.append(np.stack([x1, y1, x2, y2], -1))
         scores.append(sc[keep])
+        if len(outs) >= 9:
+            kk = outs[idx + 2 * fmc].reshape(-1, 10)[keep] * stride
+            pts.append((np.repeat(c, 5, axis=0).reshape(-1, 10) + kk).reshape(-1, 5, 2))
+        else:
+            pts.append(np.zeros((int(keep.sum()), 5, 2), dtype=np.float32))
     if not boxes:
         return []
-    B, Sc = np.concatenate(boxes), np.concatenate(scores)
+    B, Sc, P = np.concatenate(boxes), np.concatenate(scores), np.concatenate(pts)
     order = Sc.argsort()[::-1]
     keep = []
     while len(order):
@@ -1085,6 +1138,8 @@ def detect_faces(im, thresh=0.5):
         area = (B[:, 2] - B[:, 0]) * (B[:, 3] - B[:, 1])
         iou = inter / (area[i] + area[order[1:]] - inter + 1e-6)
         order = order[1:][iou < 0.4]
+    if kps:
+        return [(float(B[i, 0] / s), float(B[i, 1] / s), float(B[i, 2] / s), float(B[i, 3] / s), float(Sc[i]), (P[i] / s).tolist()) for i in keep]
     return [(float(B[i, 0] / s), float(B[i, 1] / s), float(B[i, 2] / s), float(B[i, 3] / s), float(Sc[i])) for i in keep]
 
 
@@ -1229,6 +1284,7 @@ def task_warmup(j, a):
     names = a.get("names") or []
     loaders = {"whisper": load_whisper, "ast": load_ast, "clap": load_clap, "siglip": load_siglip, "cutout": load_cutout,
                "lama": load_lama, "scrfd": load_scrfd, "qwenedit": load_qwenedit}
+    loaders.update(WARM_EXTRA)
     done, errors = [], {}
     for i, n in enumerate(names):
         prog(j, i / max(1, len(names)), "받는 중: %s (%d/%d)" % (n, i + 1, len(names)))
@@ -1236,26 +1292,48 @@ def task_warmup(j, a):
             done.append(n)
             continue
         try:
-            get_model(n, loaders[n], heavy=n not in ("ast", "scrfd"))
-            unload(n)
+            if n in WARM_EXTRA:
+                WARM_EXTRA[n]()  # 받기만 (올리지 않음)
+            else:
+                get_model(n, loaders[n], heavy=n not in ("ast", "scrfd"))
+                unload(n)
             done.append(n)
         except Exception as e:
             errors[n] = friendly(e)
             log("warmup", n, "실패", repr(e))
     if a.get("marker"):
+        try:
+            old = json.load(open(os.path.join(ROOT, "prefetch-done.json"), encoding="utf-8")).get("done") or []
+        except Exception:
+            old = []
+        done = sorted(set(done) | set(old))
         json.dump({"done": done, "errors": errors, "at": time.time()}, open(os.path.join(ROOT, "prefetch-done.json"), "w", encoding="utf-8"), ensure_ascii=False)
     return {"ready": done, "errors": errors}
 
 
+WARM_EXTRA = {}  # 덧붙는 코드의 모델 받기 (이름 → 받는 함수)
 TASKS = {"transcribe": task_transcribe, "sounds": task_sounds, "scenes": task_scenes, "photos": task_photos, "cutout": task_cutout,
          "erase": task_erase, "faces": task_faces, "genedit": task_genedit, "warmup": task_warmup}
 
 
 # ---------------- HTTP ----------------
 
+GET_ROUTES = {}   # 경로 → fn(q) → (코드, 결과)  ·  덧붙는 코드(live·edit)가 채움
+POST_ROUTES = {}  # 경로 → fn(q, body) → (코드, 결과)
+RAW_ROUTES = {}   # 경로 → fn(handler, q, raw 본문 bytes) (직접 답함)
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
+
+    def send_bytes(self, code, data, ctype):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
 
     def send(self, code, obj):
         b = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -1266,8 +1344,16 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def do_GET(self):
-        path, _, qs = self.path.partition("?")
-        q = dict(x.split("=", 1) for x in qs.split("&") if "=" in x)
+        path, q = self.parse()
+        if path in RAW_ROUTES:
+            return RAW_ROUTES[path](self, q, b"")
+        if path in GET_ROUTES:
+            try:
+                code, obj = GET_ROUTES[path](q)
+            except Exception as e:
+                log("GET", path, repr(e), traceback.format_exc())
+                code, obj = 500, {"error": friendly(e)}
+            return self.send(code, obj)
         if path == "/status":
             with MLOCK:
                 loaded = list(LOADED)
@@ -1280,9 +1366,30 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {k: v for k, v in jj.items() if k != "args"})
         self.send(404, {"error": "not found"})
 
+    def parse(self):
+        from urllib.parse import unquote_plus
+        path, _, qs = self.path.partition("?")
+        q = {}
+        for x in qs.split("&"):
+            if "=" in x:
+                k, v = x.split("=", 1)
+                q[unquote_plus(k)] = unquote_plus(v)
+        return path, q
+
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
-        body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+        raw = self.rfile.read(n) if n else b""
+        path, q = self.parse()
+        if path in RAW_ROUTES:
+            return RAW_ROUTES[path](self, q, raw)
+        body = json.loads(raw or b"{}") if raw and raw[:1] in (b"{", b"[") else {}
+        if path in POST_ROUTES:
+            try:
+                code, obj = POST_ROUTES[path](q, body)
+            except Exception as e:
+                log("POST", path, repr(e), traceback.format_exc())
+                code, obj = 500, {"error": friendly(e)}
+            return self.send(code, obj)
         if self.path == "/job":
             kind = body.get("kind")
             if kind not in TASKS:
@@ -1294,6 +1401,12 @@ class H(BaseHTTPRequestHandler):
             threading.Thread(target=lambda: (time.sleep(0.3), os._exit(0)), daemon=True).start()
             return
         self.send(404, {"error": "not found"})
+
+
+for _part in PARTS:  # 덧붙는 코드: 이 파일의 이름 공간에서 (TASKS·ROUTES 에 더함)
+    _pp = os.path.join(HERE, _part)
+    if os.path.exists(_pp):
+        exec(compile(open(_pp, encoding="utf-8").read(), _pp, "exec"), globals())
 
 
 def main():

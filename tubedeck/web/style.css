@@ -1775,3 +1775,12 @@ html.tdios .deckMain.fakeFs > .fakeFsR{right:auto;left:max(10px,env(safe-area-in
 .row .iosBar .iosSide button{width:26px;height:26px;flex-basis:26px}
 .row .iosBar .iosBtns{right:34px}
 .thumb:has(.iosBar) .dur{opacity:0}
+
+/* 실시간 번역·통역 자막 (aitrans.js) */
+.pl .aitr{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);max-width:88%;text-align:center;z-index:6;pointer-events:none;opacity:0;transition:opacity .2s}
+.pl.hidectl .aitr,.pl.playing:not(.hover) .aitr{bottom:34px}
+.pl .aitr.on{opacity:1}
+.pl .aitr .t{display:inline-block;background:rgba(0,0,0,.72);color:#fff;font-size:clamp(16px,2.3vw,30px);font-weight:600;line-height:1.35;padding:4px 14px;border-radius:8px;text-shadow:0 1px 2px #000;white-space:pre-wrap}
+.pl .aitr .t.info{font-size:14px;font-weight:500;opacity:.85}
+.pl .aitr .o{color:#ddd;font-size:clamp(12px,1.4vw,18px);margin-bottom:4px;text-shadow:0 1px 3px #000}
+.pl .aitr .o:empty{display:none}

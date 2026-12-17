@@ -37,6 +37,7 @@ func registerMCPFrame(mux *http.ServeMux) {
 		defer cancel()
 		var src string
 		var hdr map[string]string
+		live := false
 		switch {
 		case strings.HasPrefix(id, "lv:"):
 			it := lvGet(id)
@@ -50,6 +51,15 @@ func registerMCPFrame(mux *http.ServeMux) {
 			if err != nil {
 				writeErr(w, 502, err)
 				return
+			}
+			if res.info.IsLive { // 생방송: 지금 화면 (t 무시)
+				lu := liveVariant(res.info.Formats, maxH)
+				if lu == "" {
+					writeErr(w, 502, errors.New("생방송 화면 주소를 찾지 못했습니다"))
+					return
+				}
+				src, live = appURL+"hls/m?u="+b64(lu), true
+				break
 			}
 			f := pickFrameFormat(res.info.Formats, maxH)
 			if f == nil {
@@ -81,8 +91,13 @@ func registerMCPFrame(mux *http.ServeMux) {
 			}
 			args = append(args, "-headers", hs.String())
 		}
-		args = append(args, "-ss", strconv.FormatFloat(t, 'f', 2, 64), "-i", src, "-frames:v", "1",
-			"-vf", fmt.Sprintf("scale=-2:'min(%d,ih)'", maxH), "-q:v", "3", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1")
+		if live {
+			args = append(args, "-live_start_index", "-1", "-i", src, "-frames:v", "1",
+				"-vf", fmt.Sprintf("scale=-2:'min(%d,ih)'", maxH), "-q:v", "3", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1")
+		} else {
+			args = append(args, "-ss", strconv.FormatFloat(t, 'f', 2, 64), "-i", src, "-frames:v", "1",
+				"-vf", fmt.Sprintf("scale=-2:'min(%d,ih)'", maxH), "-q:v", "3", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1")
+		}
 		cmd := exec.CommandContext(ctx, ffBin("ffmpeg"), args...)
 		hideWindow(cmd)
 		out, err := cmd.Output()
@@ -167,6 +182,19 @@ func registerMCPSrc(mux *http.ServeMux) {
 			writeErr(w, 502, err)
 			return
 		}
+		if res.info.IsLive { // 생방송: TubeDeck 중계를 거친 HLS (ffmpeg 가 맨 앞부터 계속 읽음)
+			h := maxH
+			if kind == "audio" {
+				h = 1 // 가장 작은 화질 (소리는 같음)
+			}
+			lu := liveVariant(res.info.Formats, h)
+			if lu == "" {
+				writeErr(w, 502, errors.New("생방송 주소를 찾지 못했습니다"))
+				return
+			}
+			writeJSON(w, map[string]any{"url": appURL + "hls/m?u=" + b64(lu), "title": res.info.Title, "live": true})
+			return
+		}
 		var best *ytFormat
 		for i := range res.info.Formats {
 			f := &res.info.Formats[i]
@@ -209,4 +237,29 @@ func registerMCPSrc(mux *http.ServeMux) {
 		writeJSON(w, map[string]any{"url": appURL + "v/" + id + "/" + url.PathEscape(best.FormatID), "title": res.info.Title,
 			"duration": res.info.Duration, "format": best.FormatID})
 	})
+}
+
+// 생방송 HLS 화질 하나 (maxH 이하에서 가장 큰 것, 없으면 가장 작은 것)
+func liveVariant(fs []ytFormat, maxH int) string {
+	var best *ytFormat
+	for i := range fs {
+		f := &fs[i]
+		if !strings.HasPrefix(f.Protocol, "m3u8") || (f.URL == "" && f.ManifestURL == "") {
+			continue
+		}
+		h := f.Height
+		better := best == nil ||
+			(h <= float64(maxH) && (best.Height > float64(maxH) || h > best.Height)) ||
+			(h > float64(maxH) && best.Height > float64(maxH) && h < best.Height)
+		if better {
+			best = f
+		}
+	}
+	if best == nil {
+		return ""
+	}
+	if best.URL != "" {
+		return best.URL
+	}
+	return best.ManifestURL
 }

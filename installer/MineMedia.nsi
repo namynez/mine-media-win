@@ -7,7 +7,7 @@ ManifestDPIAware true
 
 !define APPNAME "MineMedia"
 !define APPTITLE "MineMedia (TubeDeck + MineMusicPlayer + MineImageViewer + PC 리모컨)"
-!define VERSION "2.1.40"
+!define VERSION "2.1.41"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MineMedia"
 
 Name "${APPTITLE}"
@@ -17,7 +17,7 @@ InstallDirRegKey HKLM "Software\MineMedia" "InstallDir"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 BrandingText "MineMedia ${VERSION} · © octopusy"
-VIProductVersion "2.1.40.0"
+VIProductVersion "2.1.41.0"
 VIAddVersionKey /LANG=1042 "ProductName" "${APPTITLE}"
 VIAddVersionKey /LANG=1042 "FileDescription" "TubeDeck · MineMusicPlayer · MineImageViewer · PC 리모컨 설치"
 VIAddVersionKey /LANG=1042 "FileVersion" "${VERSION}"
@@ -437,7 +437,7 @@ SectionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${SecImage} "광고 없는 사진 뷰어: 보기·자르기·복사/붙여넣기·크기/해상도·형식 변환·보정·그리기, 슬라이드쇼·바탕 화면·화면 보호기, 탐색기 오른쪽 클릭 메뉴"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecPC} "폰을 터치패드·키보드로 써서 이 PC를 조작: 마우스·클릭·스크롤, 한글 입력, 단축키, 미디어 키·PC 볼륨, 잠금·절전·종료. 폰 카메라로 QR 코드만 찍으면 연결됩니다(앱 설치 필요 없음)."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecTray} "작업 표시줄 오른쪽 알림 영역(트레이)에 프로그램마다 따로 뜨던 아이콘을 하나로 모읍니다. 아이콘을 누르면 설치된 프로그램 목록이 나오고, 켜진 프로그램의 메뉴를 쓰거나 꺼진 프로그램을 바로 실행할 수 있습니다. (꼭 필요해서 뺄 수 없습니다)"
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecMCP} "Claude 데스크톱 앱에서 TubeDeck·MineMusic·MineImageViewer를 말로 다루게 해 줍니다 (영상 찾기·요약, 리스트 만들기, 사진 편집 등). 설치 뒤 시작 메뉴의 'Claude에 연결'을 눌러야 연결됩니다. AI 기능(받아 적기·소리/장면 찾기·배경 지우기·생성 편집)은 연결 뒤 실행 환경과 모델(약 45GB)을 사용자 폴더에 저절로 받습니다."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMCP} "Claude 데스크톱 앱에서 TubeDeck·MineMusic·MineImageViewer를 말로 다루게 해 줍니다 (영상 찾기·요약, 리스트 만들기, 사진 편집 등). 설치 뒤 시작 메뉴의 'Claude에 연결'을 눌러야 연결됩니다. AI 기능(받아 적기·소리/장면 찾기·배경 지우기·생성 편집·생방송 지켜보기·실시간 통역·영상 편집)은 연결 뒤 실행 환경과 모델(약 65GB)을 사용자 폴더에 저절로 받습니다."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} "바탕 화면에 실행 아이콘을 만듭니다"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 

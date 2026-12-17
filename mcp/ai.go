@@ -24,8 +24,25 @@ import (
 	"time"
 )
 
-//go:embed ai/server.py ai/requirements.txt
+//go:embed ai/server.py ai/live.py ai/edit.py ai/requirements.txt
 var aiFS embed.FS
+
+// 도우미 코드 파일 (server.py 가 같은 폴더의 live.py·edit.py 를 읽음). 판 = 이 순서로 이어 붙인 sha1 앞 12자 (server.py 의 VERSION 과 같게)
+var aiCodeFiles = []string{"server.py", "live.py", "edit.py"}
+
+func aiCodeVersion() string {
+	h := sha1.New()
+	for _, f := range aiCodeFiles {
+		b, _ := aiFS.ReadFile("ai/" + f)
+		h.Write(b)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))[:12]
+}
+
+func aiReqHash() string {
+	b, _ := aiFS.ReadFile("ai/requirements.txt")
+	return fmt.Sprintf("%x", sha1.Sum(b))[:12]
+}
 
 const aiPort = 37891
 
@@ -56,6 +73,8 @@ type aiState struct {
 	PID      int     `json:"pid,omitempty"`
 	Updated  int64   `json:"updated"`
 	Version  string  `json:"version,omitempty"`
+	ReqHash  string  `json:"req,omitempty"` // 설치한 라이브러리 목록 판 (바뀌면 더 받음)
+	Upd      bool    `json:"upd,omitempty"` // 이미 있던 환경에 더 받는 중
 }
 
 func aiStatePath() string { return filepath.Join(aiDir(), "setup-state.json") }
@@ -83,7 +102,14 @@ func writeAIState(s aiState) {
 func aiReady() bool {
 	s := readAIState()
 	_, err := os.Stat(aiPy(false))
-	return s.State == "ready" && err == nil
+	return s.State == "ready" && err == nil && s.ReqHash == aiReqHash()
+}
+
+// 실행 환경은 있는데 새 판이 라이브러리를 더 필요로 함 (예: 음성 합성) → 더 받기
+func aiNeedsUpdate() bool {
+	s := readAIState()
+	_, err := os.Stat(aiPy(false))
+	return s.State == "ready" && err == nil && s.ReqHash != aiReqHash()
 }
 
 // 실행 환경 받기 시작 (이미 받는 중이면 그대로)
@@ -96,7 +122,8 @@ func startAISetup() error {
 	if err != nil {
 		return err
 	}
-	writeAIState(aiState{State: "running", Step: "시작", Version: appVersion})
+	upd := s.State == "ready" && s.Torch != ""
+	writeAIState(aiState{State: "running", Step: "시작", Version: appVersion, Torch: s.Torch, GPU: s.GPU, Upd: upd})
 	cmd, err := startDetached(exe, filepath.Dir(exe), "--ai-setup")
 	if err != nil {
 		writeAIState(aiState{State: "error", Error: "받기를 시작하지 못했습니다: " + err.Error()})
@@ -117,7 +144,8 @@ func runAISetup() {
 			fmt.Fprintf(lf, "%s %s\n", time.Now().Format("2006-01-02 15:04:05"), fmt.Sprintf(f, a...))
 		}
 	}
-	st := aiState{State: "running", PID: os.Getpid(), Version: appVersion}
+	prev := readAIState()
+	st := aiState{State: "running", PID: os.Getpid(), Version: appVersion, Torch: prev.Torch, GPU: prev.GPU, Upd: prev.Upd}
 	step := func(p float64, s string) {
 		st.Step, st.Progress = s, p
 		writeAIState(st)
@@ -205,6 +233,16 @@ func runAISetup() {
 		variants = []string{v}
 	}
 	okTorch := ""
+	if prev.Upd && prev.Torch != "" { // 더 받기: 이미 있는 PyTorch 확인만
+		check := "import torch;print(torch.__version__)"
+		if strings.HasPrefix(prev.Torch, "cu") {
+			check = "import torch;assert torch.cuda.is_available();print(torch.__version__)"
+		}
+		if _, err := run(5*time.Minute, py, "-c", check); err == nil {
+			okTorch = prev.Torch
+			variants = nil
+		}
+	}
 	for i, v := range variants {
 		step(0.15+0.05*float64(i), "PyTorch("+v+") 받는 중 (2~3GB, 오래 걸림)")
 		args := []string{"pip", "install", "--python", py, "torch", "torchvision", "torchaudio"}
@@ -232,7 +270,11 @@ func runAISetup() {
 	}
 	st.Torch = okTorch
 	// 5) 나머지 라이브러리 (시험한 판으로 고정)
-	step(0.55, "AI 라이브러리 받는 중")
+	if prev.Upd {
+		step(0.55, "새 기능에 필요한 AI 라이브러리 더 받는 중 (음성 합성 등)")
+	} else {
+		step(0.55, "AI 라이브러리 받는 중")
+	}
 	req := filepath.Join(dir, "requirements.txt")
 	b, _ := aiFS.ReadFile("ai/requirements.txt")
 	os.WriteFile(req, b, 0644)
@@ -250,7 +292,7 @@ func runAISetup() {
 		fail(fmt.Errorf("설치 확인에 실패했습니다: %s", tail(out, 400)))
 		return
 	}
-	st.State, st.Step, st.Progress, st.Error = "ready", "준비 끝", 1, ""
+	st.State, st.Step, st.Progress, st.Error, st.ReqHash, st.Upd = "ready", "준비 끝", 1, "", aiReqHash(), false
 	writeAIState(st)
 	slog("준비 끝 (torch %s)", okTorch)
 	// 모델 미리 받기 (작은 것부터, 생성 편집은 마지막): 도우미를 켜서 맡기고 끝냄 (도우미가 이어서 받음)
@@ -261,11 +303,31 @@ func runAISetup() {
 	}
 }
 
-var prefetchAll = []string{"lama", "scrfd", "ast", "whisper", "clap", "cutout", "siglip", "qwenedit"}
+var prefetchAll = []string{"lama", "scrfd", "ast", "whisper", "clap", "cutout", "siglip", "arcface", "dino", "tts", "llm", "qwenedit"}
+
+// 아직 받지 않은 모델
+func prefetchMissing() []string {
+	var d struct{ Done []string }
+	if b, err := os.ReadFile(filepath.Join(aiDir(), "prefetch-done.json")); err == nil {
+		json.Unmarshal(b, &d)
+	}
+	have := map[string]bool{}
+	for _, n := range d.Done {
+		have[n] = true
+	}
+	var out []string
+	for _, n := range prefetchAll {
+		if !have[n] {
+			out = append(out, n)
+		}
+	}
+	return out
+}
 
 // 모델 미리 받기를 아직 안 끝냈으면 맡김 (이미 하는 중이면 그대로)
 func aiPrefetch() error {
-	if _, err := os.Stat(filepath.Join(aiDir(), "prefetch-done.json")); err == nil {
+	missing := prefetchMissing()
+	if len(missing) == 0 {
 		return nil
 	}
 	if os.Getenv("MINEMEDIA_AI_NOPREFETCH") == "1" {
@@ -283,7 +345,7 @@ func aiPrefetch() error {
 			}
 		}
 	}
-	b, _ := json.Marshal(map[string]any{"kind": "warmup", "args": map[string]any{"names": prefetchAll, "marker": true}})
+	b, _ := json.Marshal(map[string]any{"kind": "warmup", "args": map[string]any{"names": missing, "marker": true}})
 	resp, err := client.Post(aiBase()+"/job", "application/json", bytes.NewReader(b))
 	if err != nil {
 		return err
@@ -302,6 +364,9 @@ func aiAutoPrepare() {
 	switch {
 	case s.State == "none":
 		logf("AI 실행 환경 자동 받기 시작")
+		startAISetup()
+	case aiNeedsUpdate():
+		logf("AI 라이브러리 더 받기 시작 (새 판)")
 		startAISetup()
 	case s.State == "ready":
 		if err := aiPrefetch(); err != nil {
@@ -386,13 +451,18 @@ func httpDownload(u, dest string) error {
 }
 
 func writeAIServerCode() error {
-	b, _ := aiFS.ReadFile("ai/server.py")
-	p := filepath.Join(aiDir(), "server", "server.py")
-	if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, b) {
-		return nil
+	for _, f := range aiCodeFiles {
+		b, _ := aiFS.ReadFile("ai/" + f)
+		p := filepath.Join(aiDir(), "server", f)
+		if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, b) {
+			continue
+		}
+		os.MkdirAll(filepath.Dir(p), 0755)
+		if err := os.WriteFile(p, b, 0644); err != nil {
+			return err
+		}
 	}
-	os.MkdirAll(filepath.Dir(p), 0755)
-	return os.WriteFile(p, b, 0644)
+	return nil
 }
 
 // ---- 도우미 서버 ----
@@ -417,18 +487,21 @@ func ensureAIServer() error {
 	aiMu.Lock()
 	defer aiMu.Unlock()
 	if !aiReady() {
+		upd := aiNeedsUpdate()
 		s := readAIState()
 		if s.State != "running" {
 			startAISetup()
 		}
 		s = readAIState()
+		if upd || strings.Contains(s.Step, "더 받는") {
+			return fmt.Errorf("새 판에 필요한 AI 라이브러리를 더 받는 중입니다 (몇 분): %s %.0f%%. 끝나면 다시 시도하세요 (ai_status 로 확인)", s.Step, s.Progress*100)
+		}
 		return fmt.Errorf("AI 실행 환경을 이 PC에 받는 중입니다 (처음 한 번, 약 5GB · 10~30분): %s %.0f%%. 끝나면 다시 시도하세요 (ai_status 로 확인)", s.Step, s.Progress*100)
 	}
 	if err := writeAIServerCode(); err != nil {
 		return err
 	}
-	b, _ := aiFS.ReadFile("ai/server.py")
-	want := fmt.Sprintf("%x", sha1.Sum(b))[:12]
+	want := aiCodeVersion()
 	if st, err := aiServerStatus(); err == nil {
 		if v, _ := st["version"].(string); v == want {
 			return nil
@@ -607,6 +680,9 @@ func init() {
 		run: func(a argMap) ([]any, error) {
 			s := readAIState()
 			out := map[string]any{"setup": s, "folder": aiDir()}
+			if m := prefetchMissing(); len(m) > 0 {
+				out["models_not_yet"] = m
+			}
 			if gpu, drv := nvidiaInfo(); gpu != "" {
 				out["gpu"] = gpu + " · 드라이버 " + drv
 			}
@@ -620,7 +696,7 @@ func init() {
 
 	reg(&tool{Name: "ai_setup", Title: "MineMedia AI 실행 환경 받기",
 		Desc: "AI 기능에 필요한 실행 환경(Python·PyTorch·라이브러리, 약 5GB)을 이 PC에 받기 시작함 (관리자 권한 필요 없음, 따로 돌아서 Claude 를 꺼도 계속). " +
-			"이미 있으면 아무것도 안 함. prefetch 를 주면 준비가 끝난 뒤 그 모델들도 미리 받음 (whisper·ast·clap·siglip·cutout·lama·scrfd·qwenedit).",
+			"이미 있으면 아무것도 안 함. prefetch 를 주면 준비가 끝난 뒤 그 모델들도 미리 받음 (whisper·ast·clap·siglip·cutout·lama·scrfd·arcface·dino·tts·llm·qwenedit).",
 		Props: []prop{{Name: "prefetch", Type: "array", Desc: "미리 받을 모델"}, {Name: "repair", Type: "boolean", Desc: "다시 설치 (문제가 있을 때)"}},
 		run: func(a argMap) ([]any, error) {
 			if a.bool("repair") {
