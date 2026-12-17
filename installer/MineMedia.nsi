@@ -7,7 +7,7 @@ ManifestDPIAware true
 
 !define APPNAME "MineMedia"
 !define APPTITLE "MineMedia (TubeDeck + MineMusicPlayer + MineImageViewer + PC 리모컨)"
-!define VERSION "2.1.35"
+!define VERSION "2.1.36"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MineMedia"
 
 Name "${APPTITLE}"
@@ -17,7 +17,7 @@ InstallDirRegKey HKLM "Software\MineMedia" "InstallDir"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 BrandingText "MineMedia ${VERSION} · © octopusy"
-VIProductVersion "2.1.35.0"
+VIProductVersion "2.1.36.0"
 VIAddVersionKey /LANG=1042 "ProductName" "${APPTITLE}"
 VIAddVersionKey /LANG=1042 "FileDescription" "TubeDeck · MineMusicPlayer · MineImageViewer · PC 리모컨 설치"
 VIAddVersionKey /LANG=1042 "FileVersion" "${VERSION}"
@@ -384,6 +384,20 @@ Section "PC 리모컨 (폰으로 PC 조작)" SecPC
 SectionEnd
 
 
+; ---- Claude 연결: Claude 데스크톱 앱이 TubeDeck·MineMusic·MineImageViewer 를 쓰게 하는 MCP 서버 ----
+; 설치만 하고 Claude 설정은 건드리지 않음 (사용자가 시작 메뉴의 'Claude에 연결'을 눌러야 등록)
+!define MCP_EXE "$INSTDIR\MineMediaMCP.exe"
+Section "Claude 연결 (MineMedia MCP)" SecMCP
+  SetOutPath "$INSTDIR"
+  !insertmacro PrepExe "${MCP_EXE}"
+  File "files\MineMediaMCP.exe"
+  File "files\Claude 연결 사용법.txt"
+  CreateShortcut "$SMPROGRAMS\MineMedia\Claude에 연결 (MineMedia).lnk" "${MCP_EXE}" "--register" "${MCP_EXE}" 0 SW_SHOWMINIMIZED
+  CreateShortcut "$SMPROGRAMS\MineMedia\Claude 연결 끊기 (MineMedia).lnk" "${MCP_EXE}" "--unregister" "${MCP_EXE}" 0 SW_SHOWMINIMIZED
+  CreateShortcut "$SMPROGRAMS\MineMedia\Claude 연결 사용법.lnk" "$INSTDIR\Claude 연결 사용법.txt"
+SectionEnd
+
+
 ; Windows 11은 새 오른쪽 클릭 메뉴에 스토어 앱이 아닌 프로그램의 항목을 숨기고 [추가 옵션 표시] 안에만 보여 줌.
 ; 이 항목을 고르면 오른쪽 클릭하자마자 전체 메뉴(TubeDeck·MineMusicPlayer·MineImageViewer 포함)가 나오도록 바꿈 (이 사용자만, 제거하면 원래대로)
 !define CLASSIC_KEY "Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}"
@@ -423,6 +437,7 @@ SectionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${SecImage} "광고 없는 사진 뷰어: 보기·자르기·복사/붙여넣기·크기/해상도·형식 변환·보정·그리기, 슬라이드쇼·바탕 화면·화면 보호기, 탐색기 오른쪽 클릭 메뉴"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecPC} "폰을 터치패드·키보드로 써서 이 PC를 조작: 마우스·클릭·스크롤, 한글 입력, 단축키, 미디어 키·PC 볼륨, 잠금·절전·종료. 폰 카메라로 QR 코드만 찍으면 연결됩니다(앱 설치 필요 없음)."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecTray} "작업 표시줄 오른쪽 알림 영역(트레이)에 프로그램마다 따로 뜨던 아이콘을 하나로 모읍니다. 아이콘을 누르면 설치된 프로그램 목록이 나오고, 켜진 프로그램의 메뉴를 쓰거나 꺼진 프로그램을 바로 실행할 수 있습니다. (꼭 필요해서 뺄 수 없습니다)"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMCP} "Claude 데스크톱 앱에서 TubeDeck·MineMusic·MineImageViewer를 말로 다루게 해 줍니다 (영상 찾기·요약, 리스트 만들기, 사진 편집 등). 설치 뒤 시작 메뉴의 'Claude에 연결'을 눌러야 연결됩니다."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} "바탕 화면에 실행 아이콘을 만듭니다"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
@@ -446,6 +461,13 @@ Section "Uninstall"
   Delete /REBOOTOK "$INSTDIR\PCRemote\MinePCRemote.exe.*.old"
   Delete "$INSTDIR\PCRemote\PC 리모컨 사용법.txt"
   RMDir "$INSTDIR\PCRemote"
+  ${If} ${FileExists} "$INSTDIR\MineMediaMCP.exe"
+    nsExec::Exec '"$INSTDIR\MineMediaMCP.exe" --unregister --quiet'
+    Pop $0
+  ${EndIf}
+  Delete /REBOOTOK "$INSTDIR\MineMediaMCP.exe"
+  Delete /REBOOTOK "$INSTDIR\MineMediaMCP.exe.*.old"
+  Delete "$INSTDIR\Claude 연결 사용법.txt"
   Delete /REBOOTOK "$INSTDIR\MineMediaTray.exe"
   Delete /REBOOTOK "$INSTDIR\MineMediaTray.exe.*.old"
   Delete "$INSTDIR\Uninstall.exe"
@@ -514,6 +536,7 @@ Section "Uninstall"
     RMDir /r "$LOCALAPPDATA\MineImageViewer"
     RMDir /r "$LOCALAPPDATA\MinePCRemote"
     RMDir /r "$LOCALAPPDATA\MineMediaTray"
+    RMDir /r "$LOCALAPPDATA\MineMedia"
   keep:
 SectionEnd
 

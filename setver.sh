@@ -3,7 +3,7 @@
 #   sh setver.sh suite 2.0.3   → 음악·TubeDeck·사진 뷰어·설치 파일 (같은 번호)
 #   sh setver.sh pc 1.0.3      → PC 리모컨 (따로 매기는 번호)
 #   sh setver.sh tray 1.0.0    → MineMedia 트레이 (따로 매기는 번호)
-# 바꾸는 곳: main.go 의 appVersion, exe 파일 정보(app.rc → rsrc_windows_amd64.syso), 설치 파일(MineMedia.nsi)
+# 바꾸는 곳: main.go 의 appVersion (suite 는 mcp 포함), exe 파일 정보(app.rc → rsrc_windows_amd64.syso), 설치 파일(MineMedia.nsi)
 set -e
 WHAT="$1"; V="$2"
 case "$WHAT" in suite|pc|tray) ;; *) echo "usage: sh setver.sh suite|pc|tray X.Y[.Z]"; exit 1;; esac
@@ -53,9 +53,10 @@ else
 	rc kpopplayer web/app.ico MineMusicPlayer.exe MineMusicPlayer "MineMusicPlayer - 광고 없는 음악 플레이어"
 	rc tubedeck app.ico MineTubeDeck.exe TubeDeck "TubeDeck - 광고 없는 영상 플레이어"
 	rc imageviewer app.ico MineImageViewer.exe MineImageViewer "MineImageViewer - 사진 뷰어"
+	rc mcp app.ico MineMediaMCP.exe MineMediaMCP "MineMedia MCP - Claude 연결"
 	N="$R/installer/MineMedia.nsi"
 	sed -i "s/^!define VERSION .*/!define VERSION \"$V\"/" "$N"
 	sed -i "s/^VIProductVersion .*/VIProductVersion \"$A.$B.$C.0\"/" "$N"
 fi
-grep -n "appVersion *=" "$R"/kpopplayer/main.go "$R"/tubedeck/main.go "$R"/imageviewer/main.go "$R"/pcremote/main.go "$R"/traybox/main.go
+grep -n "appVersion *=" "$R"/mcp/main.go "$R"/kpopplayer/main.go "$R"/tubedeck/main.go "$R"/imageviewer/main.go "$R"/pcremote/main.go "$R"/traybox/main.go
 grep -n "^!define VERSION\|^VIProductVersion" "$R/installer/MineMedia.nsi"

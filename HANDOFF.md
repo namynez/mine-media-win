@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.35 · PC 리모컨 1.2.3 · 트레이 1.0.4
+- PC 묶음 2.1.36 (MineMedia MCP 1단계 포함) · PC 리모컨 1.2.3 · 트레이 1.0.4
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -52,7 +52,24 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 자막 겹침: hls.js subtitleDisplay·CEA-708 끔, filterMaster 가 SUBTITLES/CLOSED-CAPTIONS 묶음 뺌, capOnly(우리 자막 하나만 showing), cleanVTT 가 겹치는 자막 시간을 다음 자막 시작에서 끝냄. (영상 그림에 새겨진 자막은 못 지움)
 - GitHub 빌드: 안드로이드(mine-media-android), PC(이 저장소), 아이폰 IPA 가지.
 
+## 2026-12-17 MineMedia MCP 1단계 (PC 2.1.36)
+- 새 폴더 `mcp/` → `MineMediaMCP.exe` (콘솔 프로그램, 외부 라이브러리 없음). MCP(JSON-RPC, stdio, 한 줄 = 메시지 하나)를 직접 구현. 설치 폴더 맨 위에 놓임.
+  - 앱 찾기: 자기 폴더\TubeDeck\MineTubeDeck.exe 등 → %LOCALAPPDATA%\앱\exe-path.txt → Program Files. 꺼져 있으면 `--mcp` 로 창 없이 켬(작업 개체에서 떼어 켬: Claude가 MCP를 꺼도 앱은 살아 있음).
+  - 쓰는 동안 1분마다 `POST /api/mcp/hold` (최근 15분 안에 쓴 앱만). 앱은 3분 동안 붙잡힘. `GET /api/mcp/hold` → `{"ui":창 열림}` (창이 닫혔으면 화면용 명령을 안 보냄: 보내면 창이 열리므로).
+  - 도구 32개: mine_status / td_search·td_video·td_transcript(자막, 묶어서 [m:ss])·td_comments·td_channel·td_playlist·td_library·td_list_edit(앱 안 목록·나중에 볼 영상)·td_open·td_control·td_status·td_scenes(스토리보드 바둑판 + 시간 표시)·td_frame(ffmpeg 한 장) / mm_search·mm_browse(차트·가수·앨범)·mm_lists·mm_list_edit·mm_lyrics·mm_play·mm_control·mm_status·mm_history / photo_list·photo_view(줄인 JPEG + EXIF)·photo_show·photo_edit·photo_convert·photo_rotate·photo_strip·photo_trash·photo_wallpaper.
+  - 지키는 것: confirmed=true 없이는 확인 문구만 돌려줌(원본 덮어쓰기·휴지통·리스트 지우기·바탕화면·리스트를 반 넘게 줄이는 set). 밤 22~7시 소리 내는 재생은 night_ok=true 필요. 계정 쓰기·음악 내보내기 도구 없음.
+  - MineMusic 곡: 도구 결과로 보여 준 곡을 기억(songCache) → Claude가 {title, artist}만 줘도 앨범 그림·멜론 번호 채움.
+  - 등록: `MineMediaMCP.exe --register`/`--unregister` (시작 메뉴 'Claude에 연결 (MineMedia)'·'Claude 연결 끊기'). %APPDATA%\Claude 와 스토어판 %LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude 의 claude_desktop_config.json 의 mcpServers.minemedia. 처음 바꿀 때 `.minemedia-bak` 남김. 제거할 때 `--unregister --quiet`.
+  - 기록: %LOCALAPPDATA%\MineMedia\mcp-log.txt
+- 앱 쪽 (세 앱 공통 `mcphold.go`): `--mcp` 시작(창 없이), 저절로 끝나는 조건에 mcpHeld() 추가.
+- TubeDeck `mcpframe.go`: `GET /api/mcp/frame?id=&t=&h=` (yt-dlp 형식 중 h 이하 최고 화질 영상 → ffmpeg -ss 한 장 JPEG, 내 동영상 lv: 도 됨, ffmpeg 없으면 받기 시작하고 503).
+- MineImageViewer `mcpedit.go`: `GET /api/mcp/preview?path=&max=`(줄인 JPEG, X-Image-Size), `POST /api/mcp/edit`(crop·resize·rotate·flip·adjust(편집 화면 adjustPixels 와 같은 계산)·gray·mosaic·blur·rect·ellipse·line·arrow·text, unit px|pct, 늘 새 파일 '이름_편집'). 글자는 맑은 고딕 굵게(malgunbd.ttf) + 테두리.
+  - 글꼴 그리기용으로 third_party 에 x/image 의 font·font/sfnt·font/opentype·vector, x/text 의 encoding·charmap·transform 일부를 들여옴 (go.mod replace).
+- 설치 파일: 'Claude 연결 (MineMedia MCP)' 항목(기본 켬, 설치만 하고 등록은 사용자가), `Claude 연결 사용법.txt`. 워크플로가 mcp 를 콘솔로 빌드(-H windowsgui 없이). setver.sh suite 가 mcp 버전도 바꿈.
+- 리눅스에서 확인: 세 앱 + MCP 를 띄우고 stdio로 모든 사진 도구, 목록 고치기, 상태, playwright 로 연 화면에 td_open(해시 바뀜)·mm_play·mm_control(볼륨) 확인, td_scenes 는 가짜 스토리보드로 확인. 유튜브·멜론은 작업 공간에서 막혀 실제 검색·자막·댓글·장면·한 장은 PC에서 확인 필요.
+
 ## 남은 것
+- **MCP 1단계 실기기 확인**: 설치 → 시작 메뉴 'Claude에 연결' → Claude 앱 다시 켬 → 도구 목록에 minemedia. 확인할 것: td_search·td_transcript·td_comments·td_scenes·td_frame(처음 ffmpeg 받기), 앱이 창 없이 켜지는지(--mcp)와 MCP가 꺼진 뒤 몇 분 뒤 저절로 꺼지는지, td_open·mm_play 때 창이 뜨는지, 클라우드 대화에서 PC 연결 bridge로 보이는지.
 - 사용자 실기기 확인 대기: BODA 언어(안드로이드 메뉴·PC), 자막 겹침, 폰 검색 카드, 아이폰 MineMusic Opus↔AAC 넘김, 동기화 '파일도 함께 받기', TV 자막 메뉴·조작 막대(1.5.10).
 - 아이폰 TubeDeck 음량 평준화 설정: 결정 대기.
 - 폰에서 '곡 다시 받기'를 누르면 동기화로 받은 Opus가 AAC로 바뀜.
@@ -70,5 +87,5 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 새로 그려 넣기(하늘 바꾸기·물건 추가): PC 그래픽카드로 가능(FLUX Kontext·Qwen-Image-Edit 줄인 판). 바깥 서비스는 사용자가 원할 때만.
 - 영상 이해: 1단계에 '장면 뽑아 보기'(TubeDeck 스토리보드·장면 저장 → Claude가 그림으로 봄 + 자막). 더 깊게는 Gemini API(유튜브 주소 바로, 무료 하루 8시간, 공개 영상만, 사용자 키) 또는 로컬 Qwen-VL. 자막 없는 영상은 Whisper로 받아 적기.
 - PC 두 대: RTX 5070 Ti 16GB / RTX 5060 Ti 16GB. **서로 독립(사용자가 다름)** — 같은 설치 파일로 각각 같은 기능, AI 모델은 각 PC가 처음 쓸 때 받음, 데이터·설정·Claude 등록·키는 PC마다 따로. PC끼리 일 나누기 안 함. 이 작업에 연결되는 건 작업 PC 한 대(다른 PC는 로그 받아서 봄).
-- 순서: 1) MCP + 간단한 편집 + 장면 뽑아 보기 → 2) 지우기·배경·사진 색인 → 3) Whisper·영상 장면 이해 → 4) 말로 하는 생성 편집·로컬 LLM. 시작 전 작업 PC 디스크 여유·그래픽 드라이버 판 확인 (RTX 50은 최신 CUDA 판 필요).
+- 순서: 1) MCP + 간단한 편집 + 장면 뽑아 보기 (**2.1.36에 들어감, 실기기 확인 대기**) → 2) 지우기·배경·사진 색인 → 3) Whisper·영상 장면 이해 → 4) 말로 하는 생성 편집·로컬 LLM. 시작 전 작업 PC 디스크 여유·그래픽 드라이버 판 확인 (RTX 50은 최신 CUDA 판 필요).
 - 쓸모 있는 기능 후보(사용자에게 보여 줌, 1단계 추천: 영상 요약·장면 찾기 / 상황별 리스트 / 문제 진단): 구독 새 영상 브리핑, 나중에 볼 영상 정리, 댓글 요약, 오프라인 저장, 들은 기록 돌아보기, 가사로 찾기·풀이, 리스트 중복 정리, 비슷한 사진 정리, 공유 전 처리, 날짜별 폴더 정리, 스크린샷 글자 읽기, 음악과 슬라이드쇼, 앱 상태·yt-dlp 업데이트.

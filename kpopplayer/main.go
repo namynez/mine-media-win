@@ -32,7 +32,7 @@ var androidJS []byte
 //go:embed web/tvnav.js
 var tvnavJS []byte
 
-const appVersion = "2.1.35"
+const appVersion = "2.1.36"
 
 // 시험용: MM_TESTPORT 로 포트를 바꿀 수 있음 (PC·폰 엔진을 한 컴퓨터에서 함께 돌려 볼 때)
 var appPort = func() int {
@@ -117,6 +117,7 @@ func main() {
 		}
 	}
 	startStandby = (hasArg("--standby") || remoteWake) && !onAndroid
+	startMCP := mcpStartArg() && !startStandby && !onAndroid
 	ln, err := net.Listen("tcp", addr)
 	if err != nil && onAndroid { // 안드로이드: 예전 엔진이 아직 포트를 잡고 있으면 끄고 잠깐 기다림
 		postQuick(url + "api/quit")
@@ -132,8 +133,8 @@ func main() {
 	if err != nil {
 		// 이미 실행 중: 같은 버전이면 창만 다시 띄우고, 다른(이전) 버전이면 끄고 새 버전으로 바꿔 실행
 		v := runningVersion(url)
-		if startStandby && v != "" {
-			return // 이미 켜져 있음 (Windows 시작 때 자동 실행)
+		if (startStandby || startMCP) && v != "" {
+			return // 이미 켜져 있음 (Windows 시작 때 자동 실행 / Claude 연결)
 		}
 		for i := 0; i < 30 && v == "" && len(lmPaths) > 0; i++ { // 여러 파일을 한꺼번에 열 때 막 켜지는 중일 수 있음
 			time.Sleep(200 * time.Millisecond)
@@ -276,6 +277,7 @@ func main() {
 	registerRemote(mux)
 	registerStandby(mux)
 	registerTrayLink(mux)
+	registerMCPHold(mux)
 	registerWinMenu(mux)
 	if len(lmPaths) > 0 {
 		lmQueue(lmPaths, lmPlay)
@@ -345,7 +347,7 @@ func main() {
 	go func() {
 		for {
 			time.Sleep(5 * time.Second)
-			if time.Since(time.Unix(lastPing.Load(), 0)) > idleTimeout && !standbyOn() && !onAndroid { // 폰: 앱(서비스)이 끝낼 때까지 계속 // 리모컨 대기 중이면 트레이에 남음
+			if time.Since(time.Unix(lastPing.Load(), 0)) > idleTimeout && !standbyOn() && !mcpHeld() && !onAndroid { // 폰: 앱(서비스)이 끝낼 때까지 계속 // 리모컨 대기 중이면 트레이에 남음
 				logf("창이 닫혀 종료합니다")
 				miniShutdown()
 				time.Sleep(150 * time.Millisecond)
@@ -363,6 +365,10 @@ func main() {
 		}
 		lastPing.Store(time.Now().Add(-time.Hour).Unix()) // 창 없이 대기 (폰에서 곡을 고르면 창을 엶)
 		logf("리모컨 대기 모드로 시작")
+	} else if startMCP {
+		lastPing.Store(time.Now().Add(-time.Hour).Unix()) // 창 없이 (곡을 틀라는 명령이 오면 창을 엶)
+		mcpHoldAt.Store(time.Now().Unix())
+		logf("Claude 연결(MCP)로 창 없이 시작")
 	} else if !onAndroid {
 		go openUIOnce(url)
 	}

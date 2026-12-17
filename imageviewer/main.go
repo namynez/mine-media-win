@@ -28,7 +28,7 @@ var webFS embed.FS
 
 const (
 	appPort    = 37871
-	appVersion = "2.1.35"
+	appVersion = "2.1.36"
 	appName    = "MineImageViewer"
 	trayKey    = "viewer" // 공용 트레이에서 이 프로그램을 가리키는 이름
 )
@@ -103,6 +103,8 @@ func parseArgs(args []string) command {
 			c.Action = "mini"
 		case la == "--tray":
 			c.Action = "tray"
+		case la == "--mcp": // Claude 연결: 창 없이 켜 둠
+			c.Action = "mcp"
 		case strings.HasPrefix(la, "mineimageviewer:"): // 알림에서 연 주소
 			if strings.Contains(la, "clip") {
 				c.Action = "clip"
@@ -230,6 +232,11 @@ func main() {
 	registerBatch(mux)
 	registerSystem(mux)
 	registerTrayLink(mux)
+	registerMCPHold(mux)
+	registerMCPImage(mux)
+	if cmd.Action == "mcp" {
+		mcpHoldAt.Store(time.Now().Unix())
+	}
 
 	go idleWatch()
 	logf("%s %s listening on %s, data %s, args %q", appName, appVersion, appURL, appDir, os.Args[1:])
@@ -255,7 +262,7 @@ func idleWatch() {
 	last := time.Now()
 	for {
 		time.Sleep(5 * time.Second)
-		if clientCount() > 0 || busy.Load() > 0 || trayActive() || saverActive() {
+		if clientCount() > 0 || busy.Load() > 0 || trayActive() || saverActive() || mcpHeld() {
 			last = time.Now()
 			continue
 		}

@@ -1,0 +1,217 @@
+package main
+
+// MineMedia MCP — TubeDeck·MineMusic·MineImageViewer 를 Claude 에서 쓰게 해 주는 작은 다리.
+// Claude 데스크톱 앱이 이 프로그램을 켜고 표준 입출력(stdio)으로 MCP(JSON-RPC 2.0, 한 줄에 메시지 하나)를 주고받는다.
+// 이 PC 안에서만 동작: 각 앱이 127.0.0.1 에 열어 둔 기존 API 를 그대로 부르고, 꺼져 있는 앱은 창 없이(--mcp) 켠다.
+// 인터넷에 여는 서버는 없음.
+//
+//   MineMediaMCP.exe              → MCP 서버 (Claude 가 켬)
+//   MineMediaMCP.exe --register   → Claude 데스크톱 앱 설정에 등록 (사용자가 시작 메뉴에서 누름)
+//   MineMediaMCP.exe --unregister → 등록 지움
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+	"sync"
+	"time"
+)
+
+const appVersion = "2.1.36"
+
+var (
+	logger *log.Logger
+	outMu  sync.Mutex
+	out    io.Writer = os.Stdout
+)
+
+func logf(format string, a ...any) {
+	if logger != nil {
+		logger.Printf(format, a...)
+	}
+}
+
+type rpcReq struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type rpcErr struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+func send(v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		logf("marshal: %v", err)
+		return
+	}
+	outMu.Lock()
+	defer outMu.Unlock()
+	out.Write(append(b, '\n'))
+}
+
+func reply(id json.RawMessage, result any) {
+	send(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
+}
+
+func replyErr(id json.RawMessage, code int, msg string) {
+	send(map[string]any{"jsonrpc": "2.0", "id": id, "error": rpcErr{code, msg}})
+}
+
+var supportedVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
+
+const serverInstructions = `MineMedia: 이 PC의 TubeDeck(유튜브)·MineMusic(음악)·MineImageViewer(사진) 앱을 다루는 도구.
+- 꺼져 있는 앱은 도구를 부르면 창 없이 켜짐. 화면에 띄우는 도구(td_open·mm_play·photo_show)를 부를 때만 창이 열림.
+- 음악·영상은 사용자가 틀어 달라고 할 때만 틀 것. 밤(22시~7시)에는 도구가 확인을 요구하면 사용자에게 물어본 뒤 night_ok=true.
+- 원본 덮어쓰기·휴지통으로 보내기·리스트 지우기·바탕화면 지정처럼 되돌리기 어려운 일은 먼저 사용자에게 무엇을 할지 말하고 확인받은 뒤 confirmed=true.
+- 사진 편집 결과는 늘 새 파일로 저장됨(원본은 그대로). 유튜브 계정에 쓰는 일(좋아요·구독·댓글)은 하지 않음.
+- 영상 내용을 볼 때: td_transcript(자막) + td_scenes(장면 미리보기 한 장) → 더 자세히는 td_frame(그 시점 한 장).`
+
+func main() {
+	debug.SetGCPercent(50)
+	dir := dataDir()
+	os.MkdirAll(dir, 0755)
+	lp := filepath.Join(dir, "mcp-log.txt")
+	if st, err := os.Stat(lp); err == nil && st.Size() > 1<<20 {
+		os.Rename(lp, lp+".old")
+	}
+	if f, err := os.OpenFile(lp, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644); err == nil {
+		logger = log.New(f, "", log.LstdFlags)
+	}
+	quiet := false
+	for _, a := range os.Args[1:] {
+		if strings.EqualFold(a, "--quiet") {
+			quiet = true
+		}
+	}
+	for _, a := range os.Args[1:] {
+		switch strings.ToLower(a) {
+		case "--register", "/register":
+			hideConsole()
+			doRegister(true, quiet)
+			return
+		case "--unregister", "/unregister":
+			hideConsole()
+			doRegister(false, quiet)
+			return
+		case "--version":
+			fmt.Println(appVersion)
+			return
+		}
+	}
+	logf("MineMedia MCP %s 시작 (%s)", appVersion, exeDir())
+	go holdLoop()
+
+	rd := bufio.NewReaderSize(os.Stdin, 1<<20)
+	var wg sync.WaitGroup
+	for {
+		line, err := rd.ReadBytes('\n')
+		if len(strings.TrimSpace(string(line))) > 0 {
+			var req rpcReq
+			if json.Unmarshal(line, &req) != nil {
+				replyErr(json.RawMessage("null"), -32700, "parse error")
+			} else if req.Method != "" {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					handle(req)
+				}()
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	// 입력이 닫힘 = Claude 가 끝냄. 하던 일을 잠깐 기다렸다가 끝냄
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+	}
+	logf("끝")
+}
+
+func handle(req rpcReq) {
+	isNote := len(req.ID) == 0 || string(req.ID) == "null"
+	defer func() {
+		if r := recover(); r != nil {
+			logf("panic %s: %v\n%s", req.Method, r, debug.Stack())
+			if !isNote {
+				replyErr(req.ID, -32603, fmt.Sprint("내부 오류: ", r))
+			}
+		}
+	}()
+	switch req.Method {
+	case "initialize":
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+			ClientInfo      struct {
+				Name, Version string
+			} `json:"clientInfo"`
+		}
+		json.Unmarshal(req.Params, &p)
+		ver := supportedVersions[1]
+		for _, v := range supportedVersions {
+			if v == p.ProtocolVersion {
+				ver = v
+			}
+		}
+		logf("initialize: %s %s, protocol %s → %s", p.ClientInfo.Name, p.ClientInfo.Version, p.ProtocolVersion, ver)
+		reply(req.ID, map[string]any{
+			"protocolVersion": ver,
+			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+			"serverInfo":      map[string]any{"name": "MineMedia", "title": "MineMedia (TubeDeck·MineMusic·사진)", "version": appVersion},
+			"instructions":    serverInstructions,
+		})
+	case "ping":
+		reply(req.ID, map[string]any{})
+	case "tools/list":
+		reply(req.ID, map[string]any{"tools": toolList()})
+	case "tools/call":
+		var p struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		if json.Unmarshal(req.Params, &p) != nil {
+			replyErr(req.ID, -32602, "invalid params")
+			return
+		}
+		t := toolByName(p.Name)
+		if t == nil {
+			replyErr(req.ID, -32602, "모르는 도구: "+p.Name)
+			return
+		}
+		args := argMap{}
+		if len(p.Arguments) > 0 {
+			json.Unmarshal(p.Arguments, &args.m)
+		}
+		if args.m == nil {
+			args.m = map[string]any{}
+		}
+		t0 := time.Now()
+		res, err := t.run(args)
+		if err != nil {
+			logf("%s 실패 (%s): %v", p.Name, time.Since(t0).Round(time.Millisecond), err)
+			reply(req.ID, map[string]any{"content": []any{textC(err.Error())}, "isError": true})
+			return
+		}
+		logf("%s (%s)", p.Name, time.Since(t0).Round(time.Millisecond))
+		reply(req.ID, map[string]any{"content": res})
+	default:
+		if strings.HasPrefix(req.Method, "notifications/") || isNote {
+			return
+		}
+		replyErr(req.ID, -32601, "method not found: "+req.Method)
+	}
+}

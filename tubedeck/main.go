@@ -23,7 +23,7 @@ import (
 var webFS embed.FS
 
 // 버전 (안드로이드 앱의 엔진은 빌드할 때 앱 버전으로 바꿔 넣음: -ldflags "-X main.appVersion=...")
-var appVersion = "2.1.35"
+var appVersion = "2.1.36"
 
 const (
 	appPort = 37861
@@ -115,6 +115,7 @@ func main() {
 		}
 	}
 	startStandby = hasArg("--standby") || remoteWake
+	startMCP := mcpStartArg() && !startStandby
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		// 이미 실행 중: 같은 버전이면 창만 다시 띄우고(또는 그 화면을 열고), 다른 버전이면 끄고 새 버전으로 교체
@@ -123,8 +124,8 @@ func main() {
 			time.Sleep(200 * time.Millisecond)
 			v = runningVersion(url)
 		}
-		if startStandby && v != "" {
-			return // 이미 켜져 있음 (Windows 시작 때 자동 실행)
+		if (startStandby || startMCP) && v != "" {
+			return // 이미 켜져 있음 (Windows 시작 때 자동 실행 / Claude 연결)
 		}
 		handOff := func() {
 			if len(playPaths) > 0 {
@@ -339,6 +340,8 @@ func main() {
 	registerRemote(mux)
 	registerRemoteExtra(mux)
 	registerStandby(mux)
+	registerMCPHold(mux)
+	registerMCPFrame(mux)
 	registerTrayLink(mux)
 	registerWinMenu(mux)
 	if len(playPaths) > 0 {
@@ -353,7 +356,7 @@ func main() {
 	go func() {
 		for {
 			time.Sleep(5 * time.Second)
-			if !onAndroid && time.Since(time.Unix(lastPing.Load(), 0)) > idleTimeout && !standbyOn() && !offCloseHandle() { // 오프라인 저장 중이면 계속 받을지 물음 // 안드로이드: 앱이 끝낼 때까지 // 리모컨 대기 중이면 트레이에 남음
+			if !onAndroid && time.Since(time.Unix(lastPing.Load(), 0)) > idleTimeout && !standbyOn() && !mcpHeld() && !offCloseHandle() { // 오프라인 저장 중이면 계속 받을지 물음 // 안드로이드: 앱이 끝낼 때까지 // 리모컨 대기 중이면 트레이에 남음
 				logf("창이 닫혀 종료합니다 (마지막 신호 %s)", time.Unix(lastPing.Load(), 0).Format("15:04:05"))
 				saveLibraryNow()
 				os.Exit(0)
@@ -370,6 +373,10 @@ func main() {
 		}
 		lastPing.Store(time.Now().Add(-time.Hour).Unix()) // 창 없이 대기 (폰에서 영상을 고르면 창을 엶)
 		logf("리모컨 대기 모드로 시작")
+	} else if startMCP {
+		lastPing.Store(time.Now().Add(-time.Hour).Unix()) // 창 없이 (화면에 띄우라는 명령이 오면 창을 엶)
+		mcpHoldAt.Store(time.Now().Unix())
+		logf("Claude 연결(MCP)로 창 없이 시작")
 	} else if !onAndroid {
 		if openHash == "" {
 			openHash = offOpenHash() // 받다 만 오프라인 저장이 있으면 보관함으로 (이어 받는 중)
