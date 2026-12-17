@@ -24,11 +24,11 @@ import (
 	"time"
 )
 
-//go:embed ai/server.py ai/live.py ai/edit.py ai/screen.py ai/lecture.py ai/requirements.txt
+//go:embed ai/server.py ai/live.py ai/edit.py ai/screen.py ai/lecture.py ai/photo.py ai/requirements.txt
 var aiFS embed.FS
 
 // 도우미 코드 파일 (server.py 가 같은 폴더의 live.py·edit.py 를 읽음). 판 = 이 순서로 이어 붙인 sha1 앞 12자 (server.py 의 VERSION 과 같게)
-var aiCodeFiles = []string{"server.py", "live.py", "edit.py", "screen.py", "lecture.py"}
+var aiCodeFiles = []string{"server.py", "live.py", "edit.py", "screen.py", "lecture.py", "photo.py"}
 
 func aiCodeVersion() string {
 	h := sha1.New()
@@ -303,7 +303,7 @@ func runAISetup() {
 	}
 }
 
-var prefetchAll = []string{"lama", "scrfd", "ast", "whisper", "clap", "cutout", "siglip", "arcface", "dino", "tts", "llm", "qwenedit"}
+var prefetchAll = []string{"lama", "scrfd", "ast", "whisper", "clap", "cutout", "siglip", "arcface", "esrgan", "dino", "tts", "llm", "qwenedit"}
 
 // 아직 받지 않은 모델
 func prefetchMissing() []string {

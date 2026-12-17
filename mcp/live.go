@@ -180,6 +180,9 @@ func init() {
 			{Name: "video", Type: "string", Desc: "유튜브 영상 ID·주소 (비우면 지금 TubeDeck 에서 보는 것)"},
 			{Name: "window", Type: "string", Desc: "TubeDeck 대신 다른 프로그램 창 (제목·프로그램 이름 일부 또는 hwnd, screen_windows). 그 창 화면과 그 프로그램 소리만 봄"},
 			{Name: "lecture", Type: "boolean", Desc: "강의: 판서·슬라이드가 바뀔 때마다 캡처하고 말을 받아 적음 → 끝나면 lecture_prepare(watch=번호)로 강의노트"},
+			{Name: "meeting", Type: "boolean", Desc: "회의(줌·팀즈 등 창): 화면 공유 자료 캡처 + 받아 적기 + 소리 녹음 → 멈춘 뒤 lecture_prepare(watch=번호)가 녹음을 다시 정확히 받아 적음 → 회의록. 참석자에게 알리고 쓸 것"},
+			{Name: "record", Type: "boolean", Desc: "소리를 통째로 녹음 (지켜보기 폴더의 녹음.flac)"},
+			{Name: "clip", Type: "number", Desc: "순간 영상: 조건이 맞으면 그 앞뒤 합쳐 몇 초를 mp4 로 저장 (예 30 → 앞 15초·뒤 15초, 최대 120)"},
 			{Name: "id", Type: "string", Desc: "지켜보기 번호 (events·frame·transcript·stop; 하나만 돌면 비워도 됨, stop 은 'all' 가능)"},
 			{Name: "name", Type: "string", Desc: "이름 (알림·폴더에 씀)"},
 			{Name: "conditions", Type: "array", Desc: condDesc, Items: map[string]any{"type": "object"}},
@@ -218,7 +221,12 @@ func init() {
 						c["photos"] = abs
 					}
 				}
-				body := map[string]any{"src": src, "live": live, "title": title, "vid": vid, "name": a.str("name"), "conditions": conds, "window": a.str("window"), "lecture": a.bool("lecture"),
+				name := a.str("name")
+				if a.bool("meeting") && name == "" {
+					name = "회의"
+				}
+				body := map[string]any{"src": src, "live": live, "title": title, "vid": vid, "name": name, "conditions": conds, "window": a.str("window"),
+					"lecture": a.bool("lecture") || a.bool("meeting"), "record": a.bool("record") || a.bool("meeting"), "clip": a.num("clip", 0),
 					"out_dir": filepath.Join(knownFolder("pictures"), "MineMedia 지켜보기")}
 				for _, k := range []string{"interval", "cooldown", "hours"} {
 					if a.has(k) {

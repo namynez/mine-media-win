@@ -204,11 +204,12 @@ func init() {
 			"```svg <svg viewBox=…><title>설명</title>…</svg>``` 흐름도·관계도 다시 그림 (글자는 한국어 가능). " +
 			"수식 $…$·$$…$$ → 웹 페이지는 MathJax, Word 는 진짜 Word 수식. id 는 캡처를 쓸 때 필요.",
 		Props: []prop{{Name: "title", Type: "string"}, {Name: "markdown", Type: "string"}, {Name: "id", Type: "string", Desc: "강의노트 재료 id (캡처 그림 넣을 때)"},
-			{Name: "formats", Type: "array", Desc: "md·html·docx 중 (기본 셋 다)"}},
+			{Name: "formats", Type: "array", Desc: "md·html·docx 중 (기본 셋 다)"},
+			{Name: "kind", Type: "string", Enum: []string{"lecture", "meeting"}, Desc: "meeting 이면 문서\\MineMedia 회의록 에 저장 (회의록: 개요·참석자(아는 경우)·안건별 논의·결정 사항·할 일(담당·기한)·다음 일정)"}},
 		Required: []string{"title", "markdown"},
 		run: func(a argMap) ([]any, error) {
 			args := map[string]any{"title": a.str("title"), "markdown": a.str("markdown"), "id": a.str("id"),
-				"out_dir": filepath.Join(knownFolder("documents"), "MineMedia 강의노트")}
+				"out_dir": filepath.Join(knownFolder("documents"), map[bool]string{true: "MineMedia 회의록", false: "MineMedia 강의노트"}[a.str("kind") == "meeting"])}
 			if f := a.strs("formats"); len(f) > 0 {
 				args["formats"] = f
 			}

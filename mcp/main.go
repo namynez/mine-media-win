@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const appVersion = "2.1.44"
+const appVersion = "2.1.45"
 
 var (
 	logger *log.Logger
@@ -86,6 +86,8 @@ const serverInstructions = `MineMedia: 이 PC의 TubeDeck(유튜브)·MineMusic(
 - 다른 프로그램(크롬·줌·다른 플레이어 등): screen_windows 로 창을 찾고 screen_translate(그 창 위 자막 창·통역 음성), live_watch(window=…) 로 지켜보기.
 - 강의노트: 녹화 강의는 lecture_prepare(video/path) → lecture_part 로 15분씩 읽고(level brief 면 토큰 절반) 노트를 써서 notes_save(PC 에 md·html·docx, ![](kf:번호) 로 캡처 넣기).
   실시간 강의는 live_watch(lecture=true, 창이면 window) 로 지켜본 뒤 lecture_prepare(watch=번호). 수식·그림은 lecture_frame 으로 직접 확인. 노트는 개인 공부용.
+- 회의록: live_watch(window=줌 등, meeting=true) → 끝나면 멈추고 lecture_prepare(watch=번호) → 회의록을 써서 notes_save(kind=meeting). 순간 영상은 live_watch 의 clip(초).
+- 사진: 키우기 photo_upscale, 낡은 사진 복원·컬러 photo_restore(결과를 원본과 비교해 확인), 폴더 정리 photo_organize(scan → 보여 주고 → name·apply).
 - 창·화면: app_window(열기·미니·끝내기), app_ui(화면 요소 보고 누르기), td_control·mm_control(재생 세부 조작).`
 
 func main() {

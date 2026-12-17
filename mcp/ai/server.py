@@ -11,7 +11,7 @@ import os, sys, json, time, uuid, hashlib, threading, traceback, subprocess, re,
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PARTS = ["live.py", "edit.py", "screen.py", "lecture.py"]  # 같은 폴더의 덧붙는 코드 (이 파일의 이름 공간에서 실행)
+PARTS = ["live.py", "edit.py", "screen.py", "lecture.py", "photo.py"]  # 같은 폴더의 덧붙는 코드 (이 파일의 이름 공간에서 실행)
 VERSION = hashlib.sha1(b"".join(open(os.path.join(HERE, f), "rb").read() for f in ["server.py"] + PARTS if os.path.exists(os.path.join(HERE, f)))).hexdigest()[:12]  # 코드가 바뀌면 MCP 가 새로 켬
 ROOT = os.environ.get("MINEMEDIA_AI_DIR") or os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~/.cache")), "MineMedia", "ai")
 CACHE = os.path.join(ROOT, "cache")

@@ -791,9 +791,134 @@ class Feed:
                 pass
 
 
-def make_feed(src, live, video=True, audio=True, fps=1.0, size=(1280, 720)):
-    """원본 → Feed (screen.py 가 'screen:…' 원본을 위해 바꿔 끼움)"""
+def make_feed(src, live, video=True, audio=True, fps=1.0, size=(1280, 720), ring=0):
+    """원본 → Feed (screen.py 가 'screen:…' 원본을 위해 바꿔 끼움). ring: 순간 영상용으로 화면을 몇 초 모아 둘지 (창 화면만)"""
     return Feed(src, live, video=video, audio=audio, fps=fps, size=size)
+
+
+class SegRecorder:
+    """순간 영상: 원본을 다시 인코딩하지 않고 2초 조각으로 계속 받아 두다가(최근 2분) 필요할 때 앞뒤를 이어 mp4 로"""
+
+    def __init__(self, src, live, workdir):
+        self.src, self.live, self.dir = src, live, workdir
+        os.makedirs(workdir, exist_ok=True)
+        self.segs = collections.deque(maxlen=60)  # (파일, 끝난 시각, 길이)
+        self.stop_ev = threading.Event()
+        self.p = None
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def run(self):
+        while not self.stop_ev.is_set():
+            lst = os.path.join(self.dir, "list.csv")
+            try:
+                os.remove(lst)
+            except OSError:
+                pass
+            c = [ffmpeg(), "-hide_banner", "-loglevel", "error"]
+            if self.src.startswith("http"):
+                c += ["-rw_timeout", "30000000"]
+            if self.live and (".m3u8" in self.src or "/hls/" in self.src):
+                c += ["-live_start_index", "-1"]
+            elif not self.live:
+                c += ["-re"]
+            c += ["-i", self.src, "-map", "0:v:0?", "-map", "0:a:0?", "-c", "copy", "-f", "segment", "-segment_time", "2", "-segment_wrap", "70",
+                  "-reset_timestamps", "1", "-segment_list", lst, "-segment_list_type", "csv", "-segment_list_flags", "+live",
+                  os.path.join(self.dir, "seg%03d.ts")]
+            self.p = subprocess.Popen(c, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=NOWIN)
+            pos = 0
+            while self.p.poll() is None and not self.stop_ev.is_set():
+                time.sleep(0.5)
+                try:
+                    with open(lst, encoding="utf-8") as f:
+                        f.seek(pos)
+                        data = f.read()
+                        pos = f.tell()
+                except OSError:
+                    continue
+                for line in data.splitlines():
+                    parts = line.strip().split(",")
+                    if len(parts) >= 3:
+                        try:
+                            self.segs.append((os.path.join(self.dir, parts[0]), time.time(), float(parts[2]) - float(parts[1])))
+                        except ValueError:
+                            pass
+            if self.stop_ev.is_set():
+                break
+            if not self.live:
+                break
+            time.sleep(3)
+
+    def clip(self, t, before, after, out):
+        while time.time() < t + after + 3 and not self.stop_ev.is_set():
+            time.sleep(0.5)
+        pick = [(f, e, d) for f, e, d in list(self.segs) if e >= t - before and e - d - 1.5 <= t + after]
+        if not pick:
+            raise RuntimeError("영상 조각이 없습니다")
+        tmp = []
+        for k, (f, e, d) in enumerate(pick):  # 덮어쓰기 전에 복사
+            q = os.path.join(self.dir, "clip_%d_%d.ts" % (int(t), k))
+            shutil.copyfile(f, q)
+            tmp.append(q)
+        try:
+            r = subprocess.run([ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", "concat:" + "|".join(tmp), "-c", "copy", "-bsf:a", "aac_adtstoasc",
+                                "-movflags", "+faststart", out], capture_output=True, timeout=120, creationflags=NOWIN)
+            if r.returncode != 0:
+                r = subprocess.run([ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", "concat:" + "|".join(tmp), "-c:v", "copy", "-c:a", "aac",
+                                    "-movflags", "+faststart", out], capture_output=True, timeout=120, creationflags=NOWIN)
+            if r.returncode != 0:
+                raise RuntimeError(r.stderr.decode("utf-8", "ignore")[-200:])
+        finally:
+            for q in tmp:
+                try:
+                    os.remove(q)
+                except OSError:
+                    pass
+        return out
+
+    def close(self):
+        self.stop_ev.set()
+        try:
+            self.p and self.p.kill()
+        except Exception:
+            pass
+
+
+def ring_clip(feed, t, before, after, out):
+    """창 화면: 모아 둔 화면(JPEG)과 소리로 mp4 를 만듦"""
+    import soundfile as sf
+    while time.time() < t + after + 1:
+        time.sleep(0.3)
+    with feed.lock:
+        frames = [(w, b) for w, b in list(feed.ring) if t - before <= w <= t + after]
+        auds = [(w, a) for w, a in list(feed.audio) if t - before <= w <= t + after + 0.25]
+    if len(frames) < 2:
+        raise RuntimeError("모아 둔 화면이 없습니다")
+    d = out + ".parts"
+    os.makedirs(d, exist_ok=True)
+    try:
+        lines = []
+        for k, (w, b) in enumerate(frames):
+            fp = os.path.join(d, "f%05d.jpg" % k)
+            open(fp, "wb").write(b)
+            dur = (frames[k + 1][0] - w) if k + 1 < len(frames) else 0.1
+            lines.append("file '%s'\nduration %.3f" % (fp.replace("\\", "/").replace("'", "'\\''"), max(0.02, dur)))
+        lines.append("file '%s'" % os.path.join(d, "f%05d.jpg" % (len(frames) - 1)).replace("\\", "/"))
+        lst = os.path.join(d, "list.txt")
+        open(lst, "w", encoding="utf-8").write("\n".join(lines))
+        cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst]
+        if auds:
+            import numpy as np
+            wav = os.path.join(d, "a.wav")
+            sf.write(wav, np.concatenate([a for _, a in auds]), 48000)
+            cmd += ["-i", wav, "-c:a", "aac", "-b:a", "128k"]
+        cmd += ["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-r", "15",
+                "-movflags", "+faststart", "-shortest", out]
+        r = subprocess.run(cmd, capture_output=True, timeout=300, creationflags=NOWIN)
+        if r.returncode != 0:
+            raise RuntimeError(r.stderr.decode("utf-8", "ignore")[-200:])
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    return out
 
 
 def to16k(a48):
@@ -868,6 +993,10 @@ class Watch:
             c.setdefault("label", c.get("name") or c.get("text") or c.get("question") or c.get("query") or ",".join(c.get("words") or []) or c["type"])
             self.conds.append(c)
         self.lecture = bool(a.get("lecture"))  # 강의: 판서·슬라이드가 바뀔 때마다 캡처 (강의노트 재료)
+        self.clip_sec = max(0.0, min(120.0, float(a.get("clip") or 0)))  # 순간 영상: 조건이 맞은 때 앞뒤 합쳐 몇 초
+        self.record = bool(a.get("record"))  # 회의·강의 소리를 통째로 녹음 (나중에 더 정확히 받아 적기)
+        self.recorder = None
+        self.rec_path, self.rec_start = None, None
         self.slides = []
         self.transcript = bool(a.get("transcript", any(c["type"] == "speech" for c in self.conds) or not self.conds or self.lecture))
         self.events, self.lines = [], []
@@ -939,7 +1068,13 @@ class Watch:
             self.prepare()
             need_v = any(c["type"] in VISION for c in self.conds) or True  # 지금 화면 보기용으로 늘 받음
             need_a = any(c["type"] in AUDIO for c in self.conds) or self.transcript
-            self.feed = make_feed(self.src, self.live, video=need_v, audio=need_a, fps=max(0.5, min(2.0, 1.0 / self.interval * 1.5)))
+            need_a = need_a or self.record
+            self.feed = make_feed(self.src, self.live, video=need_v, audio=need_a, fps=max(0.5, min(2.0, 1.0 / self.interval * 1.5)),
+                                  ring=(self.clip_sec + 10) if self.clip_sec else 0)
+            if self.clip_sec and not hasattr(self.feed, "ring"):
+                self.recorder = SegRecorder(self.src, self.live, os.path.join(CACHE, "rec_" + self.id))
+            if self.record:
+                threading.Thread(target=self.record_loop, daemon=True).start()
             self.state = "지켜보는 중"
             ths = [threading.Thread(target=self.vision_loop, daemon=True)]
             if need_a:
@@ -967,6 +1102,8 @@ class Watch:
             self.stop_ev.set()
             if self.feed:
                 self.feed.close()
+            if self.recorder:
+                self.recorder.close()
             if self.state == "지켜보는 중":
                 self.state = "멈춤"
 
@@ -1038,6 +1175,23 @@ class Watch:
             c["_last"], c["_t"] = score, time.time()
             hit = score >= c["threshold"]
         self.judge(c, hit, score, im, boxes, extra)
+
+    def record_loop(self):
+        """소리를 16kHz FLAC 으로 계속 저장 (1시간 ≈ 50~80MB)"""
+        import soundfile as sf
+        os.makedirs(self.out_dir, exist_ok=True)
+        self.rec_path = os.path.join(self.out_dir, "녹음.flac")
+        n0 = self.feed.audio_n if self.feed else 0
+        with sf.SoundFile(self.rec_path, "w", samplerate=16000, channels=1, format="FLAC") as f:
+            while not self.stop_ev.wait(1.0):
+                n0, a48 = self.feed.audio_from(n0)
+                if len(a48):
+                    if self.rec_start is None:
+                        self.rec_start = time.time() - len(a48) / 48000.0
+                    f.write(to16k(a48))
+            n0, a48 = self.feed.audio_from(n0)
+            if len(a48):
+                f.write(to16k(a48))
 
     def save_slide(self, t, im):
         d = os.path.join(self.out_dir, "판서·화면")
@@ -1158,14 +1312,32 @@ class Watch:
         ev = {"i": len(self.events), "time": time.strftime("%Y-%m-%d %H:%M:%S"), "cond": c["id"], "type": c["type"], "label": c["label"],
               "score": round(float(score), 3), "image": img_path, "audio": wav_path, "info": extra}
         self.events.append(ev)
+        if self.clip_sec and self.feed:
+            ev["clip"] = "만드는 중"
+            threading.Thread(target=self.make_clip, args=(ev, time.time(), base + ".mp4"), daemon=True).start()
         if self.notify:
             notify("%s: %s" % (self.name, c["label"]), (extra or "조건이 맞았습니다") + " (점수 %.2f)" % score, img_path)
+
+    def make_clip(self, ev, t, out):
+        half = self.clip_sec / 2.0
+        try:
+            if self.recorder:
+                ev["clip"] = self.recorder.clip(t, half, half, out)
+            elif hasattr(self.feed, "ring"):
+                ev["clip"] = ring_clip(self.feed, t, half, half, out)
+            else:
+                ev["clip"] = None
+        except Exception as e:
+            ev["clip"] = None
+            ev["clip_error"] = friendly(e)
+            log("순간 영상 실패", repr(e))
 
     def view(self):
         return {"id": self.id, "name": self.name, "title": self.title, "vid": self.vid, "state": self.state, "error": self.err,
                 "started": time.strftime("%Y-%m-%d %H:%M", time.localtime(self.started)), "events": len(self.events),
                 "last_event": self.events[-1] if self.events else None, "folder": self.out_dir, "transcript_lines": len(self.lines),
                 "frames_checked": self.vis_n, "lecture_captures": len(self.slides) if self.lecture else None,
+                "clip_seconds": self.clip_sec or None, "recording": self.rec_path,
                 "conditions": [{"id": c["id"], "type": c["type"], "label": c["label"], "threshold": c.get("threshold"), "now": c.get("_score"),
                                 "best": round(self.best.get(c["id"], 0.0), 3), "warn": c.get("warn"), "error": c.get("error")} for c in self.conds]}
 

@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.44 (그래픽카드 한 장 메모리 나눠 쓰기) · PC 리모컨 1.2.3 · 트레이 1.0.5
+- PC 묶음 2.1.45 (회의록·순간 영상·사진 정리·사진 복원) · PC 리모컨 1.2.3 · 트레이 1.0.5
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,13 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-18 새벽 회의록·순간 영상·사진 (PC 2.1.45) — 사용자: "2,3,6,7"
+- AI 도우미 코드 여섯 파일 (+ photo.py). 미리 받는 모델에 esrgan(65MB, GitHub 릴리스) 추가.
+- 회의록: live_watch(meeting=true) = lecture + record. record 는 지켜보기 폴더\녹음.flac (16kHz). 멈춘 뒤 lecture_prepare(watch) 가 녹음을 Whisper 로 처음부터 다시 받아 적음(실시간 조각보다 정확). notes_save(kind=meeting) → 문서\MineMedia 회의록. 말한 사람 구분은 없음.
+- 순간 영상: live_watch(clip=초). 유튜브·파일 원본은 SegRecorder(ffmpeg -c copy 2초 조각, 최근 ~2분) 를 이어 mp4, 창 원본은 ScreenFeed 가 초당 10장 JPEG 를 모아 두고 소리와 합쳐 mp4 (libx264). 이벤트의 clip 에 경로.
+- 사진 복원: photo_upscale = Real-ESRGAN x4plus (RRDBNet 직접 구현, 타일, 2·3배는 4배 뒤 줄임; 리눅스에서 진짜 무게로 확인), photo_restore = Qwen-Image-Edit 에 복원·컬러 지시문 (얼굴이 달라질 수 있다고 안내).
+- 사진 정리: photo_organize scan(파일 해시·dHash 중복, 라플라시안 흐림, ArcFace 얼굴 묶기 0.45, EXIF 날짜·GPS) → name(people.json, 다음부터 알아봄) → apply(폴더 안 '_MineMedia 정리' 로 move/copy, move 는 confirmed 필요, 지우지 않음, 옮긴 기록 json) → undo.
 
 ## 2026-12-18 새벽 그래픽카드 한 장 (PC 2.1.44) — 사용자: "그래픽카드는 한개다"
 - 정정: 그래픽카드는 PC 마다 한 장 (작업 PC = RTX 5070 Ti 16GB, 다른 PC = RTX 5060 Ti 16GB, 서로 따로). 2.1.41 설명에서 '두 장에 나눠 씀'이라 한 건 틀림.

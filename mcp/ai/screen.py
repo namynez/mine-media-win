@@ -147,8 +147,11 @@ class Ducker:
 class ScreenFeed:
     """Feed 와 같은 쓰임새 (latest·audio_from·last_audio·ended·close). video: 창 화면, audio: 그 프로그램(과 자식) 소리"""
 
-    def __init__(self, hwnd, pid, video=True, audio=True, fps=1.0, size=(1280, 720)):
+    def __init__(self, hwnd, pid, video=True, audio=True, fps=1.0, size=(1280, 720), ring=0):
         self.hwnd, self.pid, self.fps, self.size = hwnd, pid, fps, size
+        self.ring_sec = ring
+        self.ring = collections.deque()  # 순간 영상용 (시각, JPEG) — ring 초 동안 초당 10장
+        self._last_ring = 0.0
         self.lock = threading.Lock()
         self.stop_ev = threading.Event()
         self.frame, self.frame_n, self.frame_t = None, 0, 0.0
@@ -176,18 +179,34 @@ class ScreenFeed:
             self.frame, self.frame_t = canvas, time.time()
             self.frame_n += 1
 
+    def _push_ring(self, rgb):
+        import io
+        from PIL import Image
+        im = Image.fromarray(rgb.copy() if not rgb.flags["C_CONTIGUOUS"] else rgb)
+        if im.width > 1280:
+            im = im.resize((1280, int(im.height * 1280 / im.width)))
+        b = io.BytesIO()
+        im.save(b, "JPEG", quality=80)
+        now = time.time()
+        with self.lock:
+            self.ring.append((now, b.getvalue()))
+            while self.ring and now - self.ring[0][0] > self.ring_sec:
+                self.ring.popleft()
+
     def _start_video(self):
         if FAKE and not IS_WIN:
             def fake():
                 import numpy as np
-                while not self.stop_ev.wait(1.0 / self.fps):
+                while not self.stop_ev.wait(0.1 if self.ring_sec else 1.0 / self.fps):
                     a = np.zeros((360, 640, 3), dtype=np.uint8)
                     a[:, :, int(time.time()) % 3] = 200
+                    if self.ring_sec:
+                        self._push_ring(a)
                     self._put_frame(a)
             threading.Thread(target=fake, daemon=True).start()
             return
         from windows_capture import WindowsCapture
-        kw = dict(cursor_capture=False, minimum_update_interval=int(1000 / max(0.2, self.fps)), window_hwnd=int(self.hwnd))
+        kw = dict(cursor_capture=False, minimum_update_interval=int(1000 / (10 if self.ring_sec else max(0.2, self.fps))), window_hwnd=int(self.hwnd))
         try:
             cap = WindowsCapture(draw_border=False, **kw)
         except Exception:
@@ -199,10 +218,13 @@ class ScreenFeed:
                 control.stop()
                 return
             now = time.time()
-            if now - self._last_conv < 1.0 / self.fps * 0.9:
-                return
-            self._last_conv = now
             try:
+                if self.ring_sec and now - self._last_ring >= 0.095:
+                    self._last_ring = now
+                    self._push_ring(frame.frame_buffer[:, :, 2::-1])
+                if now - self._last_conv < 1.0 / self.fps * 0.9:
+                    return
+                self._last_conv = now
                 buf = frame.frame_buffer  # BGRA
                 self._put_frame(buf[:, :, 2::-1].copy())
             except Exception as e:
@@ -297,10 +319,10 @@ def parse_screen_src(src):
 _orig_feed = Feed
 
 
-def make_feed(src, live, video=True, audio=True, fps=1.0, size=(1280, 720)):
+def make_feed(src, live, video=True, audio=True, fps=1.0, size=(1280, 720), ring=0):
     hp = parse_screen_src(src)
     if hp:
-        return ScreenFeed(hp[0], hp[1], video, audio, fps, size)
+        return ScreenFeed(hp[0], hp[1], video, audio, fps, size, ring)
     return _orig_feed(src, live, video=video, audio=audio, fps=fps, size=size)
 
 
