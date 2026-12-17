@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.50 (옛 판 AI 도우미 바꿔 켜기) · PC 리모컨 1.2.4 · 트레이 1.1.0
+- PC 묶음 2.1.51 (실시간 번역·통역 뺌) · PC 리모컨 1.2.4 · 트레이 1.1.0
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,12 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-18 새벽 실시간 번역·통역 뺌 (PC 2.1.51, 트레이 1.1.1) — 사용자: "실시간 번역은 기능을 삭제하자. 번역인데 일본어도 끼어서 보이고"
+- 빠진 것: TubeDeck 플레이어 메뉴 '실시간 번역·통역', MCP 도구 live_translate·screen_translate(도구 2개 줄어듦), mcp-td.js translate, 트레이 창 '다른 창 실시간 번역' 카드(aitr.go 는 도우미 켜짐 확인만),
+  도우미 screen.py 의 Ducker·Overlay·ScreenInterp·/screen/start|stop|status (창 목록 /screen/windows 와 ScreenFeed 는 지켜보기·강의·회의록이 씀).
+- 남긴 것: 해설(td_narrate)이 aitrans.js 와 도우미 Interp(script 모드)를 그대로 씀. live.py 의 Interp stream/ahead·translate() 는 코드만 남음(부르는 곳 없음). 다시 넣자고 하면 이 커밋을 되돌리면 됨.
+- 원인 메모: 그때 PC 는 옛 판 도우미라 Qwen3-VL-4B(bf16) 예비 모델로 돌았음 → 느리고 다른 언어 섞임.
 
 ## 2026-12-18 새벽 옛 판 AI 도우미가 남던 것 (PC 2.1.50)
 - 사용자가 2.1.49 를 깔았는데도 실시간 번역이 옛 판(2.1.47 코드, 허브 커널 문제)으로 돌았음: 이미 떠 있던 AI 도우미는 TubeDeck 이 다시 켜지 않음(켜져 있으면 그대로 씀), Claude 앱을 다시 켜기 전엔 옛 MCP 도 그대로.

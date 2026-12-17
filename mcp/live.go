@@ -1,7 +1,7 @@
 package main
 
 // 실시간 일과 편집 도구 (AI 도우미의 live.py·edit.py 를 부름)
-//   live_watch(생방송 지켜보기·알림) · live_tail(생방송 최근 몇 분 받아 적기) · live_translate(TubeDeck 실시간 번역·통역)
+//   live_watch(생방송 지켜보기·알림) · live_tail(생방송 최근 몇 분 받아 적기)
 //   td_narrate(보는 영상에 해설 얹기) · ai_look(그림 한 장: 글자 읽기·예/아니오·물건·얼굴 대조) · tts_voices · tts_say
 //   video_info · video_frames · video_edit(PC 영상 편집: 자르기·전환·제목·나레이션·자막·배경음악)
 
@@ -340,41 +340,6 @@ func init() {
 			}
 			sec := max(20, min(a.num("minutes", 3)*60, 900))
 			return aiRun("live_tail", map[string]any{"src": src, "seconds": sec, "lang": a.str("lang"), "title": title}, 110*time.Second)
-		}})
-
-	reg(&tool{Name: "live_translate", Title: "TubeDeck 실시간 번역·통역",
-		Desc: "TubeDeck 에서 지금 보는 영상에 이 PC의 AI 로 번역 자막(+통역 음성)을 띄움 (플레이어 ⚙ 메뉴 '실시간 번역·통역'과 같음). " +
-			"생방송은 말한 뒤 3~6초 늦게, 일반 영상·내 동영상은 앞서 읽어 시각이 정확히 맞음. voice=true 면 한국어 음성으로 읽고 그동안 원래 소리를 줄임. " +
-			"to='' 이면 번역 없이 받아 적은 원문 자막. action: on · off · status.",
-		Props: []prop{{Name: "action", Type: "string", Enum: []string{"on", "off", "status"}}, {Name: "to", Type: "string", Desc: "번역할 언어 코드 (기본 ko, ''=원문 그대로)"},
-			{Name: "voice", Type: "boolean", Desc: "통역 음성으로도 읽기"}, {Name: "voice_name", Type: "string", Desc: "목소리 (tts_voices 목록)"},
-			{Name: "speed", Type: "number", Desc: "음성 빠르기 (기본 1.1)"}, {Name: "original", Type: "boolean", Desc: "원문도 위에 작게"},
-			{Name: "from", Type: "string", Desc: "말의 언어 코드 (비우면 자동)"}},
-		Required: []string{"action"},
-		run: func(a argMap) ([]any, error) {
-			act := a.str("action")
-			if act == "on" {
-				if err := ensureAIServer(); err != nil {
-					return nil, err
-				}
-			}
-			args := map[string]any{"action": act, "voice": a.bool("voice"), "original": a.bool("original")}
-			if a.has("to") {
-				args["to"] = a.str("to")
-			}
-			for _, k := range []string{"voice_name", "from"} {
-				if v := a.str(k); v != "" {
-					args[k] = v
-				}
-			}
-			if a.has("speed") {
-				args["speed"] = a.num("speed", 1.1)
-			}
-			r, err := uiCall(appTD, "main", "translate", args, false, 90*time.Second)
-			if err != nil {
-				return nil, err
-			}
-			return ok(r)
 		}})
 
 	reg(&tool{Name: "td_narrate", Title: "보는 영상에 해설 얹기 (TubeDeck)",

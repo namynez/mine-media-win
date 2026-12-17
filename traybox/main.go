@@ -28,7 +28,7 @@ import (
 
 const (
 	appName    = "MineMediaTray"
-	appVersion = "1.1.0"
+	appVersion = "1.1.1"
 	hostAddr   = "127.0.0.1:37890"
 	trayHeader = "X-MineMedia-Tray"
 )
@@ -261,8 +261,6 @@ func menuPick(id int) {
 		quit()
 	case id == idAIProg:
 		guiAIShow()
-	case id >= idAIOff && id < idAIWin0+30:
-		aiPick(id)
 	case id >= 1000:
 		i, item := id/1000-1, id%1000
 		if i < 0 || i >= len(apps) {

@@ -1223,8 +1223,6 @@ class Player {
         const dl = this.dashLangs();
         if (dl.length > 1) add(`${ic('lang')}오디오 언어<span class="k">${esc((dl.find(x => x.a.id === this.curAud.id) || dl.find(x => x.lang === Player.langOf(this.curAud.lang)) || dl[0]).name)}</span>`, () => this.openMenu('daudio'));
       }
-      if (this.mode === 'main' && this.info && window.AITrans && AITrans.can())
-        add(`${ic('lang')}실시간 번역·통역<span class="k">${AITrans.label(this)}</span>`, () => this.openMenu('aitr'));
       if (this.mode === 'main' && this.info && (this.info.captions || []).length)
         add(`${ic('cc')}자막<span class="k">${this.capCur ? esc(this.capCur.name) : '사용 안 함'}</span>`, () => this.openMenu('cc'));
       if (this.mode === 'main' && typeof Watch !== 'undefined' && Watch.player === this && Watch.deckIt && this.info && Watch.deckIt.id === this.info.id && !this.info.local)

@@ -1,6 +1,6 @@
 package main
 
-// 다른 프로그램 화면·소리 (screen_windows · screen_translate, live_watch 의 window) 와 강의노트 (lecture_prepare · lecture_part · lecture_frame · notes_save)
+// 다른 프로그램 화면·소리 (screen_windows, live_watch 의 window) 와 강의노트 (lecture_prepare · lecture_part · lecture_frame · notes_save)
 
 import (
 	"errors"
@@ -63,54 +63,13 @@ func ytCaptionSegs(id, lang string) []map[string]any {
 
 func init() {
 	reg(&tool{Name: "screen_windows", Title: "다른 프로그램 창 목록", ReadOnly: true,
-		Desc: "이 PC 화면에 열린 프로그램 창들 (제목·프로그램·hwnd·크기·최소화 여부). screen_translate·live_watch(window) 로 고를 창을 찾을 때.",
+		Desc: "이 PC 화면에 열린 프로그램 창들 (제목·프로그램·hwnd·크기·최소화 여부). live_watch(window) 로 고를 창을 찾을 때.",
 		run: func(a argMap) ([]any, error) {
 			var r map[string]any
 			if err := aiCall("GET", "/screen/windows", nil, &r); err != nil {
 				return nil, err
 			}
 			return ok(r)
-		}})
-
-	reg(&tool{Name: "screen_translate", Title: "다른 프로그램 실시간 번역·통역",
-		Desc: "크롬·엣지·줌·다른 플레이어 등 아무 프로그램 창의 소리(그 프로그램 소리만)를 이 PC의 AI 로 받아 적고 번역해 그 창 위에 자막 창으로 띄움. " +
-			"voice=true 면 통역 음성도 (그동안 그 프로그램 소리를 줄임). 자막 창은 끌어서 옮기고 오른쪽 클릭으로 음성·원문·글자 크기·끄기. " +
-			"말한 뒤 3~6초 늦음. TubeDeck 영상은 live_translate 가 더 정확함. window: 창 제목이나 프로그램 이름 일부, 또는 hwnd (screen_windows). action: on · off · status.",
-		Props: []prop{{Name: "action", Type: "string", Enum: []string{"on", "off", "status"}}, {Name: "window", Type: "string"},
-			{Name: "to", Type: "string", Desc: "번역할 언어 (기본 ko, ''=원문 받아 적기)"}, {Name: "voice", Type: "boolean"}, {Name: "voice_name", Type: "string"},
-			{Name: "speed", Type: "number"}, {Name: "original", Type: "boolean", Desc: "원문도 위에 작게"}, {Name: "from", Type: "string", Desc: "말의 언어 (비우면 자동)"},
-			{Name: "duck", Type: "boolean", Desc: "통역 음성 동안 그 프로그램 소리 줄이기 (기본 켬)"}},
-		Required: []string{"action"},
-		run: func(a argMap) ([]any, error) {
-			var r map[string]any
-			switch a.str("action") {
-			case "off":
-				err := aiCall("POST", "/screen/stop", map[string]any{}, &r)
-				return okOr(r, err)
-			case "status":
-				err := aiCall("GET", "/screen/status", nil, &r)
-				return okOr(r, err)
-			}
-			if a.str("window") == "" {
-				return nil, errors.New("window 가 필요합니다 (screen_windows 로 창 목록을 보세요)")
-			}
-			body := map[string]any{"window": a.str("window"), "voice": a.bool("voice"), "original": a.bool("original")}
-			if a.has("to") {
-				body["to"] = a.str("to")
-			}
-			for _, k := range []string{"voice_name", "from"} {
-				if v := a.str(k); v != "" {
-					body[k] = v
-				}
-			}
-			if a.has("speed") {
-				body["speed"] = a.num("speed", 1.1)
-			}
-			if a.has("duck") {
-				body["duck"] = a.bool("duck")
-			}
-			err := aiCall("POST", "/screen/start", body, &r)
-			return okOr(r, err)
 		}})
 
 	reg(&tool{Name: "lecture_prepare", Title: "강의노트 재료 만들기",

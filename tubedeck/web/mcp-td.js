@@ -111,21 +111,12 @@
   Object.assign(window.MCPOPS, {
     state, player, deck,
     nav(x) { if (!String(x.hash || '').startsWith('#/')) throw new Error("hash 는 '#/' 로 시작해야 합니다"); window.focus(); go(x.hash); return new Promise(r => setTimeout(() => r({ done: '이동: ' + x.hash }), 500)); },
-    // 실시간 번역·통역 (aitrans.js): action on|off|status
-    async translate(x) {
-      if (!window.AITrans) throw new Error('이 판에는 실시간 번역이 없습니다');
-      if (x.action === 'off') return AITrans.stop();
-      if (x.action === 'status' || !x.action) return AITrans.status();
-      const a = needP();
-      await AITrans.start(a.p, { to: x.to ?? 'ko', voice: !!x.voice, voice_name: x.voice_name, speed: x.speed, original: !!x.original, from: x.from });
-      return new Promise(r => setTimeout(() => r(AITrans.status()), 1500));
-    },
     // 해설: [{at, text}] 을 정한 시각에 읽어 줌
     async narrate(x) {
       if (!window.AITrans) throw new Error('이 판에는 해설 기능이 없습니다');
       if (x.action === 'off') return AITrans.stop();
       const a = needP();
-      if (a.p.info && a.p.info.live) throw new Error('생방송에는 미리 쓴 해설을 얹을 수 없습니다 (live_translate 를 쓰세요)');
+      if (a.p.info && a.p.info.live) throw new Error('생방송에는 미리 쓴 해설을 얹을 수 없습니다');
       await AITrans.start(a.p, { to: '', voice: true, voice_name: x.voice_name, speed: x.speed || 1.0, original: false, segments: x.segments || [] });
       if (x.from !== undefined && x.from !== null) a.p.seek(Math.max(0, +x.from || 0));
       if (x.play !== false) a.p.play();

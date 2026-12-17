@@ -380,15 +380,14 @@ const (
 )
 
 var fly struct {
-	lw        *lwin
-	f         flyout
-	shown     bool
-	closedAt  time.Time
-	pl        placement
-	animT0    time.Time
-	tracking  bool
-	bx, by    int32 // 패널 왼쪽 위 (애니메이션 전)
-	aiStartAt time.Time
+	lw       *lwin
+	f        flyout
+	shown    bool
+	closedAt time.Time
+	pl       placement
+	animT0   time.Time
+	tracking bool
+	bx, by   int32 // 패널 왼쪽 위 (애니메이션 전)
 
 	mu   sync.Mutex
 	gen  int
@@ -422,7 +421,7 @@ func flyCached() flyModel {
 	m := flyModel{apps: ss, stay: stayOn(), ai: aiCur(), aiHas: aiMCPExe() != ""}
 	fly.mu.Lock()
 	if fly.last != nil {
-		m.aiUp, m.aiOn, m.wins = fly.last.aiUp, fly.last.aiOn, fly.last.wins
+		m.aiUp = fly.last.aiUp
 	}
 	fly.mu.Unlock()
 	return m
@@ -433,7 +432,7 @@ func flyRefresh(gen int, hwnd uintptr) {
 		m := flyModel{apps: collect(), stay: stayOn(), ai: aiCur()}
 		if aiMCPExe() != "" {
 			m.aiHas = true
-			_, m.aiUp, m.aiOn, m.wins = aiMenuState()
+			m.aiUp = aiHelperUp()
 		}
 		fly.mu.Lock()
 		if fly.gen != gen {
@@ -598,25 +597,6 @@ func flyAct(act string) {
 	case "aiprog":
 		flyHide()
 		aiShowNow()
-	case "aistart":
-		fly.aiStartAt = time.Now()
-		f.m.aiStarting = true
-		go func() {
-			if err := aiStartHelper(); err != nil {
-				guiNotify("AI 도우미를 켜지 못했어요", err.Error())
-			}
-		}()
-		flyRender()
-	case "aioff":
-		flyHide()
-		go aiPick(idAIOff)
-	case "win":
-		i := num(1)
-		if i >= 0 && i < len(f.m.wins) {
-			w := f.m.wins[i]
-			flyHide()
-			go aiStartWin(w)
-		}
 	}
 }
 
@@ -629,7 +609,6 @@ func flyProc(hwnd, msg, wp, lp uintptr) uintptr {
 		fly.next = nil
 		fly.mu.Unlock()
 		if n != nil && fly.shown {
-			n.aiStarting = !n.aiUp && time.Since(fly.aiStartAt) < 60*time.Second
 			f.m = *n
 			flyRender()
 		}
@@ -933,12 +912,11 @@ func uiDump(dir string) {
 			vs := []v{
 				{"fly", "", "open:0", 0, nil},
 				{"fly-td", "app:tubedeck", "tog:1:3", 0, nil},
-				{"fly-tr", "tr", "win:1", 0, nil},
-				{"fly-off", "tr", "aistart", 0, func(m *flyModel) {
+				{"fly-off", "", "launch:2", 0, func(m *flyModel) {
 					for i := range m.apps {
 						m.apps[i].Running, m.apps[i].Menu = false, nil
 					}
-					m.aiUp, m.aiOn = false, false
+					m.aiUp = false
 					m.ai = aiProg{Phase: "done", Short: "AI 준비 끝", Percent: 100}
 				}},
 				{"fly-scroll", "app:music", "", 520 * sc, nil},

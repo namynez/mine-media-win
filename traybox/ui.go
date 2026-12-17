@@ -14,7 +14,6 @@ import (
 	"image"
 	"image/png"
 	"math"
-	"strconv"
 	"strings"
 )
 
@@ -489,13 +488,11 @@ func hitAt(hs []hit, x, y float64) string {
 }
 
 type flyModel struct {
-	apps       []appState
-	stay       bool
-	ai         aiProg
-	aiHas      bool // MineMediaMCP 가 깔려 있음
-	aiUp, aiOn bool // AI 도우미 켜짐, 다른 창 번역 중
-	wins       []aiWin
-	aiStarting bool
+	apps  []appState
+	stay  bool
+	ai    aiProg
+	aiHas bool // MineMediaMCP 가 깔려 있음
+	aiUp  bool // AI 도우미 켜짐
 }
 
 type flyout struct {
@@ -503,7 +500,7 @@ type flyout struct {
 	th           theme
 	te           textEng
 	m            flyModel
-	open         string // 펼친 카드: "app:music" | "tr"
+	open         string // 펼친 카드: "app:music"
 	hover, press string
 	scroll       float64
 	maxH         float64 // 패널 최대 높이(px)
@@ -630,7 +627,6 @@ func (f *flyout) build(c *canvas) {
 		y += dp(6)
 		y = f.section(c, "AI", y)
 		y = f.aiCard(c, x, y, w) + dp(4)
-		y = f.trCard(c, x, y, w) + dp(4)
 	}
 	y += dp(10)
 	f.contentH = y + f.scroll - V.Y
@@ -940,70 +936,6 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 	return y + headH
 }
 
-func (f *flyout) trRows() []subRow {
-	dp := f.dp
-	var rows []subRow
-	m := f.m
-	switch {
-	case !m.aiUp && m.aiStarting:
-		rows = append(rows, subRow{kind: 1, label: "AI 도우미를 켜는 중… 곧 창 목록이 보여요", h: dp(34)})
-	case !m.aiUp:
-		rows = append(rows, subRow{label: "AI 도우미 켜기", act: "aistart", accent: true, h: dp(38)},
-			subRow{kind: 1, label: "켜면 번역할 창 목록이 여기에 보여요", h: dp(28)})
-	default:
-		if m.aiOn {
-			rows = append(rows, subRow{label: "번역 끄기", act: "aioff", danger: true, h: dp(38)}, subRow{kind: 2, h: dp(9)})
-		}
-		if len(m.wins) == 0 {
-			rows = append(rows, subRow{kind: 1, label: "번역할 창이 없어요", h: dp(32)})
-		}
-		for i, wv := range m.wins {
-			rows = append(rows, subRow{label: wv.Title, sub: wv.Process, act: "win:" + strconv.Itoa(i), h: dp(46)})
-		}
-	}
-	return rows
-}
-
-func (f *flyout) trCard(c *canvas, x, y, w float64) float64 {
-	t, dp, sc := f.th, f.dp, f.sc
-	headH := dp(60)
-	open := f.open == "tr"
-	rows := f.trRows()
-	h := headH
-	if open {
-		h += rowsH(rows, f)
-	}
-	card, head := rectf{x, y, w, h}, rectf{x, y, w, headH}
-	if c != nil {
-		f.cardBase(c, card, head, "exp:tr")
-		c.badge(rectf{x + dp(14), y + (headH-dp(32))/2, dp(32), dp(32)}, rgb(0x14b8a6), rgb(0x2563eb), "가A", sc)
-		c.te.text(c, "다른 창 실시간 번역", 14*sc, 600, t.text, rectf{x + dp(58), y + dp(11), w - dp(100), dp(20)}, 0)
-		st := rectf{x + dp(58), y + dp(31), w - dp(100), dp(18)}
-		if f.m.aiOn {
-			c.circle(st.X+dp(3.5), st.Y+st.H/2, dp(3.5), t.ok)
-			c.te.text(c, "번역 중 · 한국어 자막", 12*sc, 400, t.text2, rectf{st.X + dp(12), st.Y, st.W - dp(12), st.H}, 0)
-		} else {
-			c.te.text(c, "창을 고르면 그 위에 한국어 자막", 12*sc, 400, t.text2, st, 0)
-		}
-		d := 0
-		if open {
-			d = 1
-		}
-		c.chevron(x+w-dp(29), y+headH/2, d, t.text2, sc)
-	}
-	f.addHit(head, "exp:tr", true)
-	if open {
-		if c != nil {
-			c.push(card)
-		}
-		f.subRows(rows, c, x, y+headH, w)
-		if c != nil {
-			c.pop()
-		}
-	}
-	return y + h
-}
-
 // ---------- AI 준비 창 ----------
 
 type aiPanel struct {
@@ -1198,7 +1130,6 @@ func sampleModel() flyModel {
 		},
 		stay:  true,
 		ai:    aiProg{Phase: "models", Title: "AI 모델 받는 중 (2/2)", Detail: "Qwen3-VL-8B-Instruct 받는 중 · 이번에 받은 양 12.4GB", Percent: 37, Short: "AI 모델 받는 중 37%"},
-		aiHas: true, aiUp: true, aiOn: true,
-		wins: []aiWin{{1, "YouTube - The Art of Code - Dylan Beattie — Chrome", "chrome.exe"}, {2, "Zoom 회의", "Zoom.exe"}, {3, "VLC media player - lecture_week3.mp4", "vlc.exe"}},
+		aiHas: true, aiUp: true,
 	}
 }
