@@ -1,0 +1,976 @@
+//go:build windows
+
+package main
+
+// 트레이 창(flyout)·AI 준비 창의 Windows 부분
+//   - 층 창(WS_EX_LAYERED + UpdateLayeredWindow): 둥근 모서리·그림자·나타날 때 미끄러지며 밝아짐
+//   - 글자: GDI ClearType (Segoe UI, 한글은 맑은 고딕으로 이어짐)
+//   - 화면 배율(DPI)·밝은/어두운 테마·강조색은 Windows 설정을 따름
+//   - 트레이 창은 아이콘 바로 위(작업 표시줄 쪽)에 뜨고, 다른 곳을 누르면 닫힘
+
+import (
+	"image"
+	"image/png"
+	"math"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+var (
+	pUpdLayered    = u32.NewProc("UpdateLayeredWindow")
+	pCreateCDC     = gdi.NewProc("CreateCompatibleDC")
+	pSelectObj     = gdi.NewProc("SelectObject")
+	pDeleteObj     = gdi.NewProc("DeleteObject")
+	pSetTextColor  = gdi.NewProc("SetTextColor")
+	pSetBkMode     = gdi.NewProc("SetBkMode")
+	pTextExtent    = gdi.NewProc("GetTextExtentPoint32W")
+	pGdiFlush      = gdi.NewProc("GdiFlush")
+	pSaveDC        = gdi.NewProc("SaveDC")
+	pRestoreDC     = gdi.NewProc("RestoreDC")
+	pIntersectClip = gdi.NewProc("IntersectClipRect")
+	pCreateFont    = gdi.NewProc("CreateFontW")
+	pDrawText      = u32.NewProc("DrawTextW")
+	pShowWnd       = u32.NewProc("ShowWindow")
+	pSetTimer      = u32.NewProc("SetTimer")
+	pKillTimer     = u32.NewProc("KillTimer")
+	pSetCapture    = u32.NewProc("SetCapture")
+	pRelCapture    = u32.NewProc("ReleaseCapture")
+	pTrackMouse    = u32.NewProc("TrackMouseEvent")
+	pGetWinRect    = u32.NewProc("GetWindowRect")
+	pMonFromPoint  = u32.NewProc("MonitorFromPoint")
+	pGetMonInfo    = u32.NewProc("GetMonitorInfoW")
+	pLoadCursor    = u32.NewProc("LoadCursorW")
+	pIsIconic      = u32.NewProc("IsIconic")
+	pSetDpiCtx     = u32.NewProc("SetProcessDpiAwarenessContext")
+	pSetDPIAware   = u32.NewProc("SetProcessDPIAware")
+	pNotifyRect    = shell32.NewProc("Shell_NotifyIconGetRect")
+	shcore         = syscall.NewLazyDLL("shcore.dll")
+	pDpiForMon     = shcore.NewProc("GetDpiForMonitor")
+	pRegGetValue   = adv.NewProc("RegGetValueW")
+)
+
+type rect32 struct{ L, T, R, B int32 }
+
+func setDpiAware() {
+	if pSetDpiCtx.Find() == nil {
+		if r, _, _ := pSetDpiCtx.Call(^uintptr(3)); r != 0 { // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4)
+			return
+		}
+	}
+	if pSetDPIAware.Find() == nil {
+		pSetDPIAware.Call()
+	}
+}
+
+// ---------- 글자 (GDI) ----------
+
+type gdiText struct {
+	hdc   uintptr
+	fonts map[int]uintptr
+}
+
+var uiFace = "Segoe UI"
+
+func (g *gdiText) font(size float64, weight int) uintptr {
+	px := int(math.Round(size))
+	k := px*1000 + weight
+	if f, ok := g.fonts[k]; ok {
+		return f
+	}
+	face, _ := syscall.UTF16PtrFromString(uiFace)
+	f, _, _ := pCreateFont.Call(uintptr(-px), 0, 0, 0, uintptr(weight), 0, 0, 0, 1 /*DEFAULT_CHARSET*/, 0, 0, 5 /*CLEARTYPE_QUALITY*/, 0, uintptr(unsafe.Pointer(face)))
+	g.fonts[k] = f
+	return f
+}
+
+func (g *gdiText) measure(s string, size float64, weight int) float64 {
+	if s == "" {
+		return 0
+	}
+	u, _ := syscall.UTF16FromString(s)
+	old, _, _ := pSelectObj.Call(g.hdc, g.font(size, weight))
+	var sz struct{ CX, CY int32 }
+	pTextExtent.Call(g.hdc, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)-1), uintptr(unsafe.Pointer(&sz)))
+	pSelectObj.Call(g.hdc, old)
+	return float64(sz.CX)
+}
+
+func (g *gdiText) run(c *canvas, s string, size float64, weight int, k col, rc *rect32, flags uintptr) {
+	u, _ := syscall.UTF16FromString(s)
+	pSaveDC.Call(g.hdc)
+	if c != nil {
+		cl := c.clip
+		pIntersectClip.Call(g.hdc, uintptr(int(math.Floor(cl.X))), uintptr(int(math.Floor(cl.Y))), uintptr(int(math.Ceil(cl.X+cl.W))), uintptr(int(math.Ceil(cl.Y+cl.H))))
+	}
+	pSelectObj.Call(g.hdc, g.font(size, weight))
+	pSetTextColor.Call(g.hdc, uintptr(k.R)|uintptr(k.G)<<8|uintptr(k.B)<<16)
+	pSetBkMode.Call(g.hdc, 1) // TRANSPARENT
+	pDrawText.Call(g.hdc, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)-1), uintptr(unsafe.Pointer(rc)), flags)
+	pRestoreDC.Call(g.hdc, ^uintptr(0))
+	pGdiFlush.Call()
+}
+
+func rcOf(r rectf) rect32 {
+	return rect32{int32(math.Round(r.X)), int32(math.Round(r.Y)), int32(math.Round(r.X + r.W)), int32(math.Round(r.Y + r.H))}
+}
+
+func (g *gdiText) text(c *canvas, s string, size float64, weight int, k col, r rectf, align int) {
+	if s == "" || c == nil {
+		return
+	}
+	rc := rcOf(r)
+	g.run(c, s, size, weight, k, &rc, 0x20|0x4|0x8000|0x800|uintptr(align)) // SINGLELINE|VCENTER|END_ELLIPSIS|NOPREFIX
+}
+
+func (g *gdiText) wrap(c *canvas, s string, size float64, weight int, k col, r rectf) float64 {
+	if s == "" {
+		return 0
+	}
+	const fl = 0x10 | 0x2000 | 0x800 // WORDBREAK|EDITCONTROL|NOPREFIX
+	rc := rcOf(rectf{r.X, r.Y, r.W, 0})
+	g.run(nil, s, size, weight, k, &rc, fl|0x400) // CALCRECT
+	h := float64(rc.B - rc.T)
+	if c != nil {
+		rc = rcOf(rectf{r.X, r.Y, r.W, h})
+		g.run(c, s, size, weight, k, &rc, fl)
+	}
+	return h
+}
+
+// ---------- 층 창 ----------
+
+type lwin struct {
+	hwnd, mdc, bmp, old uintptr
+	bits                unsafe.Pointer
+	w, h, x, y          int
+	alpha               byte
+	te                  *gdiText
+}
+
+func newLwin() *lwin {
+	mdc, _, _ := pCreateCDC.Call(0)
+	return &lwin{mdc: mdc, alpha: 255, te: &gdiText{hdc: mdc, fonts: map[int]uintptr{}}}
+}
+
+func (l *lwin) canvas(w, h int) *canvas {
+	if w < 1 {
+		w = 1
+	}
+	if h < 1 {
+		h = 1
+	}
+	if w != l.w || h != l.h || l.bmp == 0 {
+		if l.bmp != 0 {
+			pSelectObj.Call(l.mdc, l.old)
+			pDeleteObj.Call(l.bmp)
+		}
+		bi := bitmapInfoHeader{Size: 40, Width: int32(w), Height: -int32(h), Planes: 1, BitCount: 32}
+		l.bmp, _, _ = pCreateDIB.Call(l.mdc, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&l.bits)), 0, 0)
+		l.old, _, _ = pSelectObj.Call(l.mdc, l.bmp)
+		l.w, l.h = w, h
+	}
+	c := &canvas{W: w, H: h, Pix: unsafe.Slice((*byte)(l.bits), w*h*4), te: l.te}
+	c.noClip()
+	return c
+}
+
+func (l *lwin) blend() uint32 { return uint32(l.alpha)<<16 | 1<<24 } // AC_SRC_OVER, 상수 알파, AC_SRC_ALPHA
+
+func (l *lwin) present() {
+	pt := [2]int32{int32(l.x), int32(l.y)}
+	sz := [2]int32{int32(l.w), int32(l.h)}
+	src := [2]int32{}
+	bl := l.blend()
+	pUpdLayered.Call(l.hwnd, 0, uintptr(unsafe.Pointer(&pt)), uintptr(unsafe.Pointer(&sz)), l.mdc, uintptr(unsafe.Pointer(&src)), 0, uintptr(unsafe.Pointer(&bl)), 2)
+}
+
+func (l *lwin) move() {
+	pt := [2]int32{int32(l.x), int32(l.y)}
+	bl := l.blend()
+	pUpdLayered.Call(l.hwnd, 0, uintptr(unsafe.Pointer(&pt)), 0, 0, 0, 0, uintptr(unsafe.Pointer(&bl)), 2)
+}
+
+// ---------- 테마·화면 ----------
+
+func regRead(sub, name string, flags uintptr, buf []byte) int {
+	s, _ := syscall.UTF16PtrFromString(sub)
+	n, _ := syscall.UTF16PtrFromString(name)
+	size := uint32(len(buf))
+	r, _, _ := pRegGetValue.Call(0x80000001, uintptr(unsafe.Pointer(s)), uintptr(unsafe.Pointer(n)), flags, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
+	if r != 0 {
+		return -1
+	}
+	return int(size)
+}
+
+// 어두운 테마인지, 강조색 (작업 표시줄·트레이 쪽 설정을 따름)
+func sysTheme() theme {
+	dark := true
+	b := make([]byte, 4)
+	if regRead(`Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, "SystemUsesLightTheme", 0x10, b) == 4 {
+		dark = b[0] == 0
+	}
+	switch os.Getenv("MINEMEDIA_UI_THEME") {
+	case "light":
+		dark = false
+	case "dark":
+		dark = true
+	}
+	var acc col
+	pal := make([]byte, 64)
+	if regRead(`Software\Microsoft\Windows\CurrentVersion\Explorer\Accent`, "AccentPalette", 0x08, pal) >= 32 {
+		i := 4 // 밝은 테마: 진한 강조색
+		if dark {
+			i = 1 // 어두운 테마: 밝은 강조색
+		}
+		acc = col{pal[i*4], pal[i*4+1], pal[i*4+2], 255}
+	}
+	return makeTheme(dark, acc)
+}
+
+type monInfo struct {
+	Size      uint32
+	Mon, Work rect32
+	Flags     uint32
+}
+
+func monitorAt(x, y int32) (uintptr, monInfo) {
+	h, _, _ := pMonFromPoint.Call(uintptr(uint32(x))|uintptr(uint32(y))<<32, 2)
+	mi := monInfo{Size: 40}
+	pGetMonInfo.Call(h, uintptr(unsafe.Pointer(&mi)))
+	return h, mi
+}
+
+func dpiOf(hmon uintptr) float64 {
+	if pDpiForMon.Find() == nil {
+		var dx, dy uint32
+		if r, _, _ := pDpiForMon.Call(hmon, 0, uintptr(unsafe.Pointer(&dx)), uintptr(unsafe.Pointer(&dy))); r == 0 && dx > 0 {
+			return float64(dx)
+		}
+	}
+	return 96
+}
+
+// 트레이 아이콘이 있는 곳 (못 찾으면 마우스 위치)
+func trayAnchor(hwnd uintptr) rect32 {
+	id := struct {
+		CbSize uint32
+		HWnd   uintptr
+		UID    uint32
+		Guid   [16]byte
+	}{HWnd: hwnd, UID: 1}
+	id.CbSize = uint32(unsafe.Sizeof(id))
+	var r rect32
+	if pNotifyRect.Find() == nil {
+		if hr, _, _ := pNotifyRect.Call(uintptr(unsafe.Pointer(&id)), uintptr(unsafe.Pointer(&r))); hr == 0 && r.R > r.L {
+			return r
+		}
+	}
+	var pt struct{ X, Y int32 }
+	pCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	return rect32{pt.X, pt.Y, pt.X + 1, pt.Y + 1}
+}
+
+type placement struct {
+	edge   int // 0 아래 1 위 2 왼쪽 3 오른쪽 (작업 표시줄)
+	work   rect32
+	ax, ay int32
+	gap    int32
+}
+
+func placeFor(anchor rect32) (placement, float64) {
+	ax, ay := (anchor.L+anchor.R)/2, (anchor.T+anchor.B)/2
+	hm, mi := monitorAt(ax, ay)
+	p := placement{work: mi.Work, ax: ax, ay: ay}
+	switch {
+	case mi.Work.B < mi.Mon.B:
+		p.edge = 0
+	case mi.Work.T > mi.Mon.T:
+		p.edge = 1
+	case mi.Work.L > mi.Mon.L:
+		p.edge = 2
+	case mi.Work.R < mi.Mon.R:
+		p.edge = 3
+	default: // 작업 표시줄 자동 숨김: 아이콘이 가까운 쪽
+		p.edge = 0
+		if ay < (mi.Mon.T+mi.Mon.B)/2 {
+			p.edge = 1
+		}
+	}
+	dpi := dpiOf(hm)
+	p.gap = int32(math.Round(12 * dpi / 96))
+	return p, dpi / 96
+}
+
+func clampI(v, lo, hi int32) int32 {
+	if v > hi {
+		v = hi
+	}
+	if v < lo {
+		v = lo
+	}
+	return v
+}
+
+// 패널(px 크기 pw×ph)을 놓을 왼쪽 위
+func (p placement) pos(pw, ph int32) (int32, int32) {
+	w := p.work
+	var x, y int32
+	switch p.edge {
+	case 0, 1:
+		x = clampI(p.ax-pw/2, w.L+p.gap, w.R-p.gap-pw)
+		if p.edge == 0 {
+			y = w.B - p.gap - ph
+		} else {
+			y = w.T + p.gap
+		}
+	default:
+		y = clampI(p.ay-ph/2, w.T+p.gap, w.B-p.gap-ph)
+		if p.edge == 2 {
+			x = w.L + p.gap
+		} else {
+			x = w.R - p.gap - pw
+		}
+	}
+	return x, y
+}
+
+func lpXY(lp uintptr) (float64, float64) {
+	return float64(int16(lp & 0xFFFF)), float64(int16((lp >> 16) & 0xFFFF))
+}
+
+func trackLeave(hwnd uintptr) {
+	tme := struct {
+		Size, Flags uint32
+		Hwnd        uintptr
+		Hover       uint32
+	}{Flags: 2 /*TME_LEAVE*/, Hwnd: hwnd}
+	tme.Size = uint32(unsafe.Sizeof(tme))
+	pTrackMouse.Call(uintptr(unsafe.Pointer(&tme)))
+}
+
+func regClass(name string, proc uintptr, icon uintptr) *uint16 {
+	hInst, _, _ := pGetModule.Call(0)
+	cls, _ := syscall.UTF16PtrFromString(name)
+	cur, _, _ := pLoadCursor.Call(0, 32512) // IDC_ARROW
+	wc := wndClassEx{LpfnWndProc: proc, HInstance: hInst, LpszClassName: cls, HCursor: cur, HIcon: icon, HIconSm: icon}
+	wc.CbSize = uint32(unsafe.Sizeof(wc))
+	pRegisterCls.Call(uintptr(unsafe.Pointer(&wc)))
+	return cls
+}
+
+// ---------- 트레이 창 ----------
+
+const (
+	wmFlyData   = 0x8001 + 30
+	wmMouseMove = 0x0200
+	wmLDown     = 0x0201
+	wmLUp       = 0x0202
+	wmWheel     = 0x020A
+	wmLeave     = 0x02A3
+	wmKeyDown   = 0x0100
+	wmTimer     = 0x0113
+	wmActivate  = 0x0006
+)
+
+var fly struct {
+	lw        *lwin
+	f         flyout
+	shown     bool
+	closedAt  time.Time
+	pl        placement
+	animT0    time.Time
+	tracking  bool
+	bx, by    int32 // 패널 왼쪽 위 (애니메이션 전)
+	aiStartAt time.Time
+
+	mu   sync.Mutex
+	gen  int
+	next *flyModel
+	last *flyModel
+}
+
+var flyProcCB uintptr
+
+func flyCreate() {
+	flyProcCB = syscall.NewCallback(flyProc)
+	cls := regClass("MineMediaTrayPanel", flyProcCB, 0)
+	hInst, _, _ := pGetModule.Call(0)
+	title, _ := syscall.UTF16PtrFromString("MineMedia")
+	h, _, _ := pCreateWnd.Call(0x80000|0x80|0x8 /*LAYERED|TOOLWINDOW|TOPMOST*/, uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(title)),
+		0x80000000 /*WS_POPUP*/, 0, 0, 10, 10, 0, 0, hInst, 0)
+	fly.lw = newLwin()
+	fly.lw.hwnd = h
+}
+
+// 지금 아는 상태로 바로 (새 상태는 뒤에서 받아 고침)
+func flyCached() flyModel {
+	stateMu.Lock()
+	ss := append([]appState(nil), lastStates...)
+	stateMu.Unlock()
+	if len(ss) == 0 {
+		for _, a := range apps {
+			ss = append(ss, appState{Key: a.Key, Name: a.Name, Installed: isInstalled(a), def: a})
+		}
+	}
+	m := flyModel{apps: ss, stay: stayOn(), ai: aiCur(), aiHas: aiMCPExe() != ""}
+	fly.mu.Lock()
+	if fly.last != nil {
+		m.aiUp, m.aiOn, m.wins = fly.last.aiUp, fly.last.aiOn, fly.last.wins
+	}
+	fly.mu.Unlock()
+	return m
+}
+
+func flyRefresh(gen int, hwnd uintptr) {
+	for {
+		m := flyModel{apps: collect(), stay: stayOn(), ai: aiCur()}
+		if aiMCPExe() != "" {
+			m.aiHas = true
+			_, m.aiUp, m.aiOn, m.wins = aiMenuState()
+		}
+		fly.mu.Lock()
+		if fly.gen != gen {
+			fly.mu.Unlock()
+			return
+		}
+		fly.next, fly.last = &m, &m
+		fly.mu.Unlock()
+		pPostMessage.Call(hwnd, wmFlyData, 0, 0)
+		time.Sleep(time.Second)
+	}
+}
+
+func flyEase() float64 {
+	t := time.Since(fly.animT0).Seconds() / 0.17
+	if t >= 1 {
+		return 1
+	}
+	return 1 - math.Pow(1-t, 3)
+}
+
+func flyRender() {
+	f := &fly.f
+	f.layout()
+	fly.bx, fly.by = fly.pl.pos(int32(f.panel.W), int32(f.panel.H))
+	c := fly.lw.canvas(f.W, f.H)
+	f.build(c)
+	compose(c, f.panel, f.dp(flyRadDp), f.sc, f.th.dark)
+	flyPlace()
+	fly.lw.present()
+}
+
+// 애니메이션: 작업 표시줄 쪽에서 살짝 밀려 나오며 밝아짐
+func flyPlace() {
+	e := flyEase()
+	f := &fly.f
+	m := int(math.Round(f.dp(flyMdp)))
+	off := int(math.Round((1 - e) * f.dp(14)))
+	x, y := int(fly.bx)-m, int(fly.by)-m
+	switch fly.pl.edge {
+	case 0:
+		y += off
+	case 1:
+		y -= off
+	case 2:
+		x -= off
+	case 3:
+		x += off
+	}
+	fly.lw.x, fly.lw.y = x, y
+	fly.lw.alpha = byte(math.Round(255 * e))
+}
+
+func flyShow() {
+	if fly.shown {
+		flyHide()
+		return
+	}
+	if time.Since(fly.closedAt) < 350*time.Millisecond { // 열린 창을 닫으려고 아이콘을 누른 것
+		return
+	}
+	if fly.lw == nil {
+		flyCreate()
+	}
+	if fly.lw.hwnd == 0 {
+		return
+	}
+	f := &fly.f
+	f.m = flyCached()
+	f.open, f.hover, f.press, f.scroll = "", "", "", 0
+	var sc float64
+	fly.pl, sc = placeFor(trayAnchor(hwndNow()))
+	f.sc = sc
+	f.th = sysTheme()
+	f.te = fly.lw.te
+	f.maxH = float64(fly.pl.work.B-fly.pl.work.T) - 2*float64(fly.pl.gap)
+	fly.animT0 = time.Now()
+	flyRender()
+	pShowWnd.Call(fly.lw.hwnd, 5)
+	pSetFg.Call(fly.lw.hwnd)
+	fly.shown = true
+	pSetTimer.Call(fly.lw.hwnd, 1, 10, 0)
+	fly.mu.Lock()
+	fly.gen++
+	g := fly.gen
+	fly.mu.Unlock()
+	go flyRefresh(g, fly.lw.hwnd)
+}
+
+func flyHide() {
+	if !fly.shown {
+		return
+	}
+	pKillTimer.Call(fly.lw.hwnd, 1)
+	pShowWnd.Call(fly.lw.hwnd, 0)
+	fly.shown, fly.closedAt, fly.tracking = false, time.Now(), false
+	fly.f.hover, fly.f.press = "", ""
+	fly.mu.Lock()
+	fly.gen++
+	fly.mu.Unlock()
+}
+
+func flyAct(act string) {
+	f := &fly.f
+	parts := strings.Split(act, ":")
+	num := func(i int) int {
+		if i < len(parts) {
+			n, _ := strconv.Atoi(parts[i])
+			return n
+		}
+		return -1
+	}
+	switch parts[0] {
+	case "open":
+		flyHide()
+		go menuPick(1000*(num(1)+1) + 1)
+	case "launch":
+		flyHide()
+		go menuPick(1000*(num(1)+1) + idLaunch)
+	case "item":
+		flyHide()
+		go menuPick(1000*(num(1)+1) + num(2))
+	case "tog": // 켜고 끄기는 창을 닫지 않고 바로 바뀐 모습
+		i, id := num(1), num(2)
+		if i >= 0 && i < len(f.m.apps) && f.m.apps[i].Menu != nil {
+			items := append([]menuItem(nil), f.m.apps[i].Menu.Items...)
+			for k := range items {
+				if items[k].ID == id {
+					items[k].Checked = !items[k].Checked
+				}
+			}
+			mm := *f.m.apps[i].Menu
+			mm.Items = items
+			f.m.apps[i].Menu = &mm
+		}
+		go menuPick(1000*(i+1) + id)
+		flyRender()
+	case "exp":
+		k := strings.TrimPrefix(act, "exp:")
+		if f.open == k {
+			f.open = ""
+		} else {
+			f.open = k
+		}
+		flyRender()
+	case "stay":
+		f.m.stay = !f.m.stay
+		v := f.m.stay
+		go func() { setStay(v); refreshTip() }()
+		flyRender()
+	case "quit":
+		flyHide()
+		running := false
+		for _, s := range f.m.apps {
+			running = running || s.Running
+		}
+		if running {
+			go menuPick(idQuitAll)
+		} else {
+			go menuPick(idQuitMe)
+		}
+	case "aiprog":
+		flyHide()
+		aiShowNow()
+	case "aistart":
+		fly.aiStartAt = time.Now()
+		f.m.aiStarting = true
+		go func() {
+			if err := aiStartHelper(); err != nil {
+				guiNotify("AI 도우미를 켜지 못했어요", err.Error())
+			}
+		}()
+		flyRender()
+	case "aioff":
+		flyHide()
+		go aiPick(idAIOff)
+	case "win":
+		i := num(1)
+		if i >= 0 && i < len(f.m.wins) {
+			w := f.m.wins[i]
+			flyHide()
+			go aiStartWin(w)
+		}
+	}
+}
+
+func flyProc(hwnd, msg, wp, lp uintptr) uintptr {
+	f := &fly.f
+	switch uint32(msg) {
+	case wmFlyData:
+		fly.mu.Lock()
+		n := fly.next
+		fly.next = nil
+		fly.mu.Unlock()
+		if n != nil && fly.shown {
+			n.aiStarting = !n.aiUp && time.Since(fly.aiStartAt) < 60*time.Second
+			f.m = *n
+			flyRender()
+		}
+		return 0
+	case wmTimer:
+		flyPlace()
+		fly.lw.move()
+		if flyEase() >= 1 {
+			pKillTimer.Call(hwnd, 1)
+		}
+		return 0
+	case wmActivate:
+		if wp&0xFFFF == 0 && fly.shown { // 다른 곳을 누름
+			flyHide()
+		}
+		// 아래 DefWindowProc 가 키보드 초점을 줌 (Esc·휠)
+	case wmKeyDown:
+		if wp == 0x1B {
+			flyHide()
+		}
+		return 0
+	case wmMouseMove:
+		if !fly.tracking {
+			trackLeave(hwnd)
+			fly.tracking = true
+		}
+		x, y := lpXY(lp)
+		if h := hitAt(f.hits, x, y); h != f.hover {
+			f.hover = h
+			flyRender()
+		}
+		return 0
+	case wmLeave:
+		fly.tracking = false
+		if f.hover != "" {
+			f.hover = ""
+			flyRender()
+		}
+		return 0
+	case wmLDown:
+		x, y := lpXY(lp)
+		f.press = hitAt(f.hits, x, y)
+		f.hover = f.press
+		pSetCapture.Call(hwnd)
+		flyRender()
+		return 0
+	case wmLUp:
+		pRelCapture.Call()
+		x, y := lpXY(lp)
+		h, p := hitAt(f.hits, x, y), f.press
+		f.press = ""
+		if h != "" && h == p {
+			flyAct(h)
+		}
+		if fly.shown {
+			flyRender()
+		}
+		return 0
+	case wmWheel:
+		d := float64(int16(wp >> 16))
+		f.scroll -= d / 120 * f.dp(60)
+		flyRender()
+		return 0
+	}
+	r, _, _ := pDefWndProc.Call(hwnd, msg, wp, lp)
+	return r
+}
+
+// ---------- AI 준비 창 ----------
+
+const (
+	wmAIShow = 0x8001 + 20
+	wmAIUpd  = 0x8001 + 21
+)
+
+var aiw struct {
+	lw       *lwin
+	p        aiPanel
+	shown    bool
+	tracking bool
+}
+
+var aiProcCB uintptr
+
+func guiAIShow() {
+	if h := hwndNow(); h != 0 {
+		pPostMessage.Call(h, wmAIShow, 0, 0)
+	}
+}
+
+func guiAIUpdate() {
+	if h := hwndNow(); h != 0 {
+		pPostMessage.Call(h, wmAIUpd, 0, 0)
+	}
+}
+
+func aiCreate() {
+	aiProcCB = syscall.NewCallback(aiProc)
+	tray.Lock()
+	ic := tray.iconBig
+	tray.Unlock()
+	cls := regClass("MineMediaAIPanel", aiProcCB, ic)
+	hInst, _, _ := pGetModule.Call(0)
+	title, _ := syscall.UTF16PtrFromString("MineMedia AI 준비")
+	h, _, _ := pCreateWnd.Call(0x80000|0x40000 /*LAYERED|APPWINDOW*/, uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(title)),
+		0x80000000|0x80000|0x20000 /*POPUP|SYSMENU|MINIMIZEBOX*/, 0, 0, 10, 10, 0, 0, hInst, 0)
+	aiw.lw = newLwin()
+	aiw.lw.hwnd = h
+}
+
+func aiRender(keepPos bool) {
+	a := &aiw.p
+	a.layout()
+	if aiw.shown && !keepPos {
+		var r rect32
+		pGetWinRect.Call(aiw.lw.hwnd, uintptr(unsafe.Pointer(&r)))
+		aiw.lw.x, aiw.lw.y = int(r.L), int(r.T)
+	}
+	c := aiw.lw.canvas(a.W, a.H)
+	a.build(c)
+	compose(c, a.panel, a.dp(flyRadDp), a.sc, a.th.dark)
+	aiw.lw.present()
+}
+
+// 트레이 GUI 스레드에서
+func aiShowNow() {
+	if aiw.lw == nil {
+		aiCreate()
+	}
+	if aiw.lw.hwnd == 0 {
+		return
+	}
+	a := &aiw.p
+	a.p = aiCur()
+	a.th = sysTheme()
+	a.te = aiw.lw.te
+	if !aiw.shown {
+		var pt struct{ X, Y int32 }
+		pCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+		hm, mi := monitorAt(pt.X, pt.Y)
+		a.sc = dpiOf(hm) / 96
+		a.hover, a.press = "", ""
+		a.layout()
+		w := mi.Work
+		aiw.lw.x = int(w.L + (w.R-w.L-int32(a.W))/2)
+		aiw.lw.y = int(w.T + (w.B-w.T-int32(a.H))*2/5)
+		aiRender(true)
+	} else {
+		aiRender(false)
+	}
+	if r, _, _ := pIsIconic.Call(aiw.lw.hwnd); r != 0 {
+		pShowWnd.Call(aiw.lw.hwnd, 9) // SW_RESTORE
+	} else {
+		pShowWnd.Call(aiw.lw.hwnd, 5)
+	}
+	pSetFg.Call(aiw.lw.hwnd)
+	aiw.shown = true
+}
+
+func aiHide() {
+	if aiw.lw != nil {
+		pShowWnd.Call(aiw.lw.hwnd, 0)
+	}
+	aiw.shown, aiw.tracking = false, false
+}
+
+func aiProc(hwnd, msg, wp, lp uintptr) uintptr {
+	a := &aiw.p
+	switch uint32(msg) {
+	case 0x0084: // WM_NCHITTEST: 제목 줄을 끌어 옮기기
+		sx, sy := lpXY(lp)
+		var r rect32
+		pGetWinRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+		x, y := sx-float64(r.L), sy-float64(r.T)
+		if !a.panel.has(x, y) {
+			return ^uintptr(0) // HTTRANSPARENT (그림자)
+		}
+		if y < a.panel.Y+a.titleH && hitAt(a.hits, x, y) == "" {
+			return 2 // HTCAPTION
+		}
+		return 1
+	case 0x0010: // WM_CLOSE (작업 표시줄에서 닫기): 숨기기만, 받기는 계속
+		aiHide()
+		return 0
+	case 0x02E0: // WM_DPICHANGED
+		r := (*rect32)(unsafe.Pointer(lp))
+		a.sc = float64(wp&0xFFFF) / 96
+		aiw.lw.x, aiw.lw.y = int(r.L), int(r.T)
+		aiRender(true)
+		return 0
+	case wmKeyDown:
+		if wp == 0x1B {
+			aiHide()
+		}
+		return 0
+	case wmMouseMove:
+		if !aiw.tracking {
+			trackLeave(hwnd)
+			aiw.tracking = true
+		}
+		x, y := lpXY(lp)
+		if h := hitAt(a.hits, x, y); h != a.hover {
+			a.hover = h
+			aiRender(false)
+		}
+		return 0
+	case wmLeave:
+		aiw.tracking = false
+		if a.hover != "" {
+			a.hover = ""
+			aiRender(false)
+		}
+		return 0
+	case wmLDown:
+		x, y := lpXY(lp)
+		a.press = hitAt(a.hits, x, y)
+		a.hover = a.press
+		pSetCapture.Call(hwnd)
+		aiRender(false)
+		return 0
+	case wmLUp:
+		pRelCapture.Call()
+		x, y := lpXY(lp)
+		h, p := hitAt(a.hits, x, y), a.press
+		a.press = ""
+		if h != "" && h == p {
+			switch h {
+			case "close", "hide":
+				aiHide()
+				return 0
+			case "start":
+				go aiStartPrepare()
+			}
+		}
+		aiRender(false)
+		return 0
+	}
+	r, _, _ := pDefWndProc.Call(hwnd, msg, wp, lp)
+	return r
+}
+
+func aiWndMsg(msg uint32) bool {
+	switch msg {
+	case wmAIShow:
+		aiShowNow()
+		return true
+	case wmAIUpd:
+		if aiw.shown && aiw.lw != nil {
+			if r, _, _ := pIsIconic.Call(aiw.lw.hwnd); r == 0 {
+				aiw.p.p = aiCur()
+				aiRender(false)
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// ---------- 시험: 화면을 그림 파일로 (MINEMEDIA_UI_DUMP=폴더) ----------
+
+func uiDump(dir string) {
+	setDpiAware()
+	if v := os.Getenv("MINEMEDIA_UI_FONT"); v != "" {
+		uiFace = v
+	}
+	os.MkdirAll(dir, 0755)
+	lw := newLwin()
+	save := func(name string, c *canvas, dark bool) {
+		im := image.NewNRGBA(image.Rect(0, 0, c.W, c.H))
+		for i := 0; i < c.W*c.H; i++ {
+			y := i / c.W
+			bg := col{0x9d, 0xb4, 0xd3, 255}.to(col{0x5b, 0x7a, 0xa8, 255}, float64(y)/float64(c.H))
+			if dark {
+				bg = col{0x2a, 0x3d, 0x5c, 255}.to(col{0x10, 0x18, 0x28, 255}, float64(y)/float64(c.H))
+			}
+			a := float64(c.Pix[i*4+3]) / 255
+			im.Pix[i*4] = uint8(math.Min(255, float64(c.Pix[i*4+2])+float64(bg.R)*(1-a)))
+			im.Pix[i*4+1] = uint8(math.Min(255, float64(c.Pix[i*4+1])+float64(bg.G)*(1-a)))
+			im.Pix[i*4+2] = uint8(math.Min(255, float64(c.Pix[i*4])+float64(bg.B)*(1-a)))
+			im.Pix[i*4+3] = 255
+		}
+		fh, err := os.Create(filepath.Join(dir, name+".png"))
+		if err == nil {
+			png.Encode(fh, im)
+			fh.Close()
+		}
+	}
+	for _, dark := range []bool{true, false} {
+		tn := "light"
+		if dark {
+			tn = "dark"
+		}
+		th := makeTheme(dark, col{})
+		for _, sc := range []float64{1, 1.5} {
+			sn := tn + "-" + strconv.Itoa(int(sc*100))
+			type v struct {
+				name, open, hover string
+				maxH              float64
+				mod               func(*flyModel)
+			}
+			vs := []v{
+				{"fly", "", "open:0", 0, nil},
+				{"fly-td", "app:tubedeck", "tog:1:3", 0, nil},
+				{"fly-tr", "tr", "win:1", 0, nil},
+				{"fly-off", "tr", "aistart", 0, func(m *flyModel) {
+					for i := range m.apps {
+						m.apps[i].Running, m.apps[i].Menu = false, nil
+					}
+					m.aiUp, m.aiOn = false, false
+					m.ai = aiProg{Phase: "done", Short: "AI 준비 끝", Percent: 100}
+				}},
+				{"fly-scroll", "app:music", "", 520 * sc, nil},
+			}
+			for _, x := range vs {
+				f := flyout{sc: sc, th: th, te: lw.te, m: sampleModel(), open: x.open, hover: x.hover, maxH: x.maxH}
+				if x.mod != nil {
+					x.mod(&f.m)
+				}
+				f.layout()
+				c := lw.canvas(f.W, f.H)
+				f.build(c)
+				compose(c, f.panel, f.dp(flyRadDp), sc, dark)
+				save(sn+"-"+x.name, c, dark)
+			}
+			ps := []aiProg{
+				{Phase: "models", Title: "AI 모델 받는 중 (2/2)", Detail: "Qwen3-VL-8B-Instruct 받는 중 · 이번에 받은 양 12.4GB (모두 약 65GB, 인터넷 속도에 따라 30분~2시간)", Percent: 37},
+				{Phase: "error", Title: "AI 받기가 멈췄어요", Detail: "받는 중에 멈췄어요 (PC가 꺼졌거나 프로그램이 끝남) — '이어 받기'를 누르면 이어서 받아요", Percent: -1},
+				{Phase: "done", Title: "AI 준비 끝", Detail: "모델 13개를 받았어요. 새 판에서 모델이 늘면 Claude 를 켤 때 저절로 더 받아요", Percent: 100},
+				{Phase: "idle", Title: "AI 실행 환경을 아직 받지 않았어요", Detail: "Claude 를 켜거나 아래 '받기 시작'을 누르면 받아요 (약 5GB + 모델 약 65GB)", Percent: -1},
+			}
+			for i, p := range ps {
+				a := aiPanel{sc: sc, th: th, te: lw.te, p: p}
+				if i == 3 {
+					a.hover = "start"
+				}
+				a.layout()
+				c := lw.canvas(a.W, a.H)
+				a.build(c)
+				compose(c, a.panel, a.dp(flyRadDp), sc, dark)
+				save(sn+"-ai-"+p.Phase, c, dark)
+			}
+		}
+	}
+}

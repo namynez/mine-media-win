@@ -22,7 +22,7 @@ import (
 
 const (
 	appPort    = 37881
-	appVersion = "1.2.3"
+	appVersion = "1.2.4"
 	appTitle   = "MinePCRemote" // 연결 창 제목에 들어가는 표시 (이미 열린 창을 찾을 때 씀)
 )
 

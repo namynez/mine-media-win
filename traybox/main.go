@@ -28,7 +28,7 @@ import (
 
 const (
 	appName    = "MineMediaTray"
-	appVersion = "1.0.6"
+	appVersion = "1.1.0"
 	hostAddr   = "127.0.0.1:37890"
 	trayHeader = "X-MineMedia-Tray"
 )
@@ -55,6 +55,7 @@ type menuItem struct {
 	Checked  bool   `json:"checked,omitempty"`
 	Sep      bool   `json:"sep,omitempty"`
 	Disabled bool   `json:"disabled,omitempty"`
+	Toggle   bool   `json:"toggle,omitempty"` // 켜고 끄는 설정 (트레이 창에서 스위치로)
 }
 
 type appMenu struct {
@@ -444,6 +445,10 @@ func main() {
 		logger = log.New(f, "", log.LstdFlags)
 	}
 
+	if d := os.Getenv("MINEMEDIA_UI_DUMP"); d != "" { // 시험: 화면을 그림 파일로
+		uiDump(d)
+		return
+	}
 	ln, err := net.Listen("tcp", hostAddr)
 	if err != nil { // 이미 켜져 있음
 		return

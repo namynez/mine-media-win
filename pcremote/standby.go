@@ -76,7 +76,7 @@ func trayItems() []trayItem {
 	return []trayItem{
 		{ID: 1, Label: "연결 창 열기"},
 		traySep(),
-		{ID: 3, Label: "시작할 때 실행", Checked: trayAutoOn()},
+		{ID: 3, Label: "시작할 때 실행", Checked: trayAutoOn(), Toggle: true},
 		{ID: 4, Label: "연결된 폰 모두 해제"},
 		traySep(),
 		{ID: 9, Label: "끝내기"},

@@ -24,6 +24,7 @@ type trayItem struct {
 	Checked  bool   `json:"checked,omitempty"`
 	Sep      bool   `json:"sep,omitempty"`
 	Disabled bool   `json:"disabled,omitempty"`
+	Toggle   bool   `json:"toggle,omitempty"` // 켜고 끄는 설정 (MineMedia 트레이 창에서 스위치로)
 }
 
 func traySep() trayItem { return trayItem{Sep: true} }

@@ -1,7 +1,7 @@
 package main
 
 // 메뉴 왼쪽에 붙는 프로그램 아이콘 그림
-//   켜짐: 원래 색 아이콘 + 오른쪽 아래 초록 점
+//   켜짐: 원래 색 아이콘
 //   꺼짐: 흐린 회색 아이콘
 
 import (
@@ -61,7 +61,7 @@ func shrink(src image.Image, n int) *image.NRGBA {
 	return dst
 }
 
-// 메뉴 아이콘 (n×n). on이면 초록 점, 아니면 흐린 회색
+// 앱 아이콘 (n×n). 꺼져 있으면 흐린 회색
 func menuIcon(key string, on bool, n int) *image.NRGBA {
 	iconOnce.Do(loadIcons)
 	src, ok := iconSrc[key]
@@ -80,30 +80,7 @@ func menuIcon(key string, on bool, n int) *image.NRGBA {
 		}
 		return im
 	}
-	// 초록 점: 오른쪽 아래, 흰 테두리
-	rad := math.Max(2.2, float64(n)*0.19)
-	cx, cy := float64(n)-rad-0.3, float64(n)-rad-0.3
-	ring := rad + math.Max(1, float64(n)/16)
-	for y := 0; y < n; y++ {
-		for x := 0; x < n; x++ {
-			d := math.Hypot(float64(x)+0.5-cx, float64(y)+0.5-cy)
-			if d > ring+0.5 {
-				continue
-			}
-			var c color.NRGBA
-			if d <= rad-0.5 {
-				c = color.NRGBA{0x22, 0xc5, 0x5e, 255}
-			} else if d <= rad+0.5 { // 경계 부드럽게
-				t := rad + 0.5 - d
-				c = mix(color.NRGBA{255, 255, 255, 255}, color.NRGBA{0x22, 0xc5, 0x5e, 255}, t)
-			} else {
-				t := math.Min(1, ring+0.5-d)
-				c = color.NRGBA{255, 255, 255, uint8(255 * t)}
-			}
-			im.SetNRGBA(x, y, over(c, im.NRGBAAt(x, y)))
-		}
-	}
-	return im
+	return im // 켜짐: 원래 색 (켜짐 표시는 트레이 창의 초록 점 글줄)
 }
 
 func mix(a, b color.NRGBA, t float64) color.NRGBA {

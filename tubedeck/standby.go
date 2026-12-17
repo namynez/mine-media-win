@@ -91,7 +91,7 @@ func trayItems() []trayItem {
 		{ID: 1, Label: "열기"},
 		{ID: 2, Label: "폰 연결 QR"},
 		traySep(),
-		{ID: 3, Label: "시작할 때 리모컨 대기", Checked: trayAutoOn()},
+		{ID: 3, Label: "시작할 때 리모컨 대기", Checked: trayAutoOn(), Toggle: true},
 		traySep(),
 		{ID: 9, Label: "끝내기"},
 	}...)

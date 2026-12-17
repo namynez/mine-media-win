@@ -13,3 +13,5 @@ func setRunAtLogin(on bool)        {}
 
 func guiAIShow()   { logf("AI 창: %+v", aiCur()) }
 func guiAIUpdate() {}
+
+func uiDump(dir string) {}

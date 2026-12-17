@@ -1,0 +1,1204 @@
+package main
+
+// 트레이 화면 그리기 (운영체제와 상관없는 부분)
+//   - 둥근 사각형·원·선은 거리 함수로 직접 그려 가장자리가 부드럽게
+//   - 글자만 textEng 이 그림 (Windows: GDI ClearType, 한글은 맑은 고딕으로 이어짐)
+//   - 트레이 창(flyout)과 AI 준비 창(aiPanel)의 배치·그리기·누른 곳 찾기
+//   - 창 모양: Windows 11 풍 (둥근 모서리, 카드, 그림자, 시스템 강조색·밝은/어두운 테마)
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/binary"
+	"fmt"
+	"image"
+	"image/png"
+	"math"
+	"strconv"
+	"strings"
+)
+
+//go:embed tray.ico
+var trayIco []byte
+
+// ---------- 색·사각형 ----------
+
+type col struct{ R, G, B, A uint8 }
+
+func rgb(v uint32) col { return col{uint8(v >> 16), uint8(v >> 8), uint8(v), 255} }
+
+func (c col) a(f float64) col { c.A = uint8(math.Round(float64(c.A) * f)); return c }
+
+// c 를 k 쪽으로 t 만큼
+func (c col) to(k col, t float64) col {
+	f := func(x, y uint8) uint8 { return uint8(math.Round(float64(x) + (float64(y)-float64(x))*t)) }
+	return col{f(c.R, k.R), f(c.G, k.G), f(c.B, k.B), c.A}
+}
+
+func (c col) lum() float64 {
+	return (0.299*float64(c.R) + 0.587*float64(c.G) + 0.114*float64(c.B)) / 255
+}
+
+type rectf struct{ X, Y, W, H float64 }
+
+func (r rectf) has(x, y float64) bool { return x >= r.X && y >= r.Y && x < r.X+r.W && y < r.Y+r.H }
+
+func (r rectf) cut(o rectf) rectf {
+	x0, y0 := math.Max(r.X, o.X), math.Max(r.Y, o.Y)
+	x1, y1 := math.Min(r.X+r.W, o.X+o.W), math.Min(r.Y+r.H, o.Y+o.H)
+	if x1 < x0 {
+		x1 = x0
+	}
+	if y1 < y0 {
+		y1 = y0
+	}
+	return rectf{x0, y0, x1 - x0, y1 - y0}
+}
+
+func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
+
+// ---------- 글자 ----------
+
+type textEng interface {
+	measure(s string, size float64, weight int) float64
+	// 한 줄, r 안에서 세로 가운데, 넘치면 …  (align 0 왼쪽 1 가운데 2 오른쪽)
+	text(c *canvas, s string, size float64, weight int, k col, r rectf, align int)
+	// 여러 줄 (r.H 무시). c 가 nil 이면 높이만 셈
+	wrap(c *canvas, s string, size float64, weight int, k col, r rectf) float64
+}
+
+// ---------- 그림판 ----------
+
+type canvas struct {
+	W, H  int
+	Pix   []byte // BGRA (불투명 내용, 마지막에 compose 가 투명도를 채움)
+	clip  rectf
+	stack []rectf
+	te    textEng
+}
+
+func (c *canvas) full() rectf { return rectf{0, 0, float64(c.W), float64(c.H)} }
+func (c *canvas) noClip()     { c.clip = c.full() }
+func (c *canvas) push(r rectf) {
+	c.stack = append(c.stack, c.clip)
+	c.clip = c.clip.cut(r)
+}
+func (c *canvas) pop() {
+	if n := len(c.stack); n > 0 {
+		c.clip, c.stack = c.stack[n-1], c.stack[:n-1]
+	}
+}
+
+func (c *canvas) put(i int, k col, cov float64) {
+	a := cov * float64(k.A) / 255
+	if a <= 0.002 {
+		return
+	}
+	if a > 1 {
+		a = 1
+	}
+	p := c.Pix[i : i+4 : i+4]
+	p[0] = uint8(float64(p[0]) + (float64(k.B)-float64(p[0]))*a + 0.5)
+	p[1] = uint8(float64(p[1]) + (float64(k.G)-float64(p[1]))*a + 0.5)
+	p[2] = uint8(float64(p[2]) + (float64(k.R)-float64(p[2]))*a + 0.5)
+	p[3] = 255
+}
+
+func (c *canvas) span(r rectf) (x0, y0, x1, y1 int) {
+	r = r.cut(c.clip)
+	return int(math.Floor(r.X)), int(math.Floor(r.Y)), int(math.Ceil(r.X + r.W)), int(math.Ceil(r.Y + r.H))
+}
+
+// 덮는 정도(cov)·색(kf) 함수로 칠하기
+func (c *canvas) paint(bb rectf, cov func(x, y float64) float64, kf func(x, y float64) col) {
+	x0, y0, x1, y1 := c.span(rectf{bb.X - 1, bb.Y - 1, bb.W + 2, bb.H + 2})
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			px, py := float64(x)+0.5, float64(y)+0.5
+			if v := cov(px, py); v > 0 {
+				c.put((y*c.W+x)*4, kf(px, py), v)
+			}
+		}
+	}
+}
+
+func solid(k col) func(x, y float64) col { return func(x, y float64) col { return k } }
+
+func sdRR(px, py float64, r rectf, rad float64) float64 {
+	rad = math.Min(rad, math.Min(r.W, r.H)/2)
+	qx := math.Abs(px-(r.X+r.W/2)) - (r.W/2 - rad)
+	qy := math.Abs(py-(r.Y+r.H/2)) - (r.H/2 - rad)
+	return math.Hypot(math.Max(qx, 0), math.Max(qy, 0)) + math.Min(math.Max(qx, qy), 0) - rad
+}
+
+func (c *canvas) fill(r rectf, k col) { c.rr(r, 0, k) }
+
+func (c *canvas) rr(r rectf, rad float64, k col) {
+	if k.A == 0 || r.W <= 0 || r.H <= 0 {
+		return
+	}
+	rad = math.Min(rad, math.Min(r.W, r.H)/2)
+	x0, y0, x1, y1 := c.span(rectf{r.X - 1, r.Y - 1, r.W + 2, r.H + 2})
+	for y := y0; y < y1; y++ {
+		py := float64(y) + 0.5
+		band := float64(y) >= r.Y+rad && float64(y+1) <= r.Y+r.H-rad // 모서리 없는 줄
+		for x := x0; x < x1; x++ {
+			i := (y*c.W + x) * 4
+			if band && float64(x) >= r.X && float64(x+1) <= r.X+r.W { // 완전히 안쪽
+				if k.A == 255 {
+					c.Pix[i], c.Pix[i+1], c.Pix[i+2], c.Pix[i+3] = k.B, k.G, k.R, 255
+				} else {
+					c.put(i, k, 1)
+				}
+				continue
+			}
+			if v := clamp01(0.5 - sdRR(float64(x)+0.5, py, r, rad)); v > 0 {
+				c.put(i, k, v)
+			}
+		}
+	}
+}
+
+// 대각선으로 c1 → c2
+func (c *canvas) rrGrad(r rectf, rad float64, c1, c2 col) {
+	c.paint(r, func(x, y float64) float64 { return clamp01(0.5 - sdRR(x, y, r, rad)) },
+		func(x, y float64) col { return c1.to(c2, clamp01((x-r.X+y-r.Y)/(r.W+r.H))) })
+}
+
+// 안쪽으로 w 두께 테두리 (가운데는 건너뜀)
+func (c *canvas) rrStroke(r rectf, rad, w float64, k col) {
+	rad = math.Min(rad, math.Min(r.W, r.H)/2)
+	e := math.Max(rad, w) + 1
+	x0, y0, x1, y1 := c.span(rectf{r.X - 1, r.Y - 1, r.W + 2, r.H + 2})
+	for y := y0; y < y1; y++ {
+		py := float64(y) + 0.5
+		band := float64(y) >= r.Y+e && float64(y+1) <= r.Y+r.H-e
+		for x := x0; x < x1; x++ {
+			if band && float64(x) >= r.X+w+1 && float64(x+1) <= r.X+r.W-w-1 {
+				x = int(math.Floor(r.X+r.W-w-1)) - 1
+				continue
+			}
+			d := sdRR(float64(x)+0.5, py, r, rad)
+			if v := clamp01(0.5-d) - clamp01(0.5-(d+w)); v > 0 {
+				c.put((y*c.W+x)*4, k, v)
+			}
+		}
+	}
+}
+
+func (c *canvas) circle(cx, cy, rad float64, k col) {
+	c.paint(rectf{cx - rad, cy - rad, 2 * rad, 2 * rad}, func(x, y float64) float64 {
+		return clamp01(0.5 - (math.Hypot(x-cx, y-cy) - rad))
+	}, solid(k))
+}
+
+func segDist(px, py, ax, ay, bx, by float64) float64 {
+	dx, dy := bx-ax, by-ay
+	t := 0.0
+	if l := dx*dx + dy*dy; l > 0 {
+		t = math.Max(0, math.Min(1, ((px-ax)*dx+(py-ay)*dy)/l))
+	}
+	return math.Hypot(px-ax-t*dx, py-ay-t*dy)
+}
+
+// 선분 여러 개를 한 번에 (겹치는 곳이 진해지지 않게)
+func (c *canvas) segs(ss [][4]float64, w float64, k col) {
+	if len(ss) == 0 {
+		return
+	}
+	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, s := range ss {
+		x0, x1 = math.Min(x0, math.Min(s[0], s[2])), math.Max(x1, math.Max(s[0], s[2]))
+		y0, y1 = math.Min(y0, math.Min(s[1], s[3])), math.Max(y1, math.Max(s[1], s[3]))
+	}
+	c.paint(rectf{x0 - w, y0 - w, x1 - x0 + 2*w, y1 - y0 + 2*w}, func(x, y float64) float64 {
+		d := math.Inf(1)
+		for _, s := range ss {
+			d = math.Min(d, segDist(x, y, s[0], s[1], s[2], s[3]))
+		}
+		return clamp01(0.5 - (d - w/2))
+	}, solid(k))
+}
+
+func poly(pts ...float64) [][4]float64 {
+	var ss [][4]float64
+	for i := 0; i+3 < len(pts); i += 2 {
+		ss = append(ss, [4]float64{pts[i], pts[i+1], pts[i+2], pts[i+3]})
+	}
+	return ss
+}
+
+func (c *canvas) hline(x, y, w float64, k col, th float64) { c.fill(rectf{x, y, w, th}, k) }
+
+// 그림(곧은 알파) 붙이기
+func (c *canvas) img(im *image.NRGBA, fx, fy float64) {
+	if im == nil {
+		return
+	}
+	ox, oy := int(math.Round(fx)), int(math.Round(fy))
+	b := im.Bounds()
+	x0, y0, x1, y1 := c.span(rectf{float64(ox), float64(oy), float64(b.Dx()), float64(b.Dy())})
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			j := (y-oy)*im.Stride + (x-ox)*4
+			k := col{im.Pix[j], im.Pix[j+1], im.Pix[j+2], im.Pix[j+3]}
+			c.put((y*c.W+x)*4, k, 1)
+		}
+	}
+}
+
+// 내용(불투명) → 둥근 창 모양 + 그림자 (미리 곱한 알파, 층 창에 바로 씀)
+// 모양·그림자는 크기가 같으면 다시 계산하지 않음
+type compData struct{ m, a []uint8 }
+
+var compCache = map[string]*compData{}
+
+func compose(c *canvas, P rectf, rad, sc float64, dark bool) {
+	key := fmt.Sprint(c.W, c.H, P, rad, sc, dark)
+	cd := compCache[key]
+	if cd == nil {
+		if len(compCache) > 6 {
+			compCache = map[string]*compData{}
+		}
+		cd = &compData{make([]uint8, c.W*c.H), make([]uint8, c.W*c.H)}
+		a1, a2 := 0.10, 0.20
+		if dark {
+			a1, a2 = 0.28, 0.42
+		}
+		s1, s2, off := 1.6*sc, 7.5*sc, 3*sc
+		for y := 0; y < c.H; y++ {
+			py := float64(y) + 0.5
+			for x := 0; x < c.W; x++ {
+				px := float64(x) + 0.5
+				j := y*c.W + x
+				d := sdRR(px, py, P, rad)
+				m := clamp01(0.5 - d)
+				if m >= 1 {
+					cd.m[j], cd.a[j] = 255, 255
+					continue
+				}
+				d1, d2 := math.Max(d, 0), math.Max(sdRR(px, py-off, P, rad), 0)
+				sh := math.Min(1, a1*math.Exp(-d1*d1/(2*s1*s1))+a2*math.Exp(-d2*d2/(2*s2*s2)))
+				cd.m[j] = uint8(m*255 + 0.5)
+				cd.a[j] = uint8((m+sh*(1-m))*255 + 0.5)
+			}
+		}
+		compCache[key] = cd
+	}
+	for j, m := range cd.m {
+		i := j * 4
+		switch m {
+		case 255:
+			c.Pix[i+3] = 255
+		case 0:
+			c.Pix[i], c.Pix[i+1], c.Pix[i+2], c.Pix[i+3] = 0, 0, 0, cd.a[j]
+		default:
+			mm := uint32(m)
+			c.Pix[i] = uint8((uint32(c.Pix[i])*mm + 127) / 255)
+			c.Pix[i+1] = uint8((uint32(c.Pix[i+1])*mm + 127) / 255)
+			c.Pix[i+2] = uint8((uint32(c.Pix[i+2])*mm + 127) / 255)
+			c.Pix[i+3] = cd.a[j]
+		}
+	}
+}
+
+// ---------- 테마 ----------
+
+type theme struct {
+	dark                                    bool
+	bg, foot, card, card2, cardLine, line   col
+	border, text, text2, text3              col
+	hover, press, accent, onAccent, ok, bad col
+	track                                   col
+}
+
+func makeTheme(dark bool, accent col) theme {
+	var t theme
+	t.dark = dark
+	if dark {
+		t.bg, t.foot = rgb(0x202020), rgb(0x1a1a1a)
+		t.card, t.card2, t.cardLine, t.line = rgb(0x2b2b2b), rgb(0x262626), rgb(0x1d1d1d), rgb(0x343434)
+		t.border = rgb(0x3d3d3d)
+		t.text, t.text2, t.text3 = rgb(0xffffff), rgb(0xc5c5c5), rgb(0x8a8a8a)
+		t.hover, t.press = rgb(0xffffff).a(0.055), rgb(0xffffff).a(0.03)
+		t.ok, t.bad, t.track = rgb(0x6ccb5f), rgb(0xff99a4), rgb(0x3a3a3a)
+		if accent.A == 0 {
+			accent = rgb(0x4cc2ff)
+		}
+	} else {
+		t.bg, t.foot = rgb(0xf3f3f3), rgb(0xebebeb)
+		t.card, t.card2, t.cardLine, t.line = rgb(0xfbfbfb), rgb(0xf6f6f6), rgb(0xe5e5e5), rgb(0xe3e3e3)
+		t.border = rgb(0xd0d0d0)
+		t.text, t.text2, t.text3 = rgb(0x1b1b1b), rgb(0x5c5c5c), rgb(0x8f8f8f)
+		t.hover, t.press = rgb(0x000000).a(0.04), rgb(0x000000).a(0.065)
+		t.ok, t.bad, t.track = rgb(0x0f7b0f), rgb(0xc42b1c), rgb(0xdedede)
+		if accent.A == 0 {
+			accent = rgb(0x005fb8)
+		}
+	}
+	t.accent = accent
+	t.onAccent = rgb(0xffffff)
+	if accent.lum() > 0.6 {
+		t.onAccent = rgb(0x000000)
+	}
+	return t
+}
+
+func onColor(k col) col {
+	if k.lum() > 0.6 {
+		return rgb(0x000000)
+	}
+	return rgb(0xffffff)
+}
+
+// ---------- 공용 부품 ----------
+
+// Windows 11 켜고 끄기 스위치 (r: 40×20 비율)
+func (c *canvas) toggle(t theme, r rectf, on, hov bool, sc float64) {
+	rad, cy := r.H/2, r.Y+r.H/2
+	if on {
+		k := t.accent
+		if hov {
+			k = k.to(rgb(0xffffff), 0.1)
+		}
+		c.rr(r, rad, k)
+		c.circle(r.X+r.W-rad, cy, r.H*0.3, t.onAccent)
+		return
+	}
+	if hov {
+		c.rr(r, rad, t.hover)
+	}
+	c.rrStroke(r, rad, math.Max(1, sc), t.text2)
+	c.circle(r.X+rad, cy, r.H*0.25, t.text2)
+}
+
+// 꺾쇠 (0 아래, 1 위, 2 오른쪽)
+func (c *canvas) chevron(cx, cy float64, dir int, k col, sc float64) {
+	a, b, w := 4.6*sc, 2.4*sc, 1.35*sc
+	switch dir {
+	case 0:
+		c.segs(poly(cx-a, cy-b, cx, cy+b, cx+a, cy-b), w, k)
+	case 1:
+		c.segs(poly(cx-a, cy+b, cx, cy-b, cx+a, cy+b), w, k)
+	default:
+		c.segs(poly(cx-b, cy-a, cx+b, cy, cx-b, cy+a), w, k)
+	}
+}
+
+func (c *canvas) check(cx, cy float64, k col, sc, w float64) {
+	c.segs(poly(cx-4.6*sc, cy+0.2*sc, cx-1.5*sc, cy+3.3*sc, cx+4.8*sc, cy-3.4*sc), w, k)
+}
+
+// 단추: primary 는 강조색으로 채움
+func (c *canvas) button(t theme, r rectf, label string, primary, hov, prs bool, sc float64) {
+	rad := 4 * sc
+	if primary {
+		k := t.accent
+		if prs {
+			k = k.a(0.85)
+		} else if hov {
+			k = k.to(t.bg, 0.1)
+		}
+		c.rr(r, rad, k)
+		c.te.text(c, label, 13*sc, 600, t.onAccent, r, 1)
+		return
+	}
+	c.rr(r, rad, t.card)
+	if prs {
+		c.rr(r, rad, t.press)
+	} else if hov {
+		c.rr(r, rad, t.hover)
+	}
+	c.rrStroke(r, rad, math.Max(1, sc), t.cardLine.to(t.text3, 0.25))
+	k := t.text
+	if prs {
+		k = t.text2
+	}
+	c.te.text(c, label, 13*sc, 400, k, r, 1)
+}
+
+// 그림 아이콘 (둥근 사각형 + 글자)
+func (c *canvas) badge(r rectf, c1, c2 col, label string, sc float64) {
+	c.rrGrad(r, r.W*0.25, c1, c2)
+	c.te.text(c, label, 12*sc, 700, rgb(0xffffff), r, 1)
+}
+
+// ---------- 로고 (tray.ico 의 PNG) ----------
+
+var logoSrc image.Image
+var logoCache = map[int]*image.NRGBA{}
+
+func logoImg(n int) *image.NRGBA {
+	if im, ok := logoCache[n]; ok {
+		return im
+	}
+	if logoSrc == nil && len(trayIco) > 6 {
+		cnt := int(binary.LittleEndian.Uint16(trayIco[4:]))
+		best, bw := -1, 0
+		for i := 0; i < cnt && 6+16*i+16 <= len(trayIco); i++ {
+			w := int(trayIco[6+16*i])
+			if w == 0 {
+				w = 256
+			}
+			if w > bw {
+				best, bw = i, w
+			}
+		}
+		if best >= 0 {
+			e := trayIco[6+16*best:]
+			sz, off := binary.LittleEndian.Uint32(e[8:]), binary.LittleEndian.Uint32(e[12:])
+			if int(off+sz) <= len(trayIco) {
+				logoSrc, _ = png.Decode(bytes.NewReader(trayIco[off : off+sz]))
+			}
+		}
+	}
+	var im *image.NRGBA
+	if logoSrc != nil {
+		im = shrink(logoSrc, n)
+	}
+	logoCache[n] = im
+	return im
+}
+
+var appIconCache = map[string]*image.NRGBA{}
+
+func appIcon(key string, on bool, n int) *image.NRGBA {
+	k := fmt.Sprintf("%s-%v-%d", key, on, n)
+	if im, ok := appIconCache[k]; ok {
+		return im
+	}
+	im := menuIcon(key, on, n)
+	appIconCache[k] = im
+	return im
+}
+
+// ---------- 트레이 창 ----------
+
+type hit struct {
+	r   rectf
+	act string
+}
+
+func hitAt(hs []hit, x, y float64) string {
+	for i := len(hs) - 1; i >= 0; i-- {
+		if hs[i].r.has(x, y) {
+			return hs[i].act
+		}
+	}
+	return ""
+}
+
+type flyModel struct {
+	apps       []appState
+	stay       bool
+	ai         aiProg
+	aiHas      bool // MineMediaMCP 가 깔려 있음
+	aiUp, aiOn bool // AI 도우미 켜짐, 다른 창 번역 중
+	wins       []aiWin
+	aiStarting bool
+}
+
+type flyout struct {
+	sc           float64
+	th           theme
+	te           textEng
+	m            flyModel
+	open         string // 펼친 카드: "app:music" | "tr"
+	hover, press string
+	scroll       float64
+	maxH         float64 // 패널 최대 높이(px)
+	hits         []hit
+	W, H         int
+	panel, view  rectf
+	contentH     float64
+}
+
+const (
+	flyWdp    = 372.0
+	flyMdp    = 22.0 // 그림자 자리
+	flyHeadDp = 66.0
+	flyFootDp = 60.0
+	flyRadDp  = 8.0
+)
+
+var appInfo = map[string][2]string{
+	"music":    {"MineMusicPlayer", "음악 플레이어"},
+	"tubedeck": {"TubeDeck", "영상 플레이어"},
+	"viewer":   {"MineImageViewer", "사진 뷰어"},
+	"pc":       {"PC 리모컨", "폰으로 PC 조작"},
+}
+
+func appTitle(s appState) (string, string) {
+	if v, ok := appInfo[s.Key]; ok {
+		return v[0], v[1]
+	}
+	return s.Name, ""
+}
+
+func (f *flyout) dp(v float64) float64 { return v * f.sc }
+
+func (f *flyout) layout() {
+	m := math.Round(f.dp(flyMdp))
+	pw := math.Round(f.dp(flyWdp))
+	head, foot := math.Round(f.dp(flyHeadDp)), math.Round(f.dp(flyFootDp))
+	f.panel = rectf{m, m, pw, 1e5}
+	f.view = rectf{m, m + head, pw, 1e5}
+	sv := f.scroll
+	f.scroll = 0
+	f.build(nil)
+	vh := f.contentH
+	if f.maxH > 0 && head+vh+foot > f.maxH {
+		vh = math.Max(f.dp(140), f.maxH-head-foot)
+	}
+	f.view.H = math.Round(vh)
+	f.panel.H = head + f.view.H + foot
+	f.scroll = math.Max(0, math.Min(sv, f.contentH-f.view.H))
+	f.W, f.H = int(pw+2*m), int(f.panel.H+2*m)
+}
+
+func (f *flyout) addHit(r rectf, act string, clip bool) {
+	if clip {
+		r = r.cut(f.view)
+	}
+	if r.W > 0 && r.H > 0 {
+		f.hits = append(f.hits, hit{r, act})
+	}
+}
+
+func (f *flyout) on(act string) (hov, prs bool) {
+	return f.hover == act && (f.press == "" || f.press == act), f.press == act && f.hover == act
+}
+
+func (f *flyout) summary() string {
+	inst, run := 0, 0
+	for _, s := range f.m.apps {
+		if s.Installed {
+			inst++
+			if s.Running {
+				run++
+			}
+		}
+	}
+	switch {
+	case inst == 0:
+		return "설치된 앱이 없어요"
+	case run == 0:
+		return fmt.Sprintf("앱 %d개 · 모두 꺼져 있어요", inst)
+	}
+	return fmt.Sprintf("앱 %d개 · %d개 실행 중", inst, run)
+}
+
+func (f *flyout) build(c *canvas) {
+	t, dp := f.th, f.dp
+	f.hits = f.hits[:0]
+	P := f.panel
+	rad := dp(flyRadDp)
+	if c != nil {
+		c.noClip()
+		c.fill(c.full(), t.bg)
+		if im := logoImg(int(math.Round(dp(34)))); im != nil {
+			c.img(im, P.X+dp(18), P.Y+dp(16))
+		}
+		c.te.text(c, "MineMedia", 15.5*f.sc, 600, t.text, rectf{P.X + dp(62), P.Y + dp(14), P.W - dp(78), dp(21)}, 0)
+		c.te.text(c, f.summary(), 12*f.sc, 400, t.text2, rectf{P.X + dp(62), P.Y + dp(35), P.W - dp(78), dp(17)}, 0)
+	}
+
+	V := f.view
+	if c != nil {
+		c.push(V)
+	}
+	y := V.Y - f.scroll
+	x, w := P.X+dp(12), P.W-dp(24)
+	y = f.section(c, "앱", y)
+	n := 0
+	for i, s := range f.m.apps {
+		if !s.Installed {
+			continue
+		}
+		n++
+		y = f.appCard(c, i, s, x, y, w) + dp(4)
+	}
+	if n == 0 {
+		if c != nil {
+			r := rectf{x, y, w, dp(52)}
+			c.rr(r, dp(6), t.card)
+			c.te.text(c, "설치된 프로그램이 없어요", 13*f.sc, 400, t.text2, r, 1)
+		}
+		y += dp(56)
+	}
+	if f.m.aiHas {
+		y += dp(6)
+		y = f.section(c, "AI", y)
+		y = f.aiCard(c, x, y, w) + dp(4)
+		y = f.trCard(c, x, y, w) + dp(4)
+	}
+	y += dp(10)
+	f.contentH = y + f.scroll - V.Y
+	if c != nil {
+		c.pop()
+		if f.contentH > V.H+1 { // 스크롤 막대
+			th := math.Max(dp(28), V.H*V.H/f.contentH)
+			ty := V.Y + dp(4) + (V.H-dp(8)-th)*f.scroll/(f.contentH-V.H)
+			c.rr(rectf{P.X + P.W - dp(7), ty, dp(3), th}, dp(1.5), t.text3.a(0.7))
+		}
+	}
+
+	// 바닥
+	F := rectf{P.X, V.Y + V.H, P.W, P.Y + P.H - (V.Y + V.H)}
+	sw := rectf{F.X + dp(18), F.Y + (F.H-dp(20))/2, dp(40), dp(20)}
+	stayR := rectf{F.X + dp(8), F.Y + dp(8), dp(210), F.H - dp(16)}
+	running := false
+	for _, s := range f.m.apps {
+		running = running || s.Running
+	}
+	ql := "트레이 닫기"
+	if running {
+		ql = "모두 끝내기"
+	}
+	tw := f.te.measure(ql, 13*f.sc, 400)
+	br := rectf{F.X + F.W - dp(16) - tw - dp(34), F.Y + (F.H-dp(32))/2, tw + dp(34), dp(32)}
+	if c != nil {
+		c.push(F)
+		c.rr(P, rad, t.foot)
+		c.pop()
+		c.hline(F.X, F.Y, F.W, t.line, math.Max(1, math.Round(dp(1))))
+		hov, prs := f.on("stay")
+		if prs {
+			c.rr(stayR, dp(5), t.press)
+		}
+		c.toggle(t, sw, f.m.stay, hov, f.sc)
+		c.te.text(c, "항상 트레이에 두기", 13*f.sc, 400, t.text, rectf{sw.X + sw.W + dp(12), F.Y, dp(150), F.H}, 0)
+		hov, prs = f.on("quit")
+		c.button(t, br, ql, false, hov, prs, f.sc)
+		c.noClip()
+		c.rrStroke(P, rad, math.Max(1, math.Round(dp(1))), t.border)
+	}
+	f.addHit(stayR, "stay", false)
+	f.addHit(br, "quit", false)
+}
+
+func (f *flyout) section(c *canvas, label string, y float64) float64 {
+	if c != nil {
+		c.te.text(c, label, 12*f.sc, 600, f.th.text2, rectf{f.panel.X + dp1(f, 17), y + dp1(f, 6), dp1(f, 200), dp1(f, 20)}, 0)
+	}
+	return y + f.dp(30)
+}
+
+func dp1(f *flyout, v float64) float64 { return v * f.sc }
+
+// 카드 머리 (마우스를 올리면 밝게 · 펼쳐져 있으면 위쪽만 둥글게)
+func (f *flyout) cardBase(c *canvas, card, head rectf, act string) {
+	t, rad := f.th, f.dp(6)
+	c.rr(card, rad, t.card)
+	if card.H > head.H+0.5 { // 펼친 부분
+		c.push(rectf{card.X, head.Y + head.H, card.W, card.H - head.H})
+		c.rr(card, rad, t.card2)
+		c.pop()
+		c.hline(card.X, head.Y+head.H, card.W, t.line, math.Max(1, math.Round(f.dp(1))))
+	}
+	hov, prs := f.on(act)
+	if hov || prs {
+		k := t.hover
+		if prs {
+			k = t.press
+		}
+		c.push(head)
+		c.rr(card, rad, k)
+		c.pop()
+	}
+	c.rrStroke(card, rad, math.Max(1, math.Round(f.dp(1))), t.cardLine)
+}
+
+type subRow struct {
+	kind   int // 0 항목, 1 안내 글, 2 줄
+	label  string
+	sub    string
+	act    string
+	toggle bool
+	on     bool
+	danger bool
+	accent bool
+	h      float64
+}
+
+func (f *flyout) subRows(rows []subRow, c *canvas, x, y, w float64) float64 {
+	t, dp, sc := f.th, f.dp, f.sc
+	y += dp(5)
+	for _, r := range rows {
+		rr := rectf{x, y, w, r.h}
+		switch r.kind {
+		case 2:
+			if c != nil {
+				c.hline(x+dp(58), y+r.h/2, w-dp(74), t.line, math.Max(1, math.Round(dp(1))))
+			}
+		case 1:
+			if c != nil {
+				c.te.text(c, r.label, 12*sc, 400, t.text2, rectf{x + dp(58), y, w - dp(74), r.h}, 0)
+			}
+		default:
+			hov, prs := f.on(r.act)
+			if c != nil {
+				hr := rectf{x + dp(6), y + dp(1), w - dp(12), r.h - dp(2)}
+				if prs {
+					c.rr(hr, dp(5), t.press)
+				} else if hov {
+					c.rr(hr, dp(5), t.hover)
+				}
+				k := t.text
+				if r.danger {
+					k = t.bad
+				} else if r.accent {
+					k = t.accent
+				}
+				right := dp(16)
+				if r.toggle || r.on {
+					right = dp(70)
+				}
+				if r.sub != "" {
+					c.te.text(c, r.label, 13*sc, 400, k, rectf{x + dp(58), y + dp(5), w - dp(58) - right, dp(19)}, 0)
+					c.te.text(c, r.sub, 11.5*sc, 400, t.text3, rectf{x + dp(58), y + dp(24), w - dp(58) - right, dp(16)}, 0)
+				} else {
+					c.te.text(c, r.label, 13*sc, 400, k, rectf{x + dp(58), y, w - dp(58) - right, r.h}, 0)
+				}
+				if r.toggle {
+					c.toggle(t, rectf{x + w - dp(56), y + (r.h-dp(20))/2, dp(40), dp(20)}, r.on, hov, sc)
+				} else if r.on {
+					c.check(x+w-dp(30), y+r.h/2, t.accent, sc, 1.6*sc)
+				}
+			}
+			f.addHit(rr, r.act, true)
+		}
+		y += r.h
+	}
+	return y + dp(5)
+}
+
+func rowsH(rows []subRow, f *flyout) float64 {
+	h := f.dp(10)
+	for _, r := range rows {
+		h += r.h
+	}
+	return h
+}
+
+func (f *flyout) appRows(i int, s appState) []subRow {
+	var rows []subRow
+	if s.Menu == nil {
+		return nil
+	}
+	for _, it := range s.Menu.Items {
+		switch {
+		case it.Sep:
+			if len(rows) > 0 && rows[len(rows)-1].kind != 2 {
+				rows = append(rows, subRow{kind: 2, h: f.dp(9)})
+			}
+		case it.ID <= 0 || it.ID >= idLaunch:
+		case it.Disabled:
+			rows = append(rows, subRow{kind: 1, label: it.Label, h: f.dp(30)})
+		default:
+			act := fmt.Sprintf("item:%d:%d", i, it.ID)
+			if it.Toggle {
+				act = fmt.Sprintf("tog:%d:%d", i, it.ID)
+			}
+			rows = append(rows, subRow{label: it.Label, act: act, toggle: it.Toggle, on: it.Checked,
+				danger: strings.HasSuffix(it.Label, "끝내기"), h: f.dp(38)})
+		}
+	}
+	for len(rows) > 0 && rows[len(rows)-1].kind == 2 {
+		rows = rows[:len(rows)-1]
+	}
+	return rows
+}
+
+func (f *flyout) appCard(c *canvas, i int, s appState, x, y, w float64) float64 {
+	t, dp, sc := f.th, f.dp, f.sc
+	headH := dp(60)
+	rows := f.appRows(i, s)
+	more := s.Running && len(rows) > 0
+	open := more && f.open == "app:"+s.Key
+	h := headH
+	if open {
+		h += rowsH(rows, f)
+	}
+	card, head := rectf{x, y, w, h}, rectf{x, y, w, headH}
+	body := fmt.Sprintf("launch:%d", i)
+	if s.Running {
+		body = fmt.Sprintf("open:%d", i)
+	}
+	chevAct := "exp:app:" + s.Key
+	chev := rectf{x + w - dp(46), y + dp(14), dp(34), dp(32)}
+	name, desc := appTitle(s)
+	if c != nil {
+		f.cardBase(c, card, head, body)
+		n := int(math.Round(dp(32)))
+		c.img(appIcon(s.Key, s.Running, n), x+dp(14), y+(headH-float64(n))/2)
+		right := dp(16)
+		if more {
+			right = dp(52)
+		}
+		var pill rectf
+		if !s.Running {
+			tw := f.te.measure("실행", 12.5*sc, 600)
+			pill = rectf{x + w - dp(14) - tw - dp(28), y + (headH-dp(28))/2, tw + dp(28), dp(28)}
+			right = pill.W + dp(24)
+		}
+		c.te.text(c, name, 14*sc, 600, t.text, rectf{x + dp(58), y + dp(11), w - dp(58) - right, dp(20)}, 0)
+		st := rectf{x + dp(58), y + dp(31), w - dp(58) - right, dp(18)}
+		if s.Running {
+			line := "실행 중"
+			if s.Menu != nil {
+				if k := strings.Index(s.Menu.Tip, " — "); k >= 0 {
+					line = strings.TrimSpace(s.Menu.Tip[k+len(" — "):])
+				}
+			}
+			c.circle(st.X+dp(3.5), st.Y+st.H/2, dp(3.5), t.ok)
+			st.X += dp(12)
+			st.W -= dp(12)
+			c.te.text(c, line, 12*sc, 400, t.text2, st, 0)
+		} else {
+			c.te.text(c, "꺼짐 · "+desc, 12*sc, 400, t.text3, st, 0)
+			hov, _ := f.on(body)
+			k := t.accent.a(0.13)
+			if hov {
+				k = t.accent.a(0.22)
+			}
+			c.rr(pill, pill.H/2, k)
+			c.te.text(c, "실행", 12.5*sc, 600, t.accent, pill, 1)
+		}
+		if more {
+			hov, prs := f.on(chevAct)
+			if prs {
+				c.rr(chev, dp(5), t.press)
+			} else if hov {
+				c.rr(chev, dp(5), t.hover)
+			}
+			d := 0
+			if open {
+				d = 1
+			}
+			c.chevron(chev.X+chev.W/2, chev.Y+chev.H/2, d, t.text2, sc)
+		}
+	}
+	f.addHit(head, body, true)
+	if more {
+		f.addHit(chev, chevAct, true)
+	}
+	if open {
+		if c != nil {
+			c.push(card)
+		}
+		f.subRows(rows, c, x, y+headH, w)
+		if c != nil {
+			c.pop()
+		}
+	}
+	return y + h
+}
+
+func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
+	t, dp, sc := f.th, f.dp, f.sc
+	p := f.m.ai
+	busy := p.Phase == "setup" || p.Phase == "models"
+	headH := dp(60)
+	if busy {
+		headH = dp(70)
+	}
+	card := rectf{x, y, w, headH}
+	if c != nil {
+		f.cardBase(c, card, card, "aiprog")
+		c.badge(rectf{x + dp(14), y + (dp(60)-dp(32))/2, dp(32), dp(32)}, rgb(0x8b5cf6), rgb(0x3b82f6), "AI", sc)
+		c.te.text(c, "MineMedia AI", 14*sc, 600, t.text, rectf{x + dp(58), y + dp(11), w - dp(100), dp(20)}, 0)
+		st := rectf{x + dp(58), y + dp(31), w - dp(100), dp(18)}
+		switch p.Phase {
+		case "setup", "models":
+			c.te.text(c, p.Short, 12*sc, 400, t.text2, st, 0)
+			bar := rectf{x + dp(58), y + dp(54), w - dp(100), dp(4)}
+			c.rr(bar, bar.H/2, t.track)
+			if p.Percent > 0 {
+				fw := math.Max(bar.H, bar.W*math.Min(100, p.Percent)/100)
+				c.rr(rectf{bar.X, bar.Y, fw, bar.H}, bar.H/2, t.accent)
+			}
+		case "done":
+			s := "준비됨 · 쓸 때 저절로 켜짐"
+			if f.m.aiUp {
+				s = "준비됨 · 켜져 있음"
+			}
+			c.circle(st.X+dp(3.5), st.Y+st.H/2, dp(3.5), t.ok)
+			c.te.text(c, s, 12*sc, 400, t.text2, rectf{st.X + dp(12), st.Y, st.W - dp(12), st.H}, 0)
+		case "error":
+			c.te.text(c, "받기가 멈췄어요 · 눌러서 이어 받기", 12*sc, 400, t.bad, st, 0)
+		default:
+			s := p.Short
+			if s == "" {
+				s = "준비 상태 보기"
+			}
+			c.te.text(c, s+" · 눌러서 받기", 12*sc, 400, t.text2, st, 0)
+		}
+		c.chevron(x+w-dp(26), y+dp(30), 2, t.text2, sc)
+	}
+	f.addHit(card, "aiprog", true)
+	return y + headH
+}
+
+func (f *flyout) trRows() []subRow {
+	dp := f.dp
+	var rows []subRow
+	m := f.m
+	switch {
+	case !m.aiUp && m.aiStarting:
+		rows = append(rows, subRow{kind: 1, label: "AI 도우미를 켜는 중… 곧 창 목록이 보여요", h: dp(34)})
+	case !m.aiUp:
+		rows = append(rows, subRow{label: "AI 도우미 켜기", act: "aistart", accent: true, h: dp(38)},
+			subRow{kind: 1, label: "켜면 번역할 창 목록이 여기에 보여요", h: dp(28)})
+	default:
+		if m.aiOn {
+			rows = append(rows, subRow{label: "번역 끄기", act: "aioff", danger: true, h: dp(38)}, subRow{kind: 2, h: dp(9)})
+		}
+		if len(m.wins) == 0 {
+			rows = append(rows, subRow{kind: 1, label: "번역할 창이 없어요", h: dp(32)})
+		}
+		for i, wv := range m.wins {
+			rows = append(rows, subRow{label: wv.Title, sub: wv.Process, act: "win:" + strconv.Itoa(i), h: dp(46)})
+		}
+	}
+	return rows
+}
+
+func (f *flyout) trCard(c *canvas, x, y, w float64) float64 {
+	t, dp, sc := f.th, f.dp, f.sc
+	headH := dp(60)
+	open := f.open == "tr"
+	rows := f.trRows()
+	h := headH
+	if open {
+		h += rowsH(rows, f)
+	}
+	card, head := rectf{x, y, w, h}, rectf{x, y, w, headH}
+	if c != nil {
+		f.cardBase(c, card, head, "exp:tr")
+		c.badge(rectf{x + dp(14), y + (headH-dp(32))/2, dp(32), dp(32)}, rgb(0x14b8a6), rgb(0x2563eb), "가A", sc)
+		c.te.text(c, "다른 창 실시간 번역", 14*sc, 600, t.text, rectf{x + dp(58), y + dp(11), w - dp(100), dp(20)}, 0)
+		st := rectf{x + dp(58), y + dp(31), w - dp(100), dp(18)}
+		if f.m.aiOn {
+			c.circle(st.X+dp(3.5), st.Y+st.H/2, dp(3.5), t.ok)
+			c.te.text(c, "번역 중 · 한국어 자막", 12*sc, 400, t.text2, rectf{st.X + dp(12), st.Y, st.W - dp(12), st.H}, 0)
+		} else {
+			c.te.text(c, "창을 고르면 그 위에 한국어 자막", 12*sc, 400, t.text2, st, 0)
+		}
+		d := 0
+		if open {
+			d = 1
+		}
+		c.chevron(x+w-dp(29), y+headH/2, d, t.text2, sc)
+	}
+	f.addHit(head, "exp:tr", true)
+	if open {
+		if c != nil {
+			c.push(card)
+		}
+		f.subRows(rows, c, x, y+headH, w)
+		if c != nil {
+			c.pop()
+		}
+	}
+	return y + h
+}
+
+// ---------- AI 준비 창 ----------
+
+type aiPanel struct {
+	sc           float64
+	th           theme
+	te           textEng
+	p            aiProg
+	hover, press string
+	hits         []hit
+	W, H         int
+	panel        rectf
+	titleH       float64
+}
+
+const aiWdp = 460.0
+
+func (a *aiPanel) dp(v float64) float64 { return v * a.sc }
+
+func (a *aiPanel) layout() {
+	m := math.Round(a.dp(flyMdp))
+	pw := math.Round(a.dp(aiWdp))
+	a.panel = rectf{m, m, pw, 1e5}
+	a.panel.H = math.Round(a.build(nil))
+	a.W, a.H = int(pw+2*m), int(a.panel.H+2*m)
+}
+
+func (a *aiPanel) on(act string) (bool, bool) {
+	return a.hover == act && (a.press == "" || a.press == act), a.press == act && a.hover == act
+}
+
+func (a *aiPanel) build(c *canvas) float64 {
+	t, dp, sc := a.th, a.dp, a.sc
+	P := a.panel
+	rad := dp(flyRadDp)
+	a.hits = a.hits[:0]
+	p := a.p
+	busy := p.Phase == "setup" || p.Phase == "models"
+	a.titleH = dp(40)
+	cr := rectf{P.X + P.W - dp(46), P.Y, dp(46), a.titleH}
+	if c != nil {
+		c.noClip()
+		c.fill(c.full(), t.bg)
+		if im := logoImg(int(math.Round(dp(16)))); im != nil {
+			c.img(im, P.X+dp(14), P.Y+(a.titleH-dp(16))/2)
+		}
+		c.te.text(c, "MineMedia AI 준비", 12*sc, 400, t.text2, rectf{P.X + dp(40), P.Y, dp(240), a.titleH}, 0)
+		hov, prs := a.on("close")
+		xk := t.text2
+		if hov || prs {
+			k := rgb(0xc42b1c)
+			if prs {
+				k = k.a(0.8)
+			}
+			c.push(cr)
+			c.rr(P, rad, k)
+			c.pop()
+			xk = rgb(0xffffff)
+		}
+		cx, cy, d := cr.X+cr.W/2, cr.Y+cr.H/2, 4.6*sc
+		c.segs([][4]float64{{cx - d, cy - d, cx + d, cy + d}, {cx - d, cy + d, cx + d, cy - d}}, 1.1*sc, xk)
+	}
+	a.hits = append(a.hits, hit{cr, "close"})
+
+	bx, bw := P.X+dp(24), P.W-dp(48)
+	y := P.Y + a.titleH + dp(10)
+	// 상태 그림 + 제목
+	ic := rectf{bx, y, dp(32), dp(32)}
+	tx, tw := bx+dp(48), bw-dp(48)
+	th := a.te.wrap(nil, p.Title, 17*sc, 600, t.text, rectf{tx, 0, tw, 0})
+	ty := y + math.Max(0, (dp(32)-th)/2)
+	if c != nil {
+		cx, cy, r := ic.X+ic.W/2, ic.Y+ic.H/2, ic.W/2
+		switch p.Phase {
+		case "done":
+			c.circle(cx, cy, r, t.ok)
+			c.check(cx, cy, onColor(t.ok), sc, 2*sc)
+		case "error":
+			c.circle(cx, cy, r, t.bad)
+			k := onColor(t.bad)
+			c.segs([][4]float64{{cx, cy - 7*sc, cx, cy + 2*sc}}, 2.2*sc, k)
+			c.circle(cx, cy+6.5*sc, 1.4*sc, k)
+		default:
+			k := t.accent
+			if !busy {
+				k = t.text3
+			}
+			c.circle(cx, cy, r, k)
+			ok := onColor(k)
+			c.segs([][4]float64{{cx, cy - 7*sc, cx, cy + 6*sc}}, 2*sc, ok)
+			c.segs(poly(cx-5*sc, cy+1.5*sc, cx, cy+6.5*sc, cx+5*sc, cy+1.5*sc), 2*sc, ok)
+		}
+		k := t.text
+		if p.Phase == "error" {
+			k = t.bad
+		}
+		a.te.wrap(c, p.Title, 17*sc, 600, k, rectf{tx, ty, tw, th})
+	}
+	y = math.Max(y+dp(32), ty+th) + dp(16)
+	if p.Percent >= 0 {
+		bar := rectf{bx, y, bw, dp(6)}
+		if c != nil {
+			c.rr(bar, bar.H/2, t.track)
+			if p.Percent > 0 {
+				k := t.accent
+				if p.Phase == "done" {
+					k = t.ok
+				}
+				c.rr(rectf{bar.X, bar.Y, math.Max(bar.H, bar.W*math.Min(100, p.Percent)/100), bar.H}, bar.H/2, k)
+			}
+			c.te.text(c, fmt.Sprintf("%.0f%%", p.Percent), 13*sc, 600, t.text, rectf{bx, y + dp(12), dp(80), dp(18)}, 0)
+			if busy {
+				c.te.text(c, phaseStep(p), 12*sc, 400, t.text3, rectf{bx + dp(80), y + dp(12), bw - dp(80), dp(18)}, 2)
+			}
+		}
+		y += dp(12) + dp(18) + dp(12)
+	}
+	if strings.TrimSpace(p.Detail) != "" {
+		dh := a.te.wrap(c, p.Detail, 12.5*sc, 400, t.text2, rectf{bx, y, bw, 0})
+		y += dh + dp(18)
+	} else {
+		y += dp(6)
+	}
+	// 바닥: 단추
+	fh := dp(64)
+	F := rectf{P.X, y, P.W, fh}
+	closeL := "닫기"
+	startL := ""
+	switch p.Phase {
+	case "idle":
+		startL = "받기 시작"
+	case "error":
+		startL = "이어 받기"
+	}
+	bh := dp(32)
+	cw := a.te.measure(closeL, 13*sc, 400) + dp(40)
+	cbr := rectf{F.X + F.W - dp(20) - math.Max(cw, dp(96)), F.Y + (fh-bh)/2, math.Max(cw, dp(96)), bh}
+	var sbr rectf
+	if startL != "" {
+		sw := math.Max(a.te.measure(startL, 13*sc, 600)+dp(40), dp(110))
+		sbr = rectf{cbr.X - dp(8) - sw, cbr.Y, sw, bh}
+	}
+	if c != nil {
+		c.push(F)
+		c.rr(P, rad, t.foot)
+		c.pop()
+		c.hline(F.X, F.Y, F.W, t.line, math.Max(1, math.Round(dp(1))))
+		if busy {
+			c.te.text(c, "창을 닫아도 받기는 계속돼요", 12*sc, 400, t.text3, rectf{F.X + dp(24), F.Y, dp(220), fh}, 0)
+		}
+		hov, prs := a.on("hide")
+		c.button(t, cbr, closeL, startL == "", hov, prs, sc)
+		if startL != "" {
+			hov, prs = a.on("start")
+			c.button(t, sbr, startL, true, hov, prs, sc)
+		}
+		c.noClip()
+		c.rrStroke(P, rad, math.Max(1, math.Round(dp(1))), t.border)
+	}
+	a.hits = append(a.hits, hit{cbr, "hide"})
+	if startL != "" {
+		a.hits = append(a.hits, hit{sbr, "start"})
+	}
+	return y + fh - P.Y
+}
+
+func phaseStep(p aiProg) string {
+	if p.Phase == "setup" {
+		return "1단계 · 실행 환경"
+	}
+	return "2단계 · AI 모델"
+}
+
+// ---------- 시험 그림용 보기 자료 ----------
+
+func sampleModel() flyModel {
+	mk := func(key, name string, run bool, tip string, items ...menuItem) appState {
+		s := appState{Key: key, Name: name, Installed: true, Running: run}
+		if run {
+			s.Menu = &appMenu{Tip: tip, Items: items}
+		}
+		return s
+	}
+	td := []menuItem{{ID: 19, Label: "오프라인 저장 중 3/12 · 45%", Disabled: true}, {ID: 20, Label: "오프라인 보관함 열기"}, {Sep: true},
+		{ID: 1, Label: "열기"}, {ID: 2, Label: "폰 연결 QR"}, {Sep: true}, {ID: 3, Label: "시작할 때 리모컨 대기", Checked: true, Toggle: true}, {Sep: true}, {ID: 9, Label: "끝내기"}}
+	mu := []menuItem{{ID: 1, Label: "열기"}, {ID: 2, Label: "폰 연결 QR"}, {Sep: true}, {ID: 3, Label: "시작할 때 리모컨 대기", Toggle: true}, {Sep: true}, {ID: 9, Label: "끝내기"}}
+	return flyModel{
+		apps: []appState{
+			mk("music", "Music", true, "Music — 재생 중: 악동뮤지션 · 어떻게 이별까지 사랑하겠어, 널 사랑하는 거지", mu...),
+			mk("tubedeck", "TubeDeck", true, "TubeDeck — 오프라인 저장 중 45%", td...),
+			mk("viewer", "ImageViewer", false, ""),
+			mk("pc", "RemoteCtrl", false, ""),
+		},
+		stay:  true,
+		ai:    aiProg{Phase: "models", Title: "AI 모델 받는 중 (2/2)", Detail: "Qwen3-VL-8B-Instruct 받는 중 · 이번에 받은 양 12.4GB", Percent: 37, Short: "AI 모델 받는 중 37%"},
+		aiHas: true, aiUp: true, aiOn: true,
+		wins: []aiWin{{1, "YouTube - The Art of Code - Dylan Beattie — Chrome", "chrome.exe"}, {2, "Zoom 회의", "Zoom.exe"}, {3, "VLC media player - lecture_week3.mp4", "vlc.exe"}},
+	}
+}

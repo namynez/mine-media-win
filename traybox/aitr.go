@@ -1,11 +1,12 @@
 package main
 
-// 트레이 메뉴 '다른 창 실시간 번역': MineMedia AI 도우미(127.0.0.1:37891)가 켜져 있으면 창 목록을 받아 고르게 함.
+// 트레이 창 '다른 창 실시간 번역': MineMedia AI 도우미(127.0.0.1:37891)가 켜져 있으면 창 목록을 받아 고르게 함.
 // 고르면 그 창 위에 한국어 자막 창이 뜸 (음성·원문·글자 크기·끄기는 자막 창 오른쪽 클릭).
 
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -77,12 +78,8 @@ func aiPick(id int) {
 			resp.Body.Close()
 		}
 	case id == idAIStart:
-		if exe := aiMCPExe(); exe != "" {
-			if err := startArgs(exe, "--ai-serve"); err != nil {
-				guiNotify("AI 도우미를 켜지 못했어요", err.Error())
-			} else {
-				guiNotify("AI 도우미를 켜는 중", "잠시 뒤 트레이 메뉴를 다시 열면 창 목록이 보여요")
-			}
+		if err := aiStartHelper(); err != nil {
+			guiNotify("AI 도우미를 켜지 못했어요", err.Error())
 		}
 	case id >= idAIWin0 && id < idAIWin0+30:
 		aiMenu.Lock()
@@ -92,21 +89,35 @@ func aiPick(id int) {
 			w = aiMenu.wins[i]
 		}
 		aiMenu.Unlock()
-		if w.Hwnd == 0 {
-			return
-		}
-		b, _ := json.Marshal(map[string]any{"window": w.Hwnd, "to": "ko"})
-		c := &http.Client{Timeout: 60 * time.Second}
-		resp, err := c.Post("http://127.0.0.1:37891/screen/start", "application/json", bytes.NewReader(b))
-		if err != nil {
-			guiNotify("실시간 번역을 켜지 못했어요", err.Error())
-			return
-		}
-		var r struct{ Error string }
-		json.NewDecoder(resp.Body).Decode(&r)
-		resp.Body.Close()
-		if resp.StatusCode != 200 {
-			guiNotify("실시간 번역을 켜지 못했어요", r.Error)
-		}
+		aiStartWin(w)
+	}
+}
+
+// AI 도우미 켜기 (트레이 창이 열려 있으면 켜지는 대로 창 목록이 보임)
+func aiStartHelper() error {
+	exe := aiMCPExe()
+	if exe == "" {
+		return fmt.Errorf("MineMedia MCP 가 설치되어 있지 않아요")
+	}
+	return startArgs(exe, "--ai-serve")
+}
+
+// 그 창 위에 한국어 자막
+func aiStartWin(w aiWin) {
+	if w.Hwnd == 0 {
+		return
+	}
+	b, _ := json.Marshal(map[string]any{"window": w.Hwnd, "to": "ko"})
+	c := &http.Client{Timeout: 60 * time.Second}
+	resp, err := c.Post("http://127.0.0.1:37891/screen/start", "application/json", bytes.NewReader(b))
+	if err != nil {
+		guiNotify("실시간 번역을 켜지 못했어요", err.Error())
+		return
+	}
+	var r struct{ Error string }
+	json.NewDecoder(resp.Body).Decode(&r)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		guiNotify("실시간 번역을 켜지 못했어요", r.Error)
 	}
 }
