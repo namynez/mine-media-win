@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.37 (MineMedia MCP 1단계 포함) · PC 리모컨 1.2.3 · 트레이 1.0.4
+- PC 묶음 2.1.38 (MineMedia MCP 1단계 포함) · PC 리모컨 1.2.3 · 트레이 1.0.4
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -73,6 +73,8 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - MineMusic 리모컨 명령 `showList`(id): 리스트를 다시 읽고 '내 리스트' 탭에서 그 리스트를 보여 줌. MCP: mm_play(list_id) 는 틀면서 리스트 화면도, mm_list_edit 는 창이 열려 있으면 고친 리스트 화면을 띄움. (kpopplayer/web/index.html 이라 안드로이드 MineMusic 에도 들어가지만 해 없음, 다음에 안드로이드 사본 맞출 때 같이)
 - 사용자 요청 대기/후보: '사진 폴더'·'바탕 화면' 같은 말(또는 ~\Pictures)을 경로로 알아듣기(물어봤지만 답 없음), 머리카락 정리 같은 생성 편집은 4단계(먼저 할지 물어봄).
 
+- 실기기 속도(22분 영상): td_transcript 약 4초, td_scenes 약 3초(스토리보드 글자까지 읽힘), td_comments 100개 몇 초.
+- 2.1.38: td_frame 이 유튜브 주소를 ffmpeg로 바로 열어 403 → 재생기와 같은 중계 `/v/<id>/<format>` 를 거치게 고침 (스트림 열리는 시각 기다림·머리글·403 때 다시 해석). 실기기 확인 대기.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 ## 남은 것

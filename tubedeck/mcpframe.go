@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -55,15 +56,24 @@ func registerMCPFrame(mux *http.ServeMux) {
 				writeErr(w, 502, errors.New("장면을 뽑을 영상 형식을 찾지 못했습니다"))
 				return
 			}
-			src, hdr = f.URL, f.Headers
-			if src == "" {
-				src = f.ManifestURL
+			if strings.HasPrefix(f.Protocol, "http") && f.URL != "" && f.FormatID != "" {
+				// 재생기와 같은 중계(/v/)를 거침: 스트림이 열리는 시각까지 기다리고, 머리글·구간 요청·403 때 다시 해석을 처리함
+				// (유튜브 주소를 ffmpeg가 바로 열면 TV 방식 스트림은 403으로 거부됨)
+				src = appURL + "v/" + id + "/" + url.PathEscape(f.FormatID)
+			} else {
+				src, hdr = f.URL, f.Headers
+				if src == "" {
+					src = f.ManifestURL
+				}
 			}
 		default:
 			http.Error(w, "bad id", 400)
 			return
 		}
 		args := []string{"-hide_banner", "-loglevel", "error"}
+		if strings.HasPrefix(src, "http") {
+			args = append(args, "-rw_timeout", "60000000")
+		}
 		if len(hdr) > 0 && !strings.HasPrefix(id, "lv:") {
 			var hs strings.Builder
 			for k, v := range hdr {
