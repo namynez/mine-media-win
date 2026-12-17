@@ -4,10 +4,12 @@ ManifestDPIAware true
 !include "LogicLib.nsh"
 !include "x64.nsh"
 !include "Sections.nsh"
+!include "StrFunc.nsh"
+${StrStr}
 
 !define APPNAME "MineMedia"
 !define APPTITLE "MineMedia (TubeDeck + MineMusicPlayer + MineImageViewer + PC 리모컨)"
-!define VERSION "2.1.46"
+!define VERSION "2.1.47"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MineMedia"
 
 Name "${APPTITLE}"
@@ -17,7 +19,7 @@ InstallDirRegKey HKLM "Software\MineMedia" "InstallDir"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 BrandingText "MineMedia ${VERSION} · © octopusy"
-VIProductVersion "2.1.46.0"
+VIProductVersion "2.1.47.0"
 VIAddVersionKey /LANG=1042 "ProductName" "${APPTITLE}"
 VIAddVersionKey /LANG=1042 "FileDescription" "TubeDeck · MineMusicPlayer · MineImageViewer · PC 리모컨 설치"
 VIAddVersionKey /LANG=1042 "FileVersion" "${VERSION}"
@@ -384,17 +386,79 @@ Section "PC 리모컨 (폰으로 PC 조작)" SecPC
 SectionEnd
 
 
-; ---- Claude 연결: Claude 데스크톱 앱이 TubeDeck·MineMusic·MineImageViewer 를 쓰게 하는 MCP 서버 ----
-; 설치만 하고 Claude 설정은 건드리지 않음 (사용자가 시작 메뉴의 'Claude에 연결'을 눌러야 등록)
+; ---- AI 앱 연결 (MineMedia MCP): Claude·ChatGPT·Gemini 가 TubeDeck·MineMusic·사진·AI 를 쓰게 하는 연결 프로그램 ----
+; 고른 앱마다 시작 메뉴에 'OO에 연결' 바로 가기만 만듦 (AI 앱 설정은 사용자가 그 바로 가기를 눌러야 바뀜).
+; 하나도 고르지 않으면 연결 프로그램을 설치하지 않고, 예전에 설치했던 것은 연결을 풀고 지움 (받아 둔 AI 모델은 물어보고 지움).
+; 처음 설치하는 PC 에서는 기본으로 꺼져 있음. 다시 설치할 때는 지금 연결된 앱이 골라져 있음 (.onInit).
 !define MCP_EXE "$INSTDIR\MineMediaMCP.exe"
-Section "Claude 연결 (MineMedia MCP)" SecMCP
-  SetOutPath "$INSTDIR"
-  !insertmacro PrepExe "${MCP_EXE}"
-  File "files\MineMediaMCP.exe"
-  File "files\Claude 연결 사용법.txt"
-  CreateShortcut "$SMPROGRAMS\MineMedia\Claude에 연결 (MineMedia).lnk" "${MCP_EXE}" "--register" "${MCP_EXE}" 0 SW_SHOWMINIMIZED
-  CreateShortcut "$SMPROGRAMS\MineMedia\Claude 연결 끊기 (MineMedia).lnk" "${MCP_EXE}" "--unregister" "${MCP_EXE}" 0 SW_SHOWMINIMIZED
-  CreateShortcut "$SMPROGRAMS\MineMedia\Claude 연결 사용법.lnk" "$INSTDIR\Claude 연결 사용법.txt"
+SectionGroup "AI 앱 연결 (MineMedia MCP)" SecMCPG
+  Section "Claude 데스크톱 앱" SecMCPClaude
+    CreateDirectory "$SMPROGRAMS\MineMedia"
+    CreateShortcut "$SMPROGRAMS\MineMedia\Claude에 연결 (MineMedia).lnk" "${MCP_EXE}" "--register claude" "${MCP_EXE}" 0 SW_SHOWMINIMIZED
+  SectionEnd
+  Section /o "ChatGPT 데스크톱 앱 (Codex)" SecMCPGpt
+    CreateDirectory "$SMPROGRAMS\MineMedia"
+    CreateShortcut "$SMPROGRAMS\MineMedia\ChatGPT에 연결 (MineMedia).lnk" "${MCP_EXE}" "--register chatgpt" "${MCP_EXE}" 0 SW_SHOWMINIMIZED
+  SectionEnd
+  Section /o "Gemini CLI" SecMCPGem
+    CreateDirectory "$SMPROGRAMS\MineMedia"
+    CreateShortcut "$SMPROGRAMS\MineMedia\Gemini에 연결 (MineMedia).lnk" "${MCP_EXE}" "--register gemini" "${MCP_EXE}" 0 SW_SHOWMINIMIZED
+  SectionEnd
+SectionGroupEnd
+
+Section "-mcp" SecMCPCore
+  ${If} ${SectionIsSelected} ${SecMCPClaude}
+  ${OrIf} ${SectionIsSelected} ${SecMCPGpt}
+  ${OrIf} ${SectionIsSelected} ${SecMCPGem}
+    SetOutPath "$INSTDIR"
+    !insertmacro PrepExe "${MCP_EXE}"
+    File "files\MineMediaMCP.exe"
+    File "files\Claude 연결 사용법.txt"
+    Delete "$SMPROGRAMS\MineMedia\Claude 연결 끊기 (MineMedia).lnk"
+    CreateShortcut "$SMPROGRAMS\MineMedia\AI 앱 연결 끊기 (MineMedia).lnk" "${MCP_EXE}" "--unregister" "${MCP_EXE}" 0 SW_SHOWMINIMIZED
+    CreateShortcut "$SMPROGRAMS\MineMedia\AI 앱 연결 사용법.lnk" "$INSTDIR\Claude 연결 사용법.txt"
+    Delete "$SMPROGRAMS\MineMedia\Claude 연결 사용법.lnk"
+    ; 고르지 않은 앱은 연결을 풀고 바로 가기를 지움
+    ${IfNot} ${SectionIsSelected} ${SecMCPClaude}
+      nsExec::Exec '"${MCP_EXE}" --unregister claude --quiet'
+      Pop $0
+      Delete "$SMPROGRAMS\MineMedia\Claude에 연결 (MineMedia).lnk"
+    ${EndIf}
+    ${IfNot} ${SectionIsSelected} ${SecMCPGpt}
+      nsExec::Exec '"${MCP_EXE}" --unregister chatgpt --quiet'
+      Pop $0
+      Delete "$SMPROGRAMS\MineMedia\ChatGPT에 연결 (MineMedia).lnk"
+    ${EndIf}
+    ${IfNot} ${SectionIsSelected} ${SecMCPGem}
+      nsExec::Exec '"${MCP_EXE}" --unregister gemini --quiet'
+      Pop $0
+      Delete "$SMPROGRAMS\MineMedia\Gemini에 연결 (MineMedia).lnk"
+    ${EndIf}
+  ${ElseIf} ${FileExists} "${MCP_EXE}"
+    ; 이번에는 고르지 않음: 연결을 풀고 연결 프로그램을 지움
+    DetailPrint "AI 앱 연결을 빼는 중"
+    nsExec::Exec '"${MCP_EXE}" --unregister --quiet'
+    Pop $0
+    Delete /REBOOTOK "${MCP_EXE}"
+    Delete /REBOOTOK "$INSTDIR\MineMediaMCP.exe.*.old"
+    Delete "$INSTDIR\Claude 연결 사용법.txt"
+    Delete "$SMPROGRAMS\MineMedia\Claude에 연결 (MineMedia).lnk"
+    Delete "$SMPROGRAMS\MineMedia\ChatGPT에 연결 (MineMedia).lnk"
+    Delete "$SMPROGRAMS\MineMedia\Gemini에 연결 (MineMedia).lnk"
+    Delete "$SMPROGRAMS\MineMedia\Claude 연결 끊기 (MineMedia).lnk"
+    Delete "$SMPROGRAMS\MineMedia\AI 앱 연결 끊기 (MineMedia).lnk"
+    Delete "$SMPROGRAMS\MineMedia\Claude 연결 사용법.lnk"
+    Delete "$SMPROGRAMS\MineMedia\AI 앱 연결 사용법.lnk"
+    SetShellVarContext current
+    ${If} ${FileExists} "$LOCALAPPDATA\MineMedia\ai\*.*"
+    ${AndIfNot} ${Silent}
+      MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "이 PC에 받아 둔 AI 실행 환경과 모델(수십 GB)도 지울까요?$\r$\n$\r$\n[아니요]를 누르면 남겨 두고, 나중에 'AI 앱 연결'을 다시 설치하면 받지 않고 바로 씁니다." IDNO mcp_keep
+        DetailPrint "AI 모델을 지우는 중 (시간이 조금 걸릴 수 있음)"
+        RMDir /r "$LOCALAPPDATA\MineMedia\ai"
+      mcp_keep:
+    ${EndIf}
+    SetShellVarContext all
+  ${EndIf}
 SectionEnd
 
 
@@ -437,7 +501,10 @@ SectionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${SecImage} "광고 없는 사진 뷰어: 보기·자르기·복사/붙여넣기·크기/해상도·형식 변환·보정·그리기, 슬라이드쇼·바탕 화면·화면 보호기, 탐색기 오른쪽 클릭 메뉴"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecPC} "폰을 터치패드·키보드로 써서 이 PC를 조작: 마우스·클릭·스크롤, 한글 입력, 단축키, 미디어 키·PC 볼륨, 잠금·절전·종료. 폰 카메라로 QR 코드만 찍으면 연결됩니다(앱 설치 필요 없음)."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecTray} "작업 표시줄 오른쪽 알림 영역(트레이)에 프로그램마다 따로 뜨던 아이콘을 하나로 모읍니다. 아이콘을 누르면 설치된 프로그램 목록이 나오고, 켜진 프로그램의 메뉴를 쓰거나 꺼진 프로그램을 바로 실행할 수 있습니다. (꼭 필요해서 뺄 수 없습니다)"
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecMCP} "Claude 데스크톱 앱에서 TubeDeck·MineMusic·MineImageViewer를 말로 다루게 해 줍니다 (영상 찾기·요약, 리스트 만들기, 사진 편집 등). 설치 뒤 시작 메뉴의 'Claude에 연결'을 눌러야 연결됩니다. AI 기능(받아 적기·소리/장면 찾기·배경 지우기·생성 편집·생방송 지켜보기·실시간 통역·영상 편집)은 연결 뒤 실행 환경과 모델(약 65GB)을 사용자 폴더에 저절로 받습니다."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMCPG} "AI 앱(Claude·ChatGPT·Gemini)이 TubeDeck·MineMusic·사진 뷰어와 이 PC의 AI 기능(받아 적기·통역·지켜보기·강의노트·사진 복원 등)을 말로 쓰게 해 줍니다. 쓰지 않는 PC는 고르지 마세요: 아무것도 설치하지 않습니다. 고르면 설치 뒤 시작 메뉴의 'OO에 연결'을 눌러야 연결되고, AI 기능은 처음 쓸 때 실행 환경과 모델(약 65GB)을 받습니다."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMCPClaude} "Claude 데스크톱 앱에 연결 (모든 기능)"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMCPGpt} "ChatGPT 데스크톱 앱의 Codex(로컬) 대화에 연결. 웹·휴대폰 ChatGPT 에서는 쓸 수 없습니다."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMCPGem} "Gemini CLI 에 연결. Gemini 웹·휴대폰 앱은 PC 안의 프로그램에 연결할 수 없습니다."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} "바탕 화면에 실행 아이콘을 만듭니다"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
@@ -553,6 +620,34 @@ Function .onInit
     StrCpy $INSTDIR $0
   ${Else}
     StrCpy $INSTDIR "$PROGRAMFILES64\MineMedia"
+  ${EndIf}
+  ; AI 앱 연결: 처음 설치면 모두 끔, 다시 설치면 지금 연결된 앱만 골라 둠
+  !insertmacro UnselectSection ${SecMCPClaude}
+  !insertmacro UnselectSection ${SecMCPGpt}
+  !insertmacro UnselectSection ${SecMCPGem}
+  ${If} ${FileExists} "$INSTDIR\MineMediaMCP.exe"
+    nsExec::ExecToStack /TIMEOUT=8000 '"$INSTDIR\MineMediaMCP.exe" --registered'
+    Pop $1
+    Pop $2
+    StrCpy $4 0
+    ${StrStr} $3 $2 "claude"
+    ${If} $3 != ""
+      !insertmacro SelectSection ${SecMCPClaude}
+      StrCpy $4 1
+    ${EndIf}
+    ${StrStr} $3 $2 "chatgpt"
+    ${If} $3 != ""
+      !insertmacro SelectSection ${SecMCPGpt}
+      StrCpy $4 1
+    ${EndIf}
+    ${StrStr} $3 $2 "gemini"
+    ${If} $3 != ""
+      !insertmacro SelectSection ${SecMCPGem}
+      StrCpy $4 1
+    ${EndIf}
+    ${If} $4 == 0 ; 예전 판(Claude 만 있던 때)이거나 연결을 모두 끊어 둔 경우: 설치돼 있었으니 Claude 를 골라 둠
+      !insertmacro SelectSection ${SecMCPClaude}
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 

@@ -6,7 +6,8 @@
 const AITrans = {
   p: null, sid: null, opt: null, segs: [], next: 0, mode: '', state: '', err: '',
   cap: null, pollT: null, rafT: null, el: null, playing: null, playQ: [], lastSegShown: null,
-  can() { return !window.__REMOTE && !window.TDAndroid && !window.MMNative && !(window.webkit && window.webkit.messageHandlers) && /^(127\.0\.0\.1|localhost)$/.test(location.hostname); },
+  avail: false,
+  can() { return this.avail && !window.__REMOTE && !window.TDAndroid && !window.MMNative && !(window.webkit && window.webkit.messageHandlers) && /^(127\.0\.0\.1|localhost)$/.test(location.hostname); },
   on() { return !!this.sid; },
   langName(c) { return { ko: '한국어', en: '영어', ja: '일본어', zh: '중국어', es: '스페인어', fr: '프랑스어', de: '독일어', '': '원문' }[c] ?? c; },
   label(p) {
@@ -213,6 +214,8 @@ const AITrans = {
   },
 };
 window.AITrans = AITrans;
+// AI 앱 연결(MCP)을 설치한 PC 에서만 메뉴를 보임
+if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) fetch('/api/aiavail').then(r => r.json()).then(j => { AITrans.avail = !!j.available; }).catch(() => { });
 // 다른 영상으로 넘어가면 끔
 setInterval(() => {
   if (!AITrans.sid || !AITrans.p) return;

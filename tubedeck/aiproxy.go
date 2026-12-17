@@ -74,6 +74,10 @@ func registerAIProxy(mux *http.ServeMux) {
 	rp.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		writeErr(w, 502, errors.New("AI 도우미에 연결하지 못했습니다: "+err.Error()))
 	}
+	// 'Claude·AI 앱 연결(MCP)'을 설치했는지: 안 했으면 플레이어 메뉴에 실시간 번역을 보이지 않음
+	mux.HandleFunc("/api/aiavail", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"available": mcpExe() != ""})
+	})
 	mux.HandleFunc("/api/ai/", func(w http.ResponseWriter, r *http.Request) {
 		if err := ensureAIHelper(); err != nil {
 			writeErr(w, 503, err)

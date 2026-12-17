@@ -46,3 +46,12 @@ Claude 데스크톱 앱에서 TubeDeck·MineMusic·MineImageViewer를 말로 다
 - 꺼져 있는 앱은 필요할 때 창 없이 켜지고, 쓰지 않으면 잠시 뒤 저절로 꺼집니다.
 
 기록: %LOCALAPPDATA%\MineMedia\mcp-log.txt
+
+■ ChatGPT·Gemini 에서 쓰기 (설치할 때 'AI 앱 연결'에서 고른 경우)
+- ChatGPT: 시작 메뉴 'ChatGPT에 연결 (MineMedia)' → ChatGPT 데스크톱 앱을 껐다 켜기.
+  데스크톱 앱의 Codex(로컬) 대화에서 MineMedia 도구를 씁니다 (설정 → MCP servers 에 minemedia 가 보이면 연결된 것).
+  웹(chatgpt.com)·휴대폰 ChatGPT 는 PC 안의 프로그램에 연결할 수 없습니다.
+- Gemini: 시작 메뉴 'Gemini에 연결 (MineMedia)' → Gemini CLI 설정(%USERPROFILE%\.gemini\settings.json)에 넣습니다.
+  Gemini 웹·휴대폰 앱은 인터넷 주소(원격 서버)만 연결할 수 있어 PC 안의 프로그램은 쓸 수 없습니다.
+- 앱마다 그림(장면·사진)을 보여 주는 정도는 다를 수 있습니다. 모든 기능을 확인한 것은 Claude 데스크톱 앱입니다.
+- 연결을 모두 빼려면 시작 메뉴 'AI 앱 연결 끊기 (MineMedia)'.

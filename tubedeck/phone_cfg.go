@@ -26,6 +26,7 @@ var appMux *http.ServeMux
 var remoteDeny = []string{
 	"/api/mcp/", // Claude 연결(MCP) 통로는 이 PC 안에서만
 	"/api/ai/",  // AI 도우미(통역·해설)도 이 PC 창에서만
+	"/api/aiavail",
 	// PC 창·프로그램 제어, PC 쪽 대화상자·폴더
 	"/api/show", "/api/winmenu", "/api/quit", "/api/bye", "/api/ping", "/api/upgrade", "/api/tools/update",
 	"/api/remote", "/api/remote/wait", "/api/miniwin", "/api/miniwin/", "/api/openfolder", "/api/notify",

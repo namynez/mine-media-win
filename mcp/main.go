@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const appVersion = "2.1.46"
+const appVersion = "2.1.47"
 
 var (
 	logger *log.Logger
@@ -109,13 +109,18 @@ func main() {
 	}
 	for _, a := range os.Args[1:] {
 		switch strings.ToLower(a) {
-		case "--register", "/register":
+		case "--register", "/register", "--unregister", "/unregister":
 			hideConsole()
-			doRegister(true, quiet)
+			var targets []string // 뒤에 붙은 앱 이름 (claude chatgpt gemini, 없으면 등록=claude·해제=모두)
+			for _, t := range os.Args[1:] {
+				if !strings.HasPrefix(t, "-") && !strings.HasPrefix(t, "/") {
+					targets = append(targets, strings.ToLower(t))
+				}
+			}
+			doRegister(strings.Contains(strings.ToLower(a), "--register") || strings.EqualFold(a, "/register"), quiet, targets...)
 			return
-		case "--unregister", "/unregister":
-			hideConsole()
-			doRegister(false, quiet)
+		case "--registered": // 설치 파일용: 지금 연결된 앱
+			fmt.Println(strings.Join(registeredTargets(), " "))
 			return
 		case "--ai-setup": // AI 실행 환경 받기 (따로 뜬 프로세스)
 			hideConsole()
