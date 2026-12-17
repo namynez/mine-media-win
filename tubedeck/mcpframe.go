@@ -136,3 +136,77 @@ func pickFrameFormat(fs []ytFormat, maxH int) *ytFormat {
 	}
 	return nil
 }
+
+// AI 도우미(받아 적기·소리 찾기·장면 찾기)가 읽을 원본: 유튜브는 재생기 중계 주소, 내 동영상은 파일 경로
+// GET /api/mcp/src?id=영상ID|lv:…&kind=audio|video&h=360
+func registerMCPSrc(mux *http.ServeMux) {
+	mux.HandleFunc("/api/mcp/src", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		id, kind := q.Get("id"), q.Get("kind")
+		maxH, _ := strconv.Atoi(q.Get("h"))
+		if maxH <= 0 {
+			maxH = 360
+		}
+		if strings.HasPrefix(id, "lv:") {
+			it := lvGet(id)
+			if it == nil {
+				writeErr(w, 404, errors.New("내 동영상에서 찾지 못했습니다"))
+				return
+			}
+			writeJSON(w, map[string]any{"path": it.Path, "title": it.Name})
+			return
+		}
+		if !validID(id) {
+			http.Error(w, "bad id", 400)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+		defer cancel()
+		res, err := getResolved(ctx, id, false)
+		if err != nil {
+			writeErr(w, 502, err)
+			return
+		}
+		var best *ytFormat
+		for i := range res.info.Formats {
+			f := &res.info.Formats[i]
+			if !strings.HasPrefix(f.Protocol, "http") || f.URL == "" || f.FormatID == "" {
+				continue
+			}
+			if kind == "audio" {
+				if f.ACodec == "" || f.ACodec == "none" || (f.VCodec != "" && f.VCodec != "none") {
+					continue
+				}
+				// 원래 언어(더빙 아닌 것) 먼저, 그다음 높은 음질
+				if best == nil || (f.LangPref > best.LangPref) || (f.LangPref == best.LangPref && f.ABR > best.ABR) {
+					best = f
+				}
+				continue
+			}
+			if f.VCodec == "" || f.VCodec == "none" || f.Height <= 0 {
+				continue
+			}
+			// 장면 찾기는 작은 화질이면 충분 (h 이하에서 가장 큰 것, 없으면 가장 작은 것)
+			better := best == nil ||
+				(f.Height <= float64(maxH) && (best.Height > float64(maxH) || f.Height > best.Height)) ||
+				(f.Height > float64(maxH) && best.Height > float64(maxH) && f.Height < best.Height)
+			if better {
+				best = f
+			}
+		}
+		if best == nil && kind == "audio" { // 소리만 있는 형식이 없으면 소리 섞인 영상
+			for i := range res.info.Formats {
+				if f := &res.info.Formats[i]; strings.HasPrefix(f.Protocol, "http") && f.URL != "" && f.ACodec != "" && f.ACodec != "none" {
+					best = f
+					break
+				}
+			}
+		}
+		if best == nil {
+			writeErr(w, 502, errors.New("읽을 수 있는 형식을 찾지 못했습니다"))
+			return
+		}
+		writeJSON(w, map[string]any{"url": appURL + "v/" + id + "/" + url.PathEscape(best.FormatID), "title": res.info.Title,
+			"duration": res.info.Duration, "format": best.FormatID})
+	})
+}

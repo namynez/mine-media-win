@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.38 (MineMedia MCP 1단계 포함) · PC 리모컨 1.2.3 · 트레이 1.0.4
+- PC 묶음 2.1.39 (MineMedia MCP + AI 도우미) · PC 리모컨 1.2.3 · 트레이 1.0.4
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,17 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-17 밤 MineMedia AI (PC 2.1.39) — 사용자: "묻지 말고 한꺼번에 끝까지"
+- 2.1.38 td_frame 실기기 됨 (720p, 자막 또렷).
+- 경로 별칭: '사진\…'·'바탕 화면'·'다운로드'·'문서'·'동영상'·'음악'·'~'·%변수% → 실제 경로 (Windows 는 SHGetKnownFolderPath: OneDrive 로 옮긴 폴더도). mcp/paths.go, absPath.
+- **AI 도우미** (mcp/ai/server.py, go:embed): Python HTTP 서버 127.0.0.1:37891, 일감(job) 하나씩, 무거운 모델 하나만 올림·5분 안 쓰면 내림·30분 일 없으면 끝남. 결과는 늘 새 파일. 버전 = server.py sha1 앞 12자 (바뀌면 MCP 가 새로 켬).
+  - 실행 환경: `MineMediaMCP.exe --ai-setup` (따로 뜬 프로세스, UAC 없음) → %LOCALAPPDATA%\MineMedia\ai: uv(GitHub) → Python 3.13 venv → PyTorch (nvidia-smi 드라이버 ≥580 이면 cu130, 아니면 cu128, 실패 시 cpu; CUDA 동작 확인) → requirements.txt(작업 공간에서 시험한 판으로 고정: transformers 5.27.1, diffusers 0.43.0 등). 상태 setup-state.json, 기록 setup-log.txt.
+  - MCP 가 켜질 때(20초 뒤) 환경이 없으면 자동으로 받고, 받은 뒤 모델 8개를 미리 받음(warmup, prefetch-done.json). 끄기: MINEMEDIA_AI_NOAUTO=1.
+  - 모델: Whisper large-v3 · AST(AudioSet) · CLAP larger_clap_general · SigLIP2 so400m-patch16-512(대체 384·large) · BiRefNet_HR(2048, 대체 BiRefNet; HF_TOKEN 있으면 RMBG-2.0) · LaMa big-lama.pt(GitHub) · SCRFD det_10g(insightface buffalo_l.zip, onnxruntime CPU) · Qwen-Image-Edit-2509 (그리는 부분 QuantStack GGUF 중 VRAM-3.2GB 에 들어가는 가장 큰 것, 글 읽는 부분 Qwen2.5-VL 4비트(bnb) → 따로 먼저 계산하고 내림).
+  - MCP 도구 11개 추가(모두 43개): ai_status · ai_setup · ai_job · media_transcribe · media_sounds(overview+labels+queries) · media_find(1초 한 장 색인, 바둑판 그림) · photo_search(폴더 색인, 바뀐 것만) · photo_cutout · photo_erase(지울 곳 둘레만 원본 해상도로) · photo_faces · photo_genedit. 50초 안에 안 끝나면 id → ai_job.
+  - TubeDeck `/api/mcp/src?id=&kind=audio|video&h=` → 재생기 중계 주소(/v/…) 또는 내 동영상 파일 경로. AI 일감 도는 동안 MCP 가 TubeDeck 을 붙잡아 둠.
+  - 작업 공간 시험: 시험 모드(MINEMEDIA_AI_FAKE=1)로 9가지 일·MCP 도구 11개·자동 받기 흐름 전부, 진짜 transformers 클래스(AST·CLAP·SigLIP)를 작은 무작위 모델로 돌려 처리 경로 확인, LaMa(같은 모양 torchscript)·SCRFD(같은 출력 모양 ONNX, 좌표 맞음). Whisper·BiRefNet·Qwen-Image-Edit 는 무게를 받을 수 없어(HF 막힘) **실기기 확인 필요**.
 
 ## 남은 것
 - **MCP 1단계 실기기 확인**: 설치 → 시작 메뉴 'Claude에 연결' → Claude 앱 다시 켬 → 도구 목록에 minemedia. 확인할 것: td_search·td_transcript·td_comments·td_scenes·td_frame(처음 ffmpeg 받기), 앱이 창 없이 켜지는지(--mcp)와 MCP가 꺼진 뒤 몇 분 뒤 저절로 꺼지는지, td_open·mm_play 때 창이 뜨는지, 클라우드 대화에서 PC 연결 bridge로 보이는지.

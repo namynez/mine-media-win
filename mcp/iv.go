@@ -13,13 +13,15 @@ import (
 	"time"
 )
 
+const pathHint = "전체 경로 또는 '사진\\…'·'바탕 화면\\…'·'다운로드\\…'·'문서\\…'·'동영상\\…'·'음악\\…'·'~\\…' 로 시작해도 됨 (사용자의 그 폴더로 바뀜)."
+
 func absPath(p string) (string, error) {
-	p = strings.Trim(strings.TrimSpace(p), `"`)
+	p = expandPath(p)
 	if p == "" {
 		return "", errors.New("경로가 필요합니다")
 	}
 	if !filepath.IsAbs(p) {
-		return "", fmt.Errorf("전체 경로(예: C:\\Users\\…\\사진.jpg)가 필요합니다: %s", p)
+		return "", fmt.Errorf("전체 경로(예: C:\\Users\\…\\사진.jpg) 또는 '사진\\…'·'바탕 화면\\…'·'다운로드\\…' 처럼 알려진 폴더로 시작하는 경로가 필요합니다: %s", p)
 	}
 	return filepath.Clean(p), nil
 }
@@ -74,10 +76,10 @@ func copyFile(src, dst string) error {
 }
 
 func init() {
-	pPath := prop{Name: "path", Type: "string", Desc: "사진 파일 전체 경로"}
+	pPath := prop{Name: "path", Type: "string", Desc: "사진 파일 경로. " + pathHint}
 
 	reg(&tool{Name: "photo_list", Title: "사진 폴더 보기 (MineImageViewer)", ReadOnly: true,
-		Desc:     "폴더 안 사진 목록 (이름·경로·크기·고친 날). deep=true 면 하위 폴더까지 (최대 5000장).",
+		Desc:     "폴더 안 사진 목록 (이름·경로·크기·고친 날). deep=true 면 하위 폴더까지 (최대 5000장). " + pathHint,
 		Props:    []prop{{Name: "folder", Type: "string", Desc: "폴더 전체 경로"}, {Name: "deep", Type: "boolean"}, {Name: "sort", Type: "string", Enum: []string{"name", "date", "size"}}, {Name: "desc", Type: "boolean", Desc: "거꾸로"}, {Name: "limit", Type: "integer", Desc: "기본 200"}},
 		Required: []string{"folder"},
 		run: func(a argMap) ([]any, error) {
@@ -365,6 +367,13 @@ func init() {
 			ps := a.strs("paths")
 			if len(ps) == 0 {
 				return nil, errors.New("paths 가 필요합니다")
+			}
+			for i, p := range ps {
+				ap, err := absPath(p)
+				if err != nil {
+					return nil, err
+				}
+				ps[i] = ap
 			}
 			if err := needConfirm(a, fmt.Sprintf("바탕 화면 배경을 사진 %d장(%s…)으로 바꿉니다.", len(ps), filepath.Base(ps[0]))); err != nil {
 				return nil, err

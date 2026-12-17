@@ -154,7 +154,7 @@ func holdLoop() {
 			a.mu.Lock()
 			recent := !a.usedAt.IsZero() && time.Since(a.usedAt) < 15*time.Minute
 			a.mu.Unlock()
-			if recent {
+			if recent || (a == appTD && aiBusy()) { // AI 도우미가 유튜브 영상을 읽는 동안은 TubeDeck 중계가 필요
 				a.hold()
 			}
 		}
@@ -297,3 +297,17 @@ func init() {
 }
 
 var errNoUI = errors.New("화면이 열려 있지 않음")
+
+func aiBusy() bool {
+	st, err := aiServerStatus()
+	if err != nil {
+		return false
+	}
+	jobs, _ := st["jobs"].([]any)
+	for _, x := range jobs {
+		if m, ok := x.(map[string]any); ok && (m["state"] == "running" || m["state"] == "queued") {
+			return true
+		}
+	}
+	return false
+}

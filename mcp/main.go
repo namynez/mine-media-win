@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const appVersion = "2.1.38"
+const appVersion = "2.1.39"
 
 var (
 	logger *log.Logger
@@ -75,7 +75,10 @@ const serverInstructions = `MineMedia: 이 PC의 TubeDeck(유튜브)·MineMusic(
 - 음악·영상은 사용자가 틀어 달라고 할 때만 틀 것. 밤(22시~7시)에는 도구가 확인을 요구하면 사용자에게 물어본 뒤 night_ok=true.
 - 원본 덮어쓰기·휴지통으로 보내기·리스트 지우기·바탕화면 지정처럼 되돌리기 어려운 일은 먼저 사용자에게 무엇을 할지 말하고 확인받은 뒤 confirmed=true.
 - 사진 편집 결과는 늘 새 파일로 저장됨(원본은 그대로). 유튜브 계정에 쓰는 일(좋아요·구독·댓글)은 하지 않음.
-- 영상 내용을 볼 때: td_transcript(자막) + td_scenes(장면 미리보기 한 장) → 더 자세히는 td_frame(그 시점 한 장).`
+- 영상 내용을 볼 때: td_transcript(자막) + td_scenes(장면 미리보기 한 장) → 더 자세히는 td_frame(그 시점 한 장).
+- 이 PC의 AI(그래픽카드): 자막 없는 영상은 media_transcribe, 새소리·차 소리 같은 소리는 media_sounds, 말로 장면 찾기는 media_find, 사진 폴더 말로 찾기는 photo_search,
+  배경 분리 photo_cutout, 지우기 photo_erase, 얼굴 가리기 photo_faces, 말로 고치기 photo_genedit. 처음엔 실행 환경·모델을 받느라 오래 걸릴 수 있음(ai_status 로 진행 확인).
+  오래 걸리면 '아직 하는 중'과 id 를 주므로 ai_job 으로 결과를 받을 것. 찾은 장면·소리는 td_frame·photo_view 로 확인한 뒤 알려 줄 것.`
 
 func main() {
 	debug.SetGCPercent(50)
@@ -104,6 +107,10 @@ func main() {
 			hideConsole()
 			doRegister(false, quiet)
 			return
+		case "--ai-setup": // AI 실행 환경 받기 (따로 뜬 프로세스)
+			hideConsole()
+			runAISetup()
+			return
 		case "--version":
 			fmt.Println(appVersion)
 			return
@@ -111,6 +118,7 @@ func main() {
 	}
 	logf("MineMedia MCP %s 시작 (%s)", appVersion, exeDir())
 	go holdLoop()
+	go aiAutoPrepare()
 
 	rd := bufio.NewReaderSize(os.Stdin, 1<<20)
 	var wg sync.WaitGroup
