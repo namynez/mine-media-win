@@ -19,6 +19,8 @@ os.makedirs(CACHE, exist_ok=True)
 os.environ.setdefault("HF_HOME", os.path.join(ROOT, "models"))
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+# transformers 5.2x 는 기본으로 허브의 가속 커널(liger 등, Triton 필요)을 받아 끼움 → Windows 에는 Triton 이 없어 모델을 못 올림. 끔.
+os.environ.setdefault("USE_HUB_KERNELS", "NO")
 PORT = int(os.environ.get("MINEMEDIA_AI_PORT", "37891"))
 FAKE = os.environ.get("MINEMEDIA_AI_FAKE") == "1"  # 시험용: 모델 없이 흐름만
 IS_WIN = os.name == "nt"

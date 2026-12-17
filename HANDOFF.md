@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.47 (AI 앱 연결 고르기·ChatGPT·Gemini) · PC 리모컨 1.2.3 · 트레이 1.0.6
+- PC 묶음 2.1.48 (실시간 번역 멈춤 고침: 허브 커널 끔) · PC 리모컨 1.2.3 · 트레이 1.0.6
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,13 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-18 새벽 실시간 번역 멈춤 (PC 2.1.48) — 사용자: "실시간 번역을 켰는데 '소리를 듣는 중'만 나오고 진행이 없다"
+- 실 PC 원인: 번역 모델(Qwen3-VL-8B 4비트)을 올릴 때 transformers 5.27 이 기본으로 허브 가속 커널(kernels-community/liger-kernels·rotary·activation)을 받아 끼우는데 liger 는 Triton 필요 → Windows 에 Triton 없음 → ModuleNotFoundError('triton').
+  그러자 예비 모델(Qwen2.5-VL-7B, 16GB)을 받기 시작해서 그동안 '듣는 중'만 보임 (도우미도 도중에 꺼짐).
+- 고침: 도우미 시작 때 USE_HUB_KERNELS=NO. 언어 모델 예비 후보는 메모리·4비트 문제일 때만 (다른 오류면 바로 멈춤, 큰 모델 헛받기 없음). 성공하면 받다 만 예비 모델 캐시는 지움. 실패 때 traceback 을 ai-log 에 남김.
+- 통역 화면: 모델을 처음 올리는 동안 '받아 적기/번역/음성 모델을 올리는 중' 을 보여 주고, 번역 모델을 기다리는 동안은 원문 자막을 먼저 띄웠다가 번역이 오면 바꿈. 번역이 실패해도 원문 자막은 나옴. 자막 번호(seq)는 늘 커지게.
+- 참고: Claude 앱이 MCP 를 두 개(claude-ai, local-agent-mode) 띄워서 도우미 켜기가 동시에 두 번 될 수 있음 (뒤에 뜬 쪽은 포트가 이미 쓰여 끝남 — 문제 없음).
 
 ## 2026-12-18 새벽 설치 때 AI 연결 고르기 + ChatGPT·Gemini (PC 2.1.47) — 사용자: "설치할 때 mcp 사용 여부를 고르게", "chatgpt로도", "제미나이도"
 - 설치 구성 요소: 'AI 앱 연결 (MineMedia MCP)' 묶음 = Claude 데스크톱 · ChatGPT 데스크톱(Codex) · Gemini CLI. 처음 설치는 모두 꺼짐, 다시 설치는 `MineMediaMCP.exe --registered`(8초 제한) 로 지금 연결된 앱만 골라 둠 (예전 판이라 답이 없으면 Claude).

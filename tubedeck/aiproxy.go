@@ -53,7 +53,7 @@ func ensureAIHelper() error {
 	}
 	exe := mcpExe()
 	if exe == "" {
-		return errors.New("MineMediaMCP.exe 를 찾지 못했습니다 (MineMedia 설치에서 'Claude 연결'을 넣어 주세요)")
+		return errors.New("MineMediaMCP.exe 를 찾지 못했습니다 (MineMedia 설치에서 'AI 앱 연결'을 골라 주세요)")
 	}
 	if err := startDetachedArgs(exe, "--ai-serve"); err != nil {
 		return err

@@ -118,14 +118,23 @@ def load_llm():
             if not re.search("[가-힣]", test):
                 raise RuntimeError("번역 시험 실패: " + test[:80])
             log("llm", name, "4bit" if quant else "full", dev, "시험:", test[:40])
+            for other, _ in LLM_CHOICES:  # 쓰지 않는 예비 모델을 받다 만 것이 있으면 지움 (이 도우미가 받은 캐시)
+                d = os.path.join(os.environ.get("HF_HOME", os.path.join(ROOT, "models")), "hub", "models--" + other.replace("/", "--"))
+                if other != name and os.path.isdir(d):
+                    log("안 쓰는 예비 모델 캐시 지움:", d)
+                    shutil.rmtree(d, ignore_errors=True)
             return L
         except Exception as e:
             err = e
-            log("llm 실패", name, quant, repr(e)[:300])
+            log("llm 실패", name, quant, repr(e)[:300], traceback.format_exc()[-2500:])
             del m
             gc.collect()
             if cuda:
                 torch.cuda.empty_cache()
+            # 메모리·4비트 문제일 때만 다음 후보로 (다른 문제면 다음 후보를 또 받아 봐야 같은 실패: 큰 모델을 헛받지 않게)
+            msg = repr(e).lower()
+            if not any(k in msg for k in ("out of memory", "bitsandbytes", "cuda error", "4bit", "quantiz", "번역 시험 실패")):
+                break
     raise err or RuntimeError("언어 모델을 올리지 못했습니다")
 
 
@@ -1433,6 +1442,7 @@ class Interp:
         self.voice_name = a.get("voice_name") or None
         self.speed = float(a.get("speed") or 1.1)
         self.segs, self.ctx = [], []
+        self.seq = 0  # 자막 번호 (늘 커짐: 창은 이 번호부터 받아 감)
         self.pos, self.last_pull, self.latest_t = float(a.get("start") or 0), time.time(), 0.0
         self.state, self.err = "준비 중", ""
         self.q = queue.Queue()
@@ -1506,17 +1516,34 @@ class Interp:
                     t1, a = payload
                     if self.mode == "stream" and self.latest_t - t1 > 25 and self.q.qsize() > 2:
                         continue  # 너무 밀림: 건너뜀
+                    if "whisper@live" not in LOADED:
+                        self.state = "받아 적기 모델을 올리는 중 (처음 한 번, 10~30초)"
                     src_text = asr_live(a, self.from_lang)
                     if not src_text:
+                        self.state = "듣는 중"
                         continue
                     if not self.to or script_of(src_text) == self.to:
                         text = src_text
                     else:
-                        text = translate(src_text, self.to, self.ctx)
+                        if "llm" not in LOADED:
+                            self.state = "번역 모델을 올리는 중 (처음 한 번, 1~2분) — 그동안은 원문 자막"
+                            with self.lock:  # 기다리는 동안 원문이라도 보여 줌
+                                self.segs.append({"i": self.seq, "start": round(t0, 2), "end": round(t1, 2),
+                                                  "src": src_text, "text": src_text, "g": self.gen, "pending": True})
+                                self.seq += 1
+                        try:
+                            text = translate(src_text, self.to, self.ctx)
+                        except Exception as e:
+                            self.err = "번역 모델 오류: " + friendly(e)
+                            log("번역 실패", repr(e))
+                            text = src_text
+                    self.state = "듣는 중"
                     self.ctx.append(src_text)
                     self.ctx = self.ctx[-6:]
                 seg = {"i": len(self.segs), "start": round(t0, 2), "end": round(t1, 2), "src": src_text, "text": text}
                 if self.voice and text and not (self.mode == "stream" and self.latest_t - t1 > 20):
+                    if "tts" not in LOADED:
+                        self.state = "음성 모델을 올리는 중 (처음 한 번, 20~40초)"
                     try:
                         p = tts_say(text, self.voice_name, self.to or script_of(text) or "ko", self.speed)
                         seg["audio"] = "/tts?f=" + os.path.basename(p)
@@ -1526,12 +1553,15 @@ class Interp:
                     except Exception as e:
                         self.err = "음성: " + friendly(e)
                         log("통역 음성 오류", repr(e), traceback.format_exc())
+                    self.state = "듣는 중"
                 with self.lock:
                     if gen == self.gen:
                         seg["g"] = gen
+                        self.segs = [s for s in self.segs if not (s.get("pending") and abs(s["start"] - seg["start"]) < 0.01)]
                         if self.mode == "ahead":  # 되감아 다시 읽은 구간: 겹치는 옛 자막 지움 (창도 같은 규칙으로 지움)
                             self.segs = [s for s in self.segs if not (s.get("g") != gen and s["start"] < seg["end"] and s["end"] > seg["start"])]
-                        seg["i"] = (self.segs[-1]["i"] + 1) if self.segs else 0
+                        seg["i"] = self.seq
+                        self.seq += 1
                         self.segs.append(seg)
                         if len(self.segs) > 3000:
                             self.segs = self.segs[-2000:]
@@ -1544,7 +1574,7 @@ class Interp:
     def view(self, since):
         with self.lock:
             segs = [s for s in self.segs if s["i"] >= since]
-        return {"id": self.id, "state": self.state, "error": self.err, "segs": segs, "next": (self.segs[-1]["i"] + 1) if self.segs else 0,
+        return {"id": self.id, "state": self.state, "error": self.err, "segs": segs, "next": self.seq,
                 "queue": self.q.qsize()}
 
 

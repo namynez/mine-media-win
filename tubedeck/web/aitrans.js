@@ -123,13 +123,15 @@ const AITrans = {
       this.state = r.state; this.err = r.error || '';
       for (const s of r.segs || []) {
         s._at = performance.now();
+        this.segs = this.segs.filter(o => !(o.pending && Math.abs(o.start - s.start) < 0.01)); // 번역이 오면 기다리던 원문 자막을 바꿈
         if (this.mode === 'ahead') this.segs = this.segs.filter(o => !(o.g !== s.g && o.start < s.end && o.end > s.start));
         this.segs.push(s);
         if (this.mode === 'stream' && s.audio && this.opt.voice) this.playQ.push(s);
       }
       if (this.segs.length > 2000) this.segs = this.segs.slice(-1500);
       this.next = r.next ?? this.next;
-      if (!this.segs.length && this.el && this.state) this.say(this.err ? '⚠ ' + this.err : (this.mode === 'stream' ? '듣는 중… (말이 나오면 몇 초 뒤에 자막이 떠요)' : '앞부분을 읽는 중…'), true);
+      const busy = this.state && this.state !== '듣는 중' && this.state !== '끝까지 읽음';
+      if (this.el && (!this.segs.length || busy) && !this.curSeg()) this.say(this.err ? '⚠ ' + this.err : busy ? this.state : (this.mode === 'stream' ? '듣는 중… (말이 나오면 몇 초 뒤에 자막이 떠요)' : '앞부분을 읽는 중…'), true);
     } catch (e) {
       if (e.status === 404 || /끝났습니다/.test(e.message)) { this.err = '통역이 끊겼어요'; this.stop(true); this.p && this.p.toastIn('AI 통역이 끊겼어요. 메뉴에서 다시 켜 주세요', 3000); }
     } finally { this.polling = false; }
