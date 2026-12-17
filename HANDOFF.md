@@ -77,6 +77,8 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2.1.38: td_frame 이 유튜브 주소를 ffmpeg로 바로 열어 403 → 재생기와 같은 중계 `/v/<id>/<format>` 를 거치게 고침 (스트림 열리는 시각 기다림·머리글·403 때 다시 해석). 실기기 확인 대기.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
+- 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
 ## 남은 것
 - **MCP 1단계 실기기 확인**: 설치 → 시작 메뉴 'Claude에 연결' → Claude 앱 다시 켬 → 도구 목록에 minemedia. 확인할 것: td_search·td_transcript·td_comments·td_scenes·td_frame(처음 ffmpeg 받기), 앱이 창 없이 켜지는지(--mcp)와 MCP가 꺼진 뒤 몇 분 뒤 저절로 꺼지는지, td_open·mm_play 때 창이 뜨는지, 클라우드 대화에서 PC 연결 bridge로 보이는지.
 - 사용자 실기기 확인 대기: BODA 언어(안드로이드 메뉴·PC), 자막 겹침, 폰 검색 카드, 아이폰 MineMusic Opus↔AAC 넘김, 동기화 '파일도 함께 받기', TV 자막 메뉴·조작 막대(1.5.10).
