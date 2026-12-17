@@ -98,7 +98,8 @@ def worker():
 def friendly(e):
     s = str(e)
     if "out of memory" in s.lower() or "CUDA out of memory" in s:
-        return "그래픽카드 메모리가 부족합니다. 다른 프로그램(게임 등)을 닫거나 크기를 줄여 다시 시도하세요. (" + s[:200] + ")"
+        extra = " 실시간 통역·지켜보기가 켜져 있으면 그것도 그래픽카드를 쓰니 끄고 다시 해 보세요." if live_busy() else ""
+        return "그래픽카드 메모리가 부족합니다. 다른 프로그램(게임 등)을 닫거나 크기를 줄여 다시 시도하세요." + extra + " (" + s[:200] + ")"
     if "401" in s or "gated" in s.lower():
         return "이 모델은 받으려면 허락(로그인)이 필요합니다: " + s[:300]
     return s[:800]
@@ -141,7 +142,7 @@ def use_lock(name):
 
 
 def pick_dev():
-    """실시간 일(지켜보기·통역)용 모델을 올릴 그래픽카드: 비어 있는 메모리가 가장 많은 것 (2장이면 나눠 씀)"""
+    """실시간 일(지켜보기·통역)용 모델을 올릴 그래픽카드: 비어 있는 메모리가 가장 많은 것 (보통 PC 에 한 장뿐 → 그 장)"""
     if FAKE:
         return "cpu"
     t = torch_()
@@ -175,12 +176,43 @@ def get_model(name, loader, heavy=True):
         if heavy:
             for n in [n for n, v in LOADED.items() if v[2]]:
                 unload(n)
+        make_room(8.0 if heavy else 3.0, keep=name)
         log("load", name)
         t0 = time.time()
         obj = loader()
         log("loaded", name, round(time.time() - t0, 1), "s")
         LOADED[name] = (obj, time.time(), heavy)
         return obj
+
+
+def free_gb(dev=0):
+    try:
+        t = torch_()
+        if t.cuda.is_available():
+            return t.cuda.mem_get_info(dev)[0] / 2**30
+    except Exception:
+        pass
+    return 99.0
+
+
+def make_room(need_gb, keep=None):
+    """그래픽카드 한 장(16GB)을 여러 기능이 나눠 씀: 비어 있는 메모리가 모자라면 지금 쓰지 않는 모델부터 내림
+    (지금 쓰는 중이거나 15초 안에 쓴 모델 — 실시간 통역·지켜보기 — 은 남김)"""
+    if FAKE or free_gb() >= need_gb:
+        return
+    with MLOCK:
+        now = time.time()
+        for n, v in sorted(LOADED.items(), key=lambda kv: kv[1][1]):
+            if free_gb() >= need_gb:
+                break
+            if n == keep or use_lock(n).locked() or now - v[1] < 15:
+                continue
+            log("메모리 모자라 내림:", n)
+            unload(n)
+
+
+def live_busy():
+    return any(h() for h in BUSY_HOOKS)
 
 
 def unload(name):
@@ -382,13 +414,15 @@ def task_transcribe(j, a):
         segs = [{"start": start + t, "end": start + t + 5, "text": "(시험) %d초" % t} for t in range(0, int(dur), 5)]
     else:
         prog(j, 0.15, "받아 적기 모델 준비 중 (처음엔 약 3GB 받음)")
-        asr = get_model("whisper", load_whisper)
+        # 실시간 통역과 같은 Whisper 하나를 같이 씀 (그래픽카드 한 장에 두 벌 올리지 않게)
+        asr = get_model("whisper@live", load_whisper_live, heavy=False) if "load_whisper_live" in globals() else get_model("whisper", load_whisper)
         prog(j, 0.25, "받아 적는 중 (%s 분량)" % fmt_t(dur))
         gk = {"task": "transcribe"}
         if lang:
             gk["language"] = lang
-        out = asr({"raw": audio, "sampling_rate": 16000}, chunk_length_s=30, batch_size=8 if device() == "cuda" else 1,
-                  return_timestamps=True, generate_kwargs=gk)
+        with use_lock("whisper@live"):
+            out = asr({"raw": audio, "sampling_rate": 16000}, chunk_length_s=30, batch_size=8 if device() == "cuda" else 1,
+                      return_timestamps=True, generate_kwargs=gk)
         segs = []
         for c in out.get("chunks") or []:
             ts = c.get("timestamp") or (0, None)
@@ -1254,6 +1288,10 @@ def task_genedit(j, a):
         import torch
         steps = int(a.get("steps") or 30)
         prog(j, 0.03, "생성 편집 모델 준비 중 (처음엔 약 30GB 받음, 오래 걸림)")
+        if live_busy():
+            make_room(30.0)  # 쓰지 않는 모델은 다 내림
+            if free_gb() < 12:
+                raise RuntimeError("실시간 통역·지켜보기가 그래픽카드 메모리를 쓰고 있어 생성 편집을 할 수 없습니다 (약 13GB 필요, 지금 %.1fGB 비어 있음). 끄고 다시 해 주세요" % free_gb())
         with MLOCK:
             unload("qwen_draw")
             prog(j, 0.06, "지시문 읽는 중")
