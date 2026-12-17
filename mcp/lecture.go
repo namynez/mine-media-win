@@ -197,8 +197,12 @@ func init() {
 		}})
 
 	reg(&tool{Name: "notes_save", Title: "강의노트 저장 (PC)",
-		Desc: "Claude 가 쓴 강의노트(마크다운)를 PC 의 문서\\MineMedia 강의노트\\<제목> 에 md·html(수식 표시)·docx(Word) 로 저장. " +
-			"![설명](kf:번호) 는 그 캡처 그림으로 바뀌어 함께 저장됨 (id 필요). 수식은 $…$ (Word 파일에서는 글자 그대로).",
+		Desc: "Claude 가 쓴 강의노트(마크다운)를 PC 의 문서\\MineMedia 강의노트\\<제목> 에 md·html·docx(Word) 로 저장. 기본 방침: 글·수식·표는 다시 쓰고, 그래프·도식은 다시 그리고 원본 캡처를 작게 곁들임. " +
+			"그림: ![설명](kf:번호) 캡처 그대로 · ![설명](kf:번호?crop=왼,위,오른,아래) 캡처의 그 부분만(백분율; lecture_frame 으로 보고 정함) · ?w=35 처럼 폭(쪽 너비 %)도 · " +
+			"```chart {JSON}``` 그래프 다시 그림: {type:function, x:[a,b], y:[c,d], functions:[{expr:'x^2', label, style:'--'}], points:[{x,y,label}]} 또는 " +
+			"{type:bar|hbar|line|scatter|pie, labels:[…], series:[{name, values:[…]}]}, title·xlabel·ylabel·caption, 화면에서 눈으로 읽은 값이면 approx:true · " +
+			"```svg <svg viewBox=…><title>설명</title>…</svg>``` 흐름도·관계도 다시 그림 (글자는 한국어 가능). " +
+			"수식 $…$·$$…$$ → 웹 페이지는 MathJax, Word 는 진짜 Word 수식. id 는 캡처를 쓸 때 필요.",
 		Props: []prop{{Name: "title", Type: "string"}, {Name: "markdown", Type: "string"}, {Name: "id", Type: "string", Desc: "강의노트 재료 id (캡처 그림 넣을 때)"},
 			{Name: "formats", Type: "array", Desc: "md·html·docx 중 (기본 셋 다)"}},
 		Required: []string{"title", "markdown"},

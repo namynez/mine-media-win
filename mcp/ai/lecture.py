@@ -320,6 +320,16 @@ def lecture_list(q):
 
 
 # ---------------- 노트 저장 (md · html · docx) ----------------
+# Claude 가 쓴 마크다운에서:
+#   ![설명](kf:12)                    캡처 12번 그대로
+#   ![설명](kf:12?crop=10,20,60,80)   캡처의 그 부분만 (왼·위·오른·아래, 백분율)
+#   ![설명](kf:12?w=35)               폭(쪽 너비의 %) — '다시 그린 그림 + 원본 작게' 에
+#   ```chart {JSON} ```               그래프·차트를 다시 그림 (function·line·bar·hbar·scatter·pie, approx=true 면 '대략')
+#   ```svg <svg>…</svg> ```           도식(흐름도·관계도)을 다시 그림 (Claude 가 쓴 SVG)
+#   $…$ · $$…$$                       수식 → 웹 페이지는 MathJax, Word 는 진짜 Word 수식(안 되면 수식 그림)
+
+MATH_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+
 
 def _protect_math(md):
     keep = []
@@ -331,33 +341,319 @@ def _protect_math(md):
     return md2, keep
 
 
+def _font_name():
+    return "Malgun Gothic" if IS_WIN else "Noto Sans CJK KR"
+
+
+def _mpl():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib import font_manager
+    names = {f.name for f in font_manager.fontManager.ttflist}
+    for fam in ("Malgun Gothic", "Noto Sans CJK KR", "Noto Sans CJK JP", "NanumGothic"):
+        if fam in names:
+            plt.rcParams["font.family"] = fam
+            break
+    plt.rcParams["axes.unicode_minus"] = False
+    return plt
+
+
+_SAFE_FUNCS = {"sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "exp", "log", "log10", "log2", "sqrt", "abs", "floor", "ceil",
+               "sign", "maximum", "minimum", "where", "heaviside"}
+
+
+def safe_expr(expr):
+    """그래프 식 (x 의 함수)을 안전하게 숫자 함수로: 사칙연산·거듭제곱·정해진 수학 함수만"""
+    import ast
+    import numpy as np
+    e = expr.replace("^", "**").replace("π", "pi")
+    e = re.sub(r"^\s*y\s*=\s*", "", e)
+    tree = ast.parse(e, mode="eval")
+    ok_nodes = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Call, ast.Name, ast.Load, ast.Constant, ast.Add, ast.Sub, ast.Mult, ast.Div,
+                ast.Pow, ast.Mod, ast.USub, ast.UAdd, ast.FloorDiv, ast.Compare, ast.Gt, ast.Lt, ast.GtE, ast.LtE)
+    for n in ast.walk(tree):
+        if not isinstance(n, ok_nodes):
+            raise RuntimeError("그래프 식에 쓸 수 없는 것: %s" % type(n).__name__)
+        if isinstance(n, ast.Name) and n.id not in _SAFE_FUNCS | {"x", "pi", "e"}:
+            raise RuntimeError("그래프 식에 모르는 이름: %s" % n.id)
+        if isinstance(n, ast.Call) and not (isinstance(n.func, ast.Name) and n.func.id in _SAFE_FUNCS):
+            raise RuntimeError("그래프 식에 쓸 수 없는 함수")
+    code = compile(tree, "<식>", "eval")
+    env = {k: getattr(np, k) for k in _SAFE_FUNCS if hasattr(np, k)}
+    env.update(pi=np.pi, e=np.e, abs=np.abs, __builtins__={})
+
+    def f(x):
+        with np.errstate(all="ignore"):
+            y = eval(code, env, {"x": x})
+        return np.broadcast_to(np.asarray(y, dtype=float), np.shape(x)).astype(float)
+    return f
+
+
+def draw_chart(spec, path):
+    """```chart``` 설명서 → PNG"""
+    import numpy as np
+    plt = _mpl()
+    t = (spec.get("type") or "line").lower()
+    fig, ax = plt.subplots(figsize=(float(spec.get("width_in") or 7), float(spec.get("height_in") or 4.2)), dpi=150)
+    try:
+        if t == "function":
+            x0, x1 = (spec.get("x") or [-5, 5])[:2]
+            for fn in spec.get("functions") or [{"expr": spec.get("expr", "x")}]:
+                a, b = (fn.get("x") or [x0, x1])[:2]
+                xs = np.linspace(float(a), float(b), 800)
+                ys = safe_expr(str(fn["expr"]))(xs)
+                ys[~np.isfinite(ys)] = np.nan
+                if spec.get("y"):
+                    lo, hi = spec["y"][:2]
+                    ys[(ys < lo - (hi - lo)) | (ys > hi + (hi - lo))] = np.nan
+                ax.plot(xs, ys, label=fn.get("label") or fn["expr"], linewidth=2, linestyle=fn.get("style") or "-")
+            ax.axhline(0, color="#888", linewidth=0.8)
+            ax.axvline(0, color="#888", linewidth=0.8)
+            if spec.get("y"):
+                ax.set_ylim(*spec["y"][:2])
+            for p in spec.get("points") or []:
+                ax.plot([p["x"]], [p["y"]], "o", color=p.get("color") or "#d33")
+                if p.get("label"):
+                    ax.annotate(p["label"], (p["x"], p["y"]), textcoords="offset points", xytext=(6, 6))
+            if spec.get("equal_aspect"):
+                ax.set_aspect("equal", adjustable="datalim")
+        elif t == "pie":
+            s0 = (spec.get("series") or [{}])[0]
+            ax.pie(s0.get("values") or [], labels=spec.get("labels"), autopct="%1.0f%%", startangle=90, counterclock=False)
+            ax.axis("equal")
+        else:
+            labels = spec.get("labels") or []
+            series = spec.get("series") or []
+            n = max(1, len(series))
+            idx = np.arange(len(labels))
+            for k, sr in enumerate(series):
+                v = [float(z) if z is not None else np.nan for z in sr.get("values") or []]
+                name = sr.get("name")
+                if t == "bar":
+                    w = 0.8 / n
+                    ax.bar(idx + (k - (n - 1) / 2) * w, v, w, label=name)
+                elif t == "hbar":
+                    w = 0.8 / n
+                    ax.barh(idx + (k - (n - 1) / 2) * w, v, w, label=name)
+                elif t == "scatter":
+                    xs = sr.get("x") or list(range(len(v)))
+                    ax.scatter(xs, v, label=name)
+                else:
+                    ax.plot(idx if labels else range(len(v)), v, marker="o", label=name, linewidth=2)
+            if labels and t in ("bar", "line"):
+                ax.set_xticks(idx)
+                ax.set_xticklabels(labels, rotation=30 if max((len(str(l)) for l in labels), default=0) > 6 else 0)
+            if labels and t == "hbar":
+                ax.set_yticks(idx)
+                ax.set_yticklabels(labels)
+        if t != "pie":
+            ax.set_xlabel(spec.get("xlabel") or "")
+            ax.set_ylabel(spec.get("ylabel") or "")
+            ax.grid(spec.get("grid", True), alpha=0.3)
+        title = spec.get("title") or ""
+        if title:
+            ax.set_title(title)
+        h, l = ax.get_legend_handles_labels()
+        if len(h) > 1 or (len(h) == 1 and t == "function" and spec.get("legend", True)):
+            ax.legend()
+        fig.tight_layout()
+        if spec.get("approx"):
+            fig.subplots_adjust(top=0.86)
+            fig.text(0.99, 0.985, "대략 다시 그림 (원본 화면에서 읽은 값)", ha="right", va="top", fontsize=8, color="#888")
+        fig.savefig(path)
+    finally:
+        plt.close(fig)
+    return path
+
+
+def draw_svg(svg, path):
+    import resvg_py
+    if "<svg" not in svg:
+        raise RuntimeError("svg 가 아닙니다")
+    if "xmlns=" not in svg.split(">", 1)[0]:
+        svg = svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"', 1)
+    data = resvg_py.svg_to_bytes(svg_string=svg, background="#ffffff", font_family=_font_name(), sans_serif_family=_font_name(), zoom=2.0)
+    open(path, "wb").write(bytes(data))
+    return path
+
+
+def crop_pct(im, spec):
+    v = [float(x) for x in spec.split(",")]
+    if len(v) != 4:
+        raise RuntimeError("crop 은 왼,위,오른,아래 (백분율) 네 숫자입니다")
+    W, H = im.size
+    x0, y0, x1, y1 = [max(0.0, min(100.0, t)) for t in v]
+    if x1 <= x0 or y1 <= y0:
+        raise RuntimeError("crop 범위가 잘못됐습니다")
+    return im.crop((int(W * x0 / 100), int(H * y0 / 100), int(W * x1 / 100), int(H * y1 / 100)))
+
+
+def prepare_notes(md, m, d):
+    """그림 참조·차트·SVG 를 실제 그림 파일로 → (md: 그림/… 참조, html 용 md: SVG 는 그대로 넣음, 쓴 캡처 번호, 문제 목록)"""
+    from PIL import Image
+    used, problems, svg_inline = [], [], {}
+    cnt = {"chart": 0, "svg": 0}
+
+    def block(mm):
+        kind, body = mm.group(1).lower(), mm.group(2).strip()
+        cnt[kind] += 1
+        name = "%s_%02d.png" % ("그래프" if kind == "chart" else "도식", cnt[kind])
+        cap = ""
+        try:
+            if kind == "chart":
+                spec = json.loads(body)
+                draw_chart(spec, os.path.join(d, "그림", name))
+                cap = spec.get("caption") or spec.get("title") or ""
+                if spec.get("approx"):
+                    cap = (cap + " " if cap else "") + "(대략 다시 그림)"
+            else:
+                draw_svg(body, os.path.join(d, "그림", name))
+                open(os.path.join(d, "그림", name[:-4] + ".svg"), "w", encoding="utf-8").write(body)
+                svg_inline["그림/" + name] = body
+                tm = re.search(r"<title>(.*?)</title>", body, re.S)
+                cap = tm.group(1).strip() if tm else ""
+            return "\n![%s](그림/%s)\n" % (cap, name)
+        except Exception as e:
+            problems.append("%s %d 그리기 실패: %s" % ("그래프" if kind == "chart" else "도식", cnt[kind], friendly(e)))
+            log("노트 그림 실패", kind, repr(e), traceback.format_exc())
+            return "\n> (그림을 그리지 못했습니다: %s)\n" % friendly(e)[:120]
+    md = re.sub(r"```(chart|svg)\s*\n(.*?)```", block, md, flags=re.S | re.I)
+
+    def img(mm):
+        alt, ref = mm.group(1), mm.group(2).strip()
+        km = re.fullmatch(r"kf:(\d+)(?:\?(.*))?", ref)
+        if not km:
+            return mm.group(0)
+        n, qs = int(km.group(1)), km.group(2) or ""
+        opts = dict(x.split("=", 1) for x in qs.split("&") if "=" in x)
+        kf = next((k for k in (m or {}).get("keyframes", []) if k["n"] == n), None)
+        if not kf or not os.path.exists(kf["path"]):
+            problems.append("캡처 #%d 없음" % n)
+            return "*(캡처 #%d 없음)*" % n
+        name = "판서_%03d" % n
+        try:
+            if opts.get("crop"):
+                im = crop_pct(Image.open(kf["path"]).convert("RGB"), opts["crop"])
+                name += "_" + hashlib.sha1(opts["crop"].encode()).hexdigest()[:6]
+                im.save(os.path.join(d, "그림", name + ".jpg"), quality=92)
+            else:
+                shutil.copyfile(kf["path"], os.path.join(d, "그림", name + ".jpg"))
+        except Exception as e:
+            problems.append("캡처 #%d 자르기 실패: %s" % (n, e))
+            return "*(캡처 #%d 자르기 실패)*" % n
+        used.append(n)
+        w = opts.get("w")
+        return "![%s](그림/%s.jpg%s)" % (alt, name, ("#w=%d" % int(float(w))) if w else "")
+    md = re.sub(r"!\[([^\]]*)\]\(([^)]+)\)", img, md)
+    html_md = md
+    for ref, svg in svg_inline.items():  # 웹 페이지에는 SVG 를 그대로 (선명함)
+        html_md = re.sub(r"!\[([^\]]*)\]\(%s\)" % re.escape(ref), lambda mm, s=svg: '\n<figure class="svg">%s<figcaption>%s</figcaption></figure>\n' % (s, mm.group(1)), html_md)
+    return md, html_md, used, problems
+
+
 def md_to_html(md, title):
     import markdown
     from html import escape
     md2, keep = _protect_math(md)
-    body = markdown.markdown(md2, extensions=["tables", "fenced_code", "sane_lists"])
+    body = markdown.markdown(md2, extensions=["tables", "fenced_code", "sane_lists", "md_in_html"])
     body = re.sub("\x00M(\\d+)\x00", lambda m: escape(keep[int(m.group(1))]), body)
+    body = re.sub(r'src="([^"#]+)#w=(\d+)"', r'src="\1" style="width:\2%"', body)
+    body = re.sub(r'<p><img alt="([^"]+)" ([^>]*)/?></p>', r'<figure><img alt="\1" \2><figcaption>\1</figcaption></figure>', body)
     return ("<!DOCTYPE html><html lang='ko'><head><meta charset='utf-8'><title>%s</title>"
             "<script>window.MathJax={tex:{inlineMath:[['$','$']]}};</script>"
             "<script src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js' async></script>"
             "<style>body{font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;max-width:880px;margin:32px auto;padding:0 20px;line-height:1.7;color:#222}"
-            "img{max-width:100%%;border:1px solid #ddd;border-radius:6px;margin:8px 0}h1{border-bottom:2px solid #333;padding-bottom:6px}"
+            "img{max-width:100%%;border:1px solid #ddd;border-radius:6px;margin:8px 0}figure{margin:12px 0;text-align:center}"
+            "figure.svg svg{max-width:100%%;height:auto}figcaption{font-size:13px;color:#666}h1{border-bottom:2px solid #333;padding-bottom:6px}"
             "h2{margin-top:2em;border-bottom:1px solid #ccc}code{background:#f3f3f3;padding:1px 4px;border-radius:3px}"
             "table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}blockquote{color:#555;border-left:4px solid #ddd;margin:0;padding-left:12px}"
             "@media print{body{margin:0}}</style></head><body>%s</body></html>") % (escape(title), body)
 
 
-def _runs(par, text):
-    """**굵게** 만 살림"""
-    for i, part in enumerate(re.split(r"\*\*(.+?)\*\*", text)):
-        if part:
-            r = par.add_run(part)
-            r.bold = (i % 2 == 1)
+# ---- Word 수식 ----
+
+_XSL = [None, False]
+
+
+def mml2omml_xsl():
+    """Office 가 설치돼 있으면 MS 공식 변환표(MML2OMML.XSL) — 가장 정확"""
+    if _XSL[1]:
+        return _XSL[0]
+    _XSL[1] = True
+    if IS_WIN:
+        import glob
+        for base in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")):
+            for p in glob.glob(os.path.join(base, "Microsoft Office", "**", "MML2OMML.XSL"), recursive=True)[:1]:
+                try:
+                    from lxml import etree
+                    _XSL[0] = etree.XSLT(etree.parse(p))
+                    log("Word 수식 변환표:", p)
+                except Exception as e:
+                    log("MML2OMML.XSL 읽기 실패", e)
+    return _XSL[0]
+
+
+def latex_omml(tex, display=False):
+    """LaTeX → Word 수식(OMML) 요소. 안 되면 None"""
+    from lxml import etree
+    import latex2mathml.converter
+    mml = latex2mathml.converter.convert(tex.strip(), display="block" if display else "inline")
+    mml = re.sub(r"&#x0?206[1-4];|[\u2061-\u2064]", "", mml)  # 보이지 않는 함수 기호 (Word 밖에서 ¿ 로 보임)
+    xsl = mml2omml_xsl()
+    if xsl is not None:
+        res = xsl(etree.fromstring(mml.encode("utf-8")))
+        el = res.getroot()
+        if el is not None:
+            return el
+    import mathml2omml
+    om = mathml2omml.convert(mml)
+    el = etree.fromstring(('<m:oMath xmlns:m="%s">' % MATH_NS + om[len("<m:oMath>"):]).encode("utf-8") if om.startswith("<m:oMath>")
+                          else om.encode("utf-8"))
+    # 묶음(m:box)은 풀어 둠: Word 는 괜찮지만 다른 프로그램(LibreOffice·한글)에서 ¿ 로 보임
+    for box in list(el.iter("{%s}box" % MATH_NS)):
+        parent = box.getparent()
+        if parent is None:
+            continue
+        e = box.find("{%s}e" % MATH_NS)
+        i = parent.index(box)
+        for k, ch in enumerate(list(e) if e is not None else []):
+            parent.insert(i + k, ch)
+        parent.remove(box)
+    return el
+
+
+def math_png(tex, path, size=15):
+    """Word 수식이 안 될 때: 수식 그림 (matplotlib mathtext)"""
+    plt = _mpl()
+    fig = plt.figure(figsize=(0.01, 0.01))
+    fig.text(0, 0, "$%s$" % tex.strip(), fontsize=size)
+    fig.savefig(path, dpi=200, bbox_inches="tight", pad_inches=0.05, transparent=False, facecolor="white")
+    plt.close(fig)
+    return path
+
+
+def _runs(par, text, d=None):
+    """**굵게** 와 $수식$ (Word 수식) 살림"""
+    for piece in re.split(r"(\$[^$\n]+?\$)", text):
+        if not piece:
+            continue
+        if piece.startswith("$") and piece.endswith("$") and len(piece) > 2:
+            try:
+                par._p.append(latex_omml(piece[1:-1]))
+                continue
+            except Exception as e:
+                log("Word 수식 실패", piece[:60], e)
+        for i, part in enumerate(re.split(r"\*\*(.+?)\*\*", piece)):
+            if part:
+                r = par.add_run(part)
+                r.bold = (i % 2 == 1)
 
 
 def md_to_docx(md, path, base_dir):
     from docx import Document
     from docx.shared import Pt, Cm
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
     doc = Document()
     st = doc.styles["Normal"]
     st.font.name = "Malgun Gothic"
@@ -367,6 +663,7 @@ def md_to_docx(md, path, base_dir):
     except Exception:
         pass
     table_rows = []
+    page_cm = 16.0
 
     def flush_table():
         if not table_rows:
@@ -378,34 +675,71 @@ def md_to_docx(md, path, base_dir):
         t.style = "Table Grid"
         for i, row in enumerate(cells):
             for k, c in enumerate(row):
-                t.cell(i, k).text = c.replace("**", "")
+                cell = t.cell(i, k)
+                cell.text = ""
+                _runs(cell.paragraphs[0], c.replace("**", "") if i else c)
         table_rows.clear()
 
+    lines = md.splitlines()
     in_code = False
-    for line in md.splitlines():
-        s = line.rstrip()
+    i = 0
+    while i < len(lines):
+        s = lines[i].rstrip()
+        i += 1
         if s.strip().startswith("```"):
             in_code = not in_code
             continue
         if in_code:
             p = doc.add_paragraph(s)
-            p.runs and setattr(p.runs[0].font, "name", "Consolas")
+            if p.runs:
+                p.runs[0].font.name = "Consolas"
             continue
         if s.strip().startswith("|"):
             table_rows.append(s)
             continue
         flush_table()
+        # $$ … $$ (여러 줄일 수 있음)
+        if s.strip().startswith("$$"):
+            tex = s.strip()[2:]
+            while not tex.rstrip().endswith("$$") and i < len(lines):
+                tex += "\n" + lines[i]
+                i += 1
+            tex = tex.rstrip()[:-2] if tex.rstrip().endswith("$$") else tex
+            p = doc.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            try:
+                from lxml import etree
+                para = etree.SubElement(p._p, "{%s}oMathPara" % MATH_NS)
+                para.append(latex_omml(tex, True))
+            except Exception as e:
+                log("Word 수식(가운데) 실패 → 그림", e)
+                try:
+                    p._p.remove(para)
+                except Exception:
+                    pass
+                try:
+                    png = math_png(tex, os.path.join(base_dir, "그림", "수식_%s.png" % hashlib.sha1(tex.encode()).hexdigest()[:8]))
+                    p.add_run().add_picture(png, height=Cm(1.0))
+                except Exception as e2:
+                    p.add_run(tex)
+                    log("수식 그림도 실패", e2)
+            continue
         m = re.match(r"^(#{1,4})\s+(.*)", s)
         img = re.match(r"^\s*!\[([^\]]*)\]\(([^)]+)\)\s*$", s)
         if m:
             doc.add_heading(m.group(2).replace("**", ""), level=min(len(m.group(1)) - 1, 3))
         elif img:
-            p = os.path.join(base_dir, img.group(2))
+            ref = img.group(2)
+            w = re.search(r"#w=(\d+)", ref)
+            p = os.path.join(base_dir, ref.split("#", 1)[0])
             if os.path.exists(p):
-                doc.add_picture(p, width=Cm(15))
+                doc.add_picture(p, width=Cm(page_cm * (int(w.group(1)) / 100.0 if w else 0.95)))
+                doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
                 if img.group(1):
                     cap = doc.add_paragraph(img.group(1))
+                    cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
                     cap.runs[0].italic = True
+                    cap.runs[0].font.size = Pt(9)
         elif re.match(r"^\s*[-*]\s+", s):
             lvl = (len(s) - len(s.lstrip())) // 2
             _runs(doc.add_paragraph(style="List Bullet" if lvl == 0 else "List Bullet 2"), re.sub(r"^\s*[-*]\s+", "", s))
@@ -417,6 +751,8 @@ def md_to_docx(md, path, base_dir):
             p.paragraph_format.left_indent = Cm(1)
         elif s.strip() in ("---", "***"):
             doc.add_paragraph("─" * 30)
+        elif s.strip().startswith("<"):  # 웹 페이지용 HTML 조각은 건너뜀
+            continue
         elif s.strip():
             _runs(doc.add_paragraph(), s)
     flush_table()
@@ -433,39 +769,27 @@ def task_notes(j, a):
         d = os.path.join(base, "%s (%d)" % (title, k))
         k += 1
     os.makedirs(os.path.join(d, "그림"), exist_ok=True)
-    m = None
-    if a.get("id"):
-        m = load_material(a["id"])
-    used = []
-
-    def img(mm):
-        alt, ref = mm.group(1), mm.group(2)
-        km = re.fullmatch(r"kf:(\d+)", ref.strip())
-        if km and m:
-            n = int(km.group(1))
-            for kf in m["keyframes"]:
-                if kf["n"] == n and os.path.exists(kf["path"]):
-                    name = "판서_%03d.jpg" % n
-                    shutil.copyfile(kf["path"], os.path.join(d, "그림", name))
-                    used.append(n)
-                    return "![%s](그림/%s)" % (alt, name)
-            return "*(캡처 #%d 없음)*" % n
-        return mm.group(0)
-    md = re.sub(r"!\[([^\]]*)\]\(([^)]+)\)", img, md)
+    m = load_material(a["id"]) if a.get("id") else None
+    prog(j, 0.2, "그림 만드는 중")
+    md, html_md, used, problems = prepare_notes(md, m, d)
     fmts = a.get("formats") or ["md", "html", "docx"]
-    out = {"folder": d, "images": len(used)}
+    out = {"folder": d, "captures": len(used), "drawn": len([f for f in os.listdir(os.path.join(d, "그림")) if f.startswith(("그래프", "도식")) and f.endswith(".png")])}
     if "md" in fmts:
         p = os.path.join(d, title + ".md")
         open(p, "w", encoding="utf-8").write(md)
         out["md"] = p
     if "html" in fmts:
         p = os.path.join(d, title + ".html")
-        open(p, "w", encoding="utf-8").write(md_to_html(md, title))
+        open(p, "w", encoding="utf-8").write(md_to_html(html_md, title))
         out["html"] = p
     if "docx" in fmts:
+        prog(j, 0.6, "Word 파일 만드는 중")
         p = os.path.join(d, title + ".docx")
         md_to_docx(md, p, d)
         out["docx"] = p
+        out["word_math"] = "Office 변환표" if mml2omml_xsl() is not None else "기본 변환"
+    if problems:
+        out["problems"] = problems
     return out
 
 

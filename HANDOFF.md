@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.42 (다른 프로그램 화면·소리, 강의노트) · PC 리모컨 1.2.3 · 트레이 1.0.5
+- PC 묶음 2.1.43 (강의노트 그림 다시 그리기·Word 수식) · PC 리모컨 1.2.3 · 트레이 1.0.5
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,13 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-18 새벽 강의노트 그림 (PC 2.1.43) — 사용자: "정기확인만 넣자. 앞서 논의한 기능 진행하자"
+- 사용자 결정: 모델 바꾸기 도구는 필요할 때 다시 만들기. 대신 매달 새 모델 확인 예약 작업을 만듦 (Claude 예약 작업 'MineMedia AI 모델 새 판 확인', 매달 1일 09:42 KST, 클라우드에서, 확인·보고만 — 바꾸는 건 사용자가 요청할 때).
+- notes_save(lecture.py) 가 이제: ![](kf:N?crop=왼,위,오른,아래) 캡처 일부만(백분율), ?w=% 폭, ```chart {JSON}``` → matplotlib 그래프(function 은 안전한 식만: 사칙·거듭제곱·정해진 numpy 함수, 이름 x·pi·e), ```svg``` → resvg-py 로 PNG(Word·md) + 웹 페이지에는 SVG 그대로,
+  Word 수식: LaTeX → latex2mathml → Office 의 MML2OMML.XSL(있으면, 가장 정확) 아니면 mathml2omml(+ m:box 풀기), 실패하면 matplotlib 수식 그림. 웹 페이지는 MathJax.
+- 기본 방침(도구 설명): 글·수식·표는 다시 쓰고, 그래프·도식은 다시 그리고 원본 캡처를 작게(w=35~40) 곁들임. 눈으로 읽은 값은 approx:true → '대략 다시 그림' 표시.
+- 시험: 리눅스 LibreOffice(+libreoffice-math)로 docx → PDF 확인 — 분수·적분·표 안 수식 보임. LibreOffice 에서는 lim 아래첨자 옆에 ¿ 가 보이는 버릇이 있음 (Word 는 괜찮을 것, 실 PC 확인 필요).
 
 ## 2026-12-18 새벽 다른 프로그램·강의노트 (PC 2.1.42, 트레이 1.0.5) — 사용자: "진행하자"
 - AI 도우미 코드 다섯 파일: server.py + live.py + edit.py + screen.py + lecture.py (Go aiCodeFiles 와 server.py PARTS 같은 순서).
