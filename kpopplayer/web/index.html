@@ -1881,14 +1881,6 @@ var RC = {
         });
         break;
       case 'lm': LM.load().then(() => { if (tab === 'lm'){ LM.renderBar(); LM.show(true); } }); break;
-      case 'showList':   // Claude 연결(MCP): 리스트를 고치거나 틀 때 그 리스트 화면을 보여 줌 (새로 만든 리스트도 보이게 먼저 다시 읽음)
-        loadAllLists().then(() => {
-          listId = lists.some(l => l.id === d.id) ? d.id : 'my';
-          store.set('listId', listId);
-          setTab('my');
-          refreshAddButtons(); this.push(true);
-        });
-        break;
     }
     setTimeout(() => this.push(true), 120);
   },
@@ -3829,5 +3821,7 @@ $('ngKind').addEventListener('click', (e) => { e.stopPropagation(); NG.next(); }
   NG.place();
 })();
 </script>
+<script src="/mcpagent.js"></script>
+<script src="/mcp-mm.js"></script>
 </body>
 </html>

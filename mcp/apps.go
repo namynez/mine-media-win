@@ -255,25 +255,6 @@ func q(kv ...string) string {
 	return "?" + v.Encode()
 }
 
-// 리모컨 명령 (화면이 닫혀 있으면 앱이 창을 열고 명령을 이어서 처리)
-func (a *app) cmd(m map[string]any) error {
-	return a.postJSON("/api/remote/cmd", m, nil)
-}
-
-// 지금 재생 상태 (처음 물으면 화면이 상태를 보내기 시작하므로 잠깐 기다렸다 한 번 더)
-func (a *app) state() (map[string]any, error) {
-	var st map[string]any
-	if err := a.getJSON("/api/remote/state", &st); err != nil {
-		return nil, err
-	}
-	time.Sleep(900 * time.Millisecond)
-	var st2 map[string]any
-	if a.getJSON("/api/remote/state", &st2) == nil && len(st2) > 0 {
-		st = st2
-	}
-	return st, nil
-}
-
 // 앱 상태 한눈에
 func init() {
 	reg(&tool{Name: "mine_status", Title: "MineMedia 앱 상태", ReadOnly: true,
@@ -310,4 +291,13 @@ func aiBusy() bool {
 		}
 	}
 	return false
+}
+
+// 띄우기·틀기 뒤 창을 앞으로 (가려져 있으면 보이게)
+func mcpBringFront(x *app) string {
+	var r map[string]any
+	if err := x.postJSON("/api/mcp/win?act=show", nil, &r); err != nil {
+		return err.Error()
+	}
+	return ""
 }

@@ -233,18 +233,14 @@ func init() {
 		run: mmPlay})
 
 	reg(&tool{Name: "mm_control", Title: "MineMusic 재생 조작",
-		Desc: "지금 재생 조작. action: play·pause·toggle·next·prev·seek(value=초 또는 m:ss)·seek_by(±초)·volume(0~100)·mute·shuffle·repeat(all|one|off)·sleep(분 뒤 멈춤, 0=끔)·stop.",
-		Props: []prop{{Name: "action", Type: "string", Enum: []string{"play", "pause", "toggle", "next", "prev", "seek", "seek_by", "volume", "mute", "shuffle", "repeat", "sleep", "stop"}},
-			{Name: "value", Type: "string"}, pNightOK},
+		Desc: "지금 재생 조작 (화면 안 플레이어를 직접). action: play·pause·toggle·next·prev·seek(value=초 또는 m:ss)·seek_by(±초)·volume(0~100)·mute(true/false)·shuffle(true/false)·repeat(all|one|off)·" +
+			"eq(flat·bass·vocal·treble·earphone·speaker·rock·night)·normalize(음량 평준화 true/false)·sleep(분 뒤 멈춤, end=이 곡 끝나면, 0=끔)·jump(재생 목록 번호로)·remove(재생 목록에서 번호 빼기)·clear_queue(넣어 둔 곡 비우기)·" +
+			"queue(재생 목록 보기)·similar(지금 곡 또는 song 과 비슷한 곡 라디오)·mv(뮤직비디오를 TubeDeck 으로)·lyrics_big(큰 가사 화면 true/false)·station(라디오 방송 id)·stop_radio·tab(top100·genre·search·my·lm·hist·onair 화면)·state.",
+		Props: []prop{{Name: "action", Type: "string", Enum: []string{"play", "pause", "toggle", "next", "prev", "seek", "seek_by", "volume", "mute", "shuffle", "repeat", "eq", "normalize", "sleep",
+			"jump", "remove", "clear_queue", "queue", "similar", "mv", "lyrics_big", "station", "stop_radio", "tab", "state"}},
+			{Name: "value", Type: "string"}, {Name: "song", Type: "object", Desc: "similar·mv 에 쓸 곡 {title, artist}"}, pNightOK},
 		Required: []string{"action"},
-		run: func(a argMap) ([]any, error) {
-			if a.str("action") == "next" || a.str("action") == "prev" {
-				if err := nightCheck(a, "다음 곡을"); err != nil {
-					return nil, err
-				}
-			}
-			return remoteControl(appMM, a)
-		}})
+		run:      func(a argMap) ([]any, error) { return playerControl(appMM, a) }})
 
 	reg(&tool{Name: "mm_status", Title: "MineMusic 지금 재생 상태", ReadOnly: true,
 		Desc: "지금 곡(제목·가수)·위치·재생 여부·볼륨·반복/섞기·지금 가사 줄, 다음 곡 몇 개.",
@@ -414,9 +410,8 @@ func mmListEdit(a argMap) ([]any, error) {
 	// 창이 열려 있으면 고친 리스트 화면을 보여 줌 (닫혀 있으면 보내지 않음: 보내면 창이 열림)
 	if appMM.uiOpen() {
 		if op == "delete" {
-			appMM.cmd(map[string]any{"c": "lists"})
-		} else {
-			appMM.cmd(map[string]any{"c": "showList", "id": id})
+			uiCall(appMM, "main", "reloadLists", nil, false, 10*time.Second)
+		} else if _, err := uiCall(appMM, "main", "showList", map[string]any{"id": id}, false, 10*time.Second); err == nil {
 			out["shown"] = "MineMusic 창에 이 리스트를 띄웠습니다"
 		}
 	}
@@ -464,29 +459,29 @@ func mmPlay(a argMap) ([]any, error) {
 	}
 	mode := a.str("mode")
 	if mode == "next" || mode == "queue" {
-		if !appMM.uiOpen() {
+		if appMM.up() == "" || !appMM.uiOpen() {
 			mode = "replace" // 재생 중인 것이 없으면 그냥 틂
 		} else {
-			for i := len(songs) - 1; i >= 0; i-- { // '다음에'는 앞에 넣은 곡이 바로 다음: 거꾸로 넣어 순서 지킴
-				s := songs[i]
-				if mode == "queue" {
-					s = songs[len(songs)-1-i]
+			list := songs
+			if mode == "next" { // '다음에'는 앞에 넣은 곡이 바로 다음: 거꾸로 넣어 순서 지킴
+				list = make([]map[string]any, len(songs))
+				for i := range songs {
+					list[i] = songs[len(songs)-1-i]
 				}
-				if err := appMM.cmd(map[string]any{"c": "queue", "s": s, "next": mode == "next"}); err != nil {
-					return nil, err
-				}
-				time.Sleep(120 * time.Millisecond)
+			}
+			if _, err := uiCall(appMM, "main", "enqueue", map[string]any{"songs": list, "next": mode == "next"}, false, 15*time.Second); err != nil {
+				return nil, err
 			}
 			return ok(fmt.Sprintf("%d곡을 %s 넣었습니다", len(songs), map[string]string{"next": "지금 곡 다음에", "queue": "재생 목록 맨 뒤에"}[mode]))
 		}
 	}
 	st := max(0, min(a.int("start", 0), len(songs)-1))
-	wasOpen := appMM.uiOpen()
-	if err := appMM.cmd(map[string]any{"c": "load", "songs": songs, "queue": queue, "i": st}); err != nil {
+	wasOpen := appMM.up() != "" && appMM.uiOpen()
+	if _, err := uiCall(appMM, "main", "load", map[string]any{"songs": songs, "queue": queue, "i": st}, true, 20*time.Second); err != nil {
 		return nil, err
 	}
 	if lid := a.str("list_id"); lid != "" { // 리스트를 틀면 그 리스트 화면도 함께
-		appMM.cmd(map[string]any{"c": "showList", "id": lid})
+		uiCall(appMM, "main", "showList", map[string]any{"id": lid}, false, 10*time.Second)
 	}
 	msg := fmt.Sprintf("MineMusic 에서 '%s - %s'부터 %d곡을 틉니다", mstr(songs[st], "artist"), mstr(songs[st], "title"), len(songs))
 	if !wasOpen {
@@ -496,46 +491,26 @@ func mmPlay(a argMap) ([]any, error) {
 }
 
 func mmStatus(a argMap) ([]any, error) {
-	if appMM.up() == "" || !appMM.uiOpen() {
+	if appMM.up() == "" {
+		return ok(map[string]any{"open": false, "note": "MineMusic 이 꺼져 있습니다"})
+	}
+	r, err := uiCall(appMM, "main", "state", nil, false, 10*time.Second)
+	if errors.Is(err, errNoWindow) {
 		return ok(map[string]any{"open": false, "note": "MineMusic 창이 닫혀 있어 재생 중인 것이 없습니다"})
 	}
-	st, err := appMM.state()
 	if err != nil {
 		return nil, err
 	}
-	out := pick(st, "playing", "muted", "shuffle", "repeat", "status", "eq", "norm")
-	if t, okf := st["t"].(float64); okf {
-		out["position"] = fmtTime(t)
-	}
-	if d, okf := st["d"].(float64); okf && d > 0 {
-		out["duration"] = fmtTime(d)
-	}
-	if v, okf := st["vol"].(float64); okf {
-		out["volume"] = int(v + 0.5)
-	}
-	if s, okf := st["sleepLeft"].(float64); okf && s > 0 {
-		out["sleep"] = fmt.Sprintf("%d분 뒤 멈춤", int(s/60000+0.5))
-	}
-	var qd map[string]any
-	if appMM.getJSON("/api/remote/queue", &qd) == nil {
-		songs := mlist(qd, "songs")
-		rememberSongs(songs)
-		cur := -1
-		if c, okf := st["cur"].(float64); okf {
-			cur = int(c)
-		}
-		if cur >= 0 && cur < len(songs) {
-			out["song"] = songItem(songs[cur])
-			var nx []map[string]any
-			for i := cur + 1; i < len(songs) && len(nx) < 5; i++ {
-				nx = append(nx, pick(songs[i], "title", "artist"))
+	delete(r, "eqPresets")
+	if q, err := uiCall(appMM, "main", "queue", map[string]any{"from": r["index"], "n": 6}, false, 10*time.Second); err == nil {
+		var nx []map[string]any
+		for _, it := range mlist(q, "items") {
+			if now, _ := it["now"].(bool); !now {
+				nx = append(nx, pick(it, "i", "title", "artist"))
 			}
-			out["next"] = nx
-			out["index"] = fmt.Sprintf("%d/%d", cur+1, len(songs))
 		}
-		if qq, okm := qd["queue"].(map[string]any); okm {
-			out["queue"] = mstr(qq, "title")
-		}
+		r["next"] = nx
 	}
-	return ok(out)
+	r["open"] = true
+	return ok(fmtPlayerState(r))
 }

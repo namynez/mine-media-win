@@ -258,16 +258,30 @@ func init() {
 		run: tdOpen})
 
 	reg(&tool{Name: "td_control", Title: "TubeDeck 재생 조작",
-		Desc: "TubeDeck에서 지금 재생 중인 영상 조작. action: play·pause·toggle·seek(value=초 또는 m:ss)·seek_by(value=±초)·volume(value=0~100)·mute·next·prev·fullscreen(value=true/false)·theater(value=true/false)·stop(재생 화면 닫기).",
-		Props: []prop{{Name: "action", Type: "string", Enum: []string{"play", "pause", "toggle", "seek", "seek_by", "volume", "mute", "next", "prev", "fullscreen", "theater", "stop"}},
-			{Name: "value", Type: "string", Desc: "seek/seek_by/volume/fullscreen/theater 값"}, pNightOK},
+		Desc: "지금 보는 영상 조작 (화면 안 플레이어를 직접). action: play·pause·toggle·seek(value=초 또는 m:ss)·seek_by(±초)·live(실시간 맨 앞으로)·volume(0~100)·mute(true/false, 비우면 바꾸기)·" +
+			"speed(0.25~4)·loop(true/false)·ab(구간 반복: 누를 때마다 A→B→끔)·quality(auto·1080·720…)·captions(언어 이름/코드, off)·audio_lang(오디오 언어)·options(고를 수 있는 화질·자막·속도·오디오 목록)·" +
+			"audio_only(소리만)·normalize(음량 평준화)·snapshot(장면 저장)·stats(재생 정보)·fullscreen(true/false)·theater(극장 모드)·next·prev·autoplay(다음 영상 자동 재생)·mini(항상 위 미니 창으로)·deck_add(멀티뷰에 넣기)·stop(재생 화면 닫기)·state.",
+		Props: []prop{{Name: "action", Type: "string", Enum: []string{"play", "pause", "toggle", "seek", "seek_by", "live", "volume", "mute", "speed", "loop", "ab", "quality", "captions", "audio_lang", "options",
+			"audio_only", "normalize", "snapshot", "stats", "fullscreen", "theater", "next", "prev", "autoplay", "mini", "deck_add", "stop", "state"}},
+			{Name: "value", Type: "string", Desc: "동작에 필요한 값"}, pNightOK},
 		Required: []string{"action"},
-		run:      func(a argMap) ([]any, error) { return remoteControl(appTD, a) }})
+		run:      func(a argMap) ([]any, error) { return playerControl(appTD, a) }})
 
 	reg(&tool{Name: "td_status", Title: "TubeDeck 지금 재생 상태", ReadOnly: true,
-		Desc: "TubeDeck에서 지금 보는 영상·위치·재생 여부·볼륨. 창이 닫혀 있으면 재생 중 아님.",
+		Desc: "TubeDeck에서 지금 보는 영상·위치·재생 여부·볼륨·속도·화질·자막·반복·극장/전체 화면·자동 재생·멀티뷰 칸 수. 창이 닫혀 있으면 재생 중 아님.",
 		run: func(a argMap) ([]any, error) {
-			return playState(appTD, "id", "title", "channel", "kind", "hash", "live", "fill", "fs", "dcount")
+			if appTD.up() == "" {
+				return ok(map[string]any{"open": false, "note": "TubeDeck 이 꺼져 있습니다"})
+			}
+			r, err := uiCall(appTD, uiRole(appTD), "state", nil, false, 10*time.Second)
+			if errors.Is(err, errNoWindow) {
+				return ok(map[string]any{"open": false, "note": "TubeDeck 창이 닫혀 있어 재생 중인 것이 없습니다"})
+			}
+			if err != nil {
+				return nil, err
+			}
+			r["open"] = true
+			return ok(fmtPlayerState(r))
 		}})
 
 	reg(&tool{Name: "td_scenes", Title: "영상 장면 미리보기 (TubeDeck)", ReadOnly: true,
@@ -756,149 +770,15 @@ func tdOpen(a argMap) ([]any, error) {
 		}
 	}
 	wasOpen := appTD.up() != "" && appTD.uiOpen()
-	if err := appTD.cmd(map[string]any{"c": "open", "hash": hash}); err != nil {
+	if _, err := uiCall(appTD, "main", "nav", map[string]any{"hash": hash}, true, 15*time.Second); err != nil {
 		return nil, err
+	}
+	if s := mcpBringFront(appTD); s != "" {
+		logf("%s", s)
 	}
 	msg := fmt.Sprintf("TubeDeck 창에 %s 띄웠습니다 (%s)", what, hash)
 	if !wasOpen {
 		msg += ". 창이 닫혀 있어서 새로 열었습니다 (뜨기까지 몇 초 걸릴 수 있음)"
 	}
 	return ok(msg)
-}
-
-// TubeDeck·MineMusic 공통 조작 (리모컨 명령)
-func remoteControl(x *app, a argMap) ([]any, error) {
-	act, val := a.str("action"), a.str("value")
-	if x.up() == "" || !x.uiOpen() {
-		if act == "play" || act == "toggle" {
-			return nil, fmt.Errorf("%s 창이 열려 있지 않아 재생할 것이 없습니다. 먼저 띄우거나 틀어 주세요", x.Name)
-		}
-		return nil, fmt.Errorf("%s 이(가) 지금 재생 중이 아닙니다 (창이 닫혀 있음)", x.Name)
-	}
-	vol := func() (float64, error) {
-		v, okp := parseTime(strings.TrimSuffix(val, "%"))
-		if !okp {
-			return 0, errors.New("volume 값(0~100)이 필요합니다")
-		}
-		return max(0, min(v, 100)), nil
-	}
-	onoff := val != "false" && val != "0" && val != "off"
-	var m map[string]any
-	switch act {
-	case "play", "pause":
-		st, err := x.state()
-		if err != nil {
-			return nil, err
-		}
-		playing, _ := st["playing"].(bool)
-		if playing == (act == "play") {
-			return ok(map[string]string{"play": "이미 재생 중입니다", "pause": "이미 멈춰 있습니다"}[act])
-		}
-		if act == "play" {
-			if err := nightCheck(a, "다시"); err != nil {
-				return nil, err
-			}
-		}
-		m = map[string]any{"c": "toggle"}
-	case "toggle":
-		m = map[string]any{"c": "toggle"}
-	case "seek":
-		t, okp := parseTime(val)
-		if !okp {
-			return nil, errors.New("seek 값(초 또는 m:ss)이 필요합니다")
-		}
-		m = map[string]any{"c": "seek", "t": t}
-	case "seek_by":
-		t, okp := parseTime(strings.TrimPrefix(val, "+"))
-		if strings.HasPrefix(val, "-") {
-			t, okp = parseTime(val[1:])
-			t = -t
-		}
-		if !okp {
-			return nil, errors.New("seek_by 값(±초)이 필요합니다")
-		}
-		m = map[string]any{"c": "seekBy", "sec": t}
-	case "volume":
-		v, err := vol()
-		if err != nil {
-			return nil, err
-		}
-		if x == appTD {
-			m = map[string]any{"c": "vol", "v": v / 100}
-		} else {
-			m = map[string]any{"c": "vol", "v": v}
-		}
-	case "mute", "next", "prev", "shuffle":
-		m = map[string]any{"c": act}
-	case "fullscreen":
-		m = map[string]any{"c": "fs", "on": onoff}
-	case "theater":
-		m = map[string]any{"c": "fill", "on": onoff}
-	case "stop":
-		if x == appTD {
-			m = map[string]any{"c": "stop"}
-		} else {
-			st, _ := x.state()
-			if p, _ := st["playing"].(bool); !p {
-				return ok("이미 멈춰 있습니다")
-			}
-			m = map[string]any{"c": "toggle"}
-		}
-	case "repeat":
-		mode := map[string]string{"all": "all", "one": "one", "off": "off", "전체": "all", "한곡": "one", "끔": "off"}[val]
-		if mode == "" {
-			return nil, errors.New("repeat 값: all·one·off")
-		}
-		m = map[string]any{"c": "repeat", "m": mode}
-	case "sleep":
-		mins, okp := parseTime(val)
-		if !okp {
-			return nil, errors.New("sleep 값(분, 0이면 끔)이 필요합니다")
-		}
-		m = map[string]any{"c": "sleep", "min": int(mins)}
-	default:
-		return nil, fmt.Errorf("모르는 action: %s", act)
-	}
-	if err := x.cmd(m); err != nil {
-		return nil, err
-	}
-	time.Sleep(400 * time.Millisecond)
-	if x == appMM {
-		return mmStatus(a)
-	}
-	return playState(x, "id", "channel", "live", "fill", "fs")
-}
-
-func playState(x *app, extra ...string) ([]any, error) {
-	if x.up() == "" || !x.uiOpen() {
-		return ok(map[string]any{"open": false, "note": x.Name + " 창이 닫혀 있어 재생 중인 것이 없습니다"})
-	}
-	st, err := x.state()
-	if err != nil {
-		return nil, err
-	}
-	keys := append([]string{"title", "artist", "playing", "muted", "shuffle", "repeat", "status"}, extra...)
-	out := pick(st, keys...)
-	out["open"] = true
-	if t, okf := st["t"].(float64); okf {
-		out["position"] = fmtTime(t)
-	}
-	if d, okf := st["d"].(float64); okf && d > 0 {
-		out["duration"] = fmtTime(d)
-	}
-	if v, okf := st["vol"].(float64); okf {
-		if x == appTD {
-			v *= 100
-		}
-		out["volume"] = int(v + 0.5)
-	}
-	if s, okm := st["song"].(map[string]any); okm { // MineMusic
-		for k, v := range pick(s, "title", "artist", "album") {
-			out[k] = v
-		}
-	}
-	if l := mstr(st, "lyric"); l != "" {
-		out["lyric"] = l
-	}
-	return ok(out)
 }

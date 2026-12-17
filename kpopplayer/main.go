@@ -29,10 +29,16 @@ var hlsJS []byte
 //go:embed web/android.js
 var androidJS []byte
 
+//go:embed web/mcpagent.js
+var mcpAgentJS []byte
+
+//go:embed web/mcp-mm.js
+var mcpMMJS []byte
+
 //go:embed web/tvnav.js
 var tvnavJS []byte
 
-const appVersion = "2.1.39"
+const appVersion = "2.1.40"
 
 // 시험용: MM_TESTPORT 로 포트를 바꿀 수 있음 (PC·폰 엔진을 한 컴퓨터에서 함께 돌려 볼 때)
 var appPort = func() int {
@@ -278,9 +284,18 @@ func main() {
 	registerStandby(mux)
 	registerTrayLink(mux)
 	registerMCPHold(mux)
+	registerMCPUI(mux)
 	registerWinMenu(mux)
 	if len(lmPaths) > 0 {
 		lmQueue(lmPaths, lmPlay)
+	}
+	for path, b := range map[string][]byte{"/mcpagent.js": mcpAgentJS, "/mcp-mm.js": mcpMMJS} {
+		b := b
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Write(b)
+		})
 	}
 	mux.HandleFunc("/tvnav.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")

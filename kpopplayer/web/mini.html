@@ -313,5 +313,6 @@ $('alpR').addEventListener('input', () => {
 $('alpR').addEventListener('change', () => { alpSend(true); alpKeep(); });
 $('alp').addEventListener('wheel', e => { e.preventDefault(); e.stopPropagation(); $('alpR').value = Math.max(0, Math.min(70, +$('alpR').value + (e.deltaY < 0 ? 5 : -5))); $('alpR').dispatchEvent(new Event('input')); $('alpR').dispatchEvent(new Event('change')); }, {passive:false});
 </script>
+<script src="/mcpagent.js"></script>
 </body>
 </html>

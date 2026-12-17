@@ -25,6 +25,7 @@ var appMux *http.ServeMux
 
 // 폰에서 막는 기능: PC 창·프로그램 제어, 저장 위치·설정 변경, PC 쪽 대화상자, 탐색기 명령 통로
 var remoteDeny = []string{
+	"/api/mcp/", // Claude 연결(MCP) 통로는 이 PC 안에서만
 	"/api/quit", "/api/bye", "/api/ping", "/api/show", "/api/winmenu",
 	"/api/mini/", "/api/settings", "/api/storage/", "/api/storage",
 	"/api/lm/events", "/api/lm/pending", "/api/lm/cmd", "/api/lm/reveal",

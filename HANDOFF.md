@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.39 (MineMedia MCP + AI 도우미) · PC 리모컨 1.2.3 · 트레이 1.0.4
+- PC 묶음 2.1.40 (MCP 전용 화면 조작 통로) · PC 리모컨 1.2.3 · 트레이 1.0.4
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,13 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-17 밤 MCP 화면 조작 (PC 2.1.40) — 사용자: "마우스로 할 수 있는 거의 모든 동작을 MCP로" + "리모컨 명령 말고"
+- 리모컨(/api/remote/cmd) 안 씀. 앱마다 전용 통로: `/api/mcp/ui/events`(SSE, 창 역할 main|mini), `/api/mcp/ui/call`(MCP→창, 답 올 때까지 대기, 창 없으면 409), `/api/mcp/ui/reply`, `/api/mcp/win?act=show|minimize|fullscreen|mini|mini_only|mini_close`. tubedeck·kpopplayer 의 mcpui.go·mcpwin.go.
+- 창 쪽 JS: `web/mcpagent.js`(공통 — **tubedeck/web 과 kpopplayer/web 두 벌 똑같이 유지**; 127.0.0.1 PC 창에서만 켜짐, 폰 리모컨·안드로이드·아이폰 웹뷰에선 꺼짐) + 앱 전용 `mcp-td.js` / `mcp-mm.js`(state·player·deck·nav / state·player·queue·load·enqueue·showList·reloadLists).
+- 새 도구: app_window(open·minimize·mini·mini_close·fullscreen·quit), app_ui(snapshot·click·context·dblclick·hover·input·key·scroll·back — 화면 요소 번호/글자로 누르기), td_deck. td_control·mm_control 은 세부 조작 전부(재생·멈춤·이전·다음·탐색·속도·반복·셔플·EQ·볼륨·음소거·화질·자막·소리 언어·구간 반복·장면 저장·취침 타이머·큐 편집·라디오…). td_status·mm_status 는 창에서 직접 읽음.
+- 보안: `/api/mcp/` 는 폰 리모컨 서버에서 막음(remoteDeny) — 2.1.39 까지는 짝지은 폰이 부를 수 있었음.
+- 리눅스 playwright 로 시험 통과(MineMusic 셔플·반복·EQ·볼륨·취침·큐·탭·미니·끝내기, TubeDeck 로컬 영상으로 멈춤·탐색·속도·반복·볼륨·음소거·장면 저장·통계). 실 PC 확인 남음.
 
 ## 2026-12-17 밤 MineMedia AI (PC 2.1.39) — 사용자: "묻지 말고 한꺼번에 끝까지"
 - 2.1.38 td_frame 실기기 됨 (720p, 자막 또렷).
