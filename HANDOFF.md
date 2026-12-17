@@ -1,7 +1,9 @@
 # Mine-Media 이어서 작업하기
 
 새 대화는 이 파일부터 읽는다. 답은 항상 한국어.
-날짜별 자세한 옛 기록은 PC의 `C:\Work\Mine-Media\src\HANDOFF.md` (이 저장소로 옮기기 전까지의 기록).
+**원본은 GitHub (2026-12-17부터).** PC의 `src\HANDOFF.md`·소스 tar·`Release-Collect.bat`·`Release\iOS\읽어보기.txt` 는 더 쓰지 않음(옛 기록일 뿐).
+결과물은 각 결과 가지에서 모아 zip 하나로 사용자에게 보냄(`MineMedia-Release-날짜.zip`: `PC/MineMedia_Setup-버전.exe`, `Android/앱-android-버전.apk`, `iOS/앱-버전.ipa`).
+PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 
 ## 저장소 (모두 비공개, namynez)
 | 저장소 | 역할 |
@@ -52,8 +54,6 @@
 
 ## 남은 것
 - 사용자 실기기 확인 대기: BODA 언어(안드로이드 메뉴·PC), 자막 겹침, 폰 검색 카드, 아이폰 MineMusic Opus↔AAC 넘김, 동기화 '파일도 함께 받기', TV 자막 메뉴·조작 막대(1.5.10).
-- `Release-Collect.bat` 의 파일 이름 규칙 확인해서 모음 zip 이름 맞추기 (PC 연결 필요).
-- PC `src\HANDOFF.md` 에 오늘 기록 덧붙이기, 아이폰 `Release\iOS\읽어보기.txt` 링크 갱신 (PC 연결 필요).
 - 아이폰 TubeDeck 음량 평준화 설정: 결정 대기.
 - 폰에서 '곡 다시 받기'를 누르면 동기화로 받은 Opus가 AAC로 바뀜.
 - 협찬 구간 메뉴 줄 누르면 설정으로 가게 할지(사용자 답 없음).
