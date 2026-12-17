@@ -24,11 +24,11 @@ import (
 	"time"
 )
 
-//go:embed ai/server.py ai/live.py ai/edit.py ai/requirements.txt
+//go:embed ai/server.py ai/live.py ai/edit.py ai/screen.py ai/lecture.py ai/requirements.txt
 var aiFS embed.FS
 
 // 도우미 코드 파일 (server.py 가 같은 폴더의 live.py·edit.py 를 읽음). 판 = 이 순서로 이어 붙인 sha1 앞 12자 (server.py 의 VERSION 과 같게)
-var aiCodeFiles = []string{"server.py", "live.py", "edit.py"}
+var aiCodeFiles = []string{"server.py", "live.py", "edit.py", "screen.py", "lecture.py"}
 
 func aiCodeVersion() string {
 	h := sha1.New()
@@ -493,7 +493,7 @@ func ensureAIServer() error {
 			startAISetup()
 		}
 		s = readAIState()
-		if upd || strings.Contains(s.Step, "더 받는") {
+		if upd || s.Upd {
 			return fmt.Errorf("새 판에 필요한 AI 라이브러리를 더 받는 중입니다 (몇 분): %s %.0f%%. 끝나면 다시 시도하세요 (ai_status 로 확인)", s.Step, s.Progress*100)
 		}
 		return fmt.Errorf("AI 실행 환경을 이 PC에 받는 중입니다 (처음 한 번, 약 5GB · 10~30분): %s %.0f%%. 끝나면 다시 시도하세요 (ai_status 로 확인)", s.Step, s.Progress*100)

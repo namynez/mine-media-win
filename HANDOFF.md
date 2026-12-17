@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.41 (생방송 지켜보기·실시간 번역/통역·해설·영상 편집) · PC 리모컨 1.2.3 · 트레이 1.0.4
+- PC 묶음 2.1.42 (다른 프로그램 화면·소리, 강의노트) · PC 리모컨 1.2.3 · 트레이 1.0.5
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,19 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-18 새벽 다른 프로그램·강의노트 (PC 2.1.42, 트레이 1.0.5) — 사용자: "진행하자"
+- AI 도우미 코드 다섯 파일: server.py + live.py + edit.py + screen.py + lecture.py (Go aiCodeFiles 와 server.py PARTS 같은 순서).
+- screen.py: 창 목록(EnumWindows, 가린 UWP·도구 창 뺌), 창 화면 = windows-capture 2.0.1(Windows Graphics Capture, 가려져도 되고 최소화면 멈춤, 노란 테두리는 Windows 가 그릴 수 있음), 그 프로그램 소리만 = proc-tap 1.1.1(프로세스 루프백 INCLUDE 트리 — 크롬은 소리 담당 자식 프로세스까지), 통역 음성 동안 그 프로그램 소리 줄이기 = pycaw.
+  ScreenFeed 가 Feed 와 같은 모양 → live_watch(window=…) 도 됨 (원본 'screen:hwnd=…:pid=…', make_feed 가 고름).
+  자막 창 = tkinter(uv 의 Python 에 들어 있음; Tk 는 만든 스레드에서만 지움 — 아니면 도우미가 죽음), 항상 위·끌어서 옮김·오른쪽 클릭(음성·원문·글자 크기·되돌리기·끄기), 대상 창 아래쪽을 따라감. 음성은 winsound.
+- lecture.py: KeyTracker = 화면이 멈춰 있을 때만 보고, 글씨 칸(바탕과 다른 가는 획; 12px 칸의 55% 넘게 찬 덩어리=사람·사진은 뺌)이 사라지면(슬라이드 넘김·칠판 지움) 바로 앞(가장 꽉 찬) 상태를 한 장으로. 계속 쓰면 3분마다 중간 상태. 같은 장면은 한 번만.
+  파일은 -skip_frame nokey 로 빠르게. 캡처 글자는 Qwen-VL(LaTeX 수식). 말은 유튜브 자막(자동 번역 자막은 안 씀) 또는 Whisper. 재료 %LOCALAPPDATA%\MineMedia\ai\lectures\<id>\material.json.
+  실시간 강의 = live_watch(lecture=true) 가 지켜보기 폴더\판서·화면 에 캡처 + 받아 적기 → lecture_prepare(watch=번호). 멈춘 지켜보기 기록은 6시간 남김.
+  notes: md·html(MathJax CDN)·docx(python-docx, 제목·목록·표·그림·굵게, 수식은 글자 그대로) → 문서\MineMedia 강의노트\<제목>. ![](kf:번호) → 그림 폴더로 복사.
+- 새 도구: screen_windows·screen_translate·lecture_prepare·lecture_part(detail/brief)·lecture_frame·notes_save, live_watch 에 window·lecture (MCP 62개).
+- 트레이 1.0.5: '다른 창 실시간 번역 (한국어 자막)' 하위 메뉴 (도우미가 켜져 있으면 창 목록, 아니면 'AI 도우미 켜기' = MineMediaMCP.exe --ai-serve).
+- 리눅스 시험: 슬라이드 3장 영상 → 캡처 3장, 칠판에 한 줄씩 쓰고(사람이 가림) 지우고 다시 쓰기 → 꽉 찬 상태 2장만, 노트 md·html·docx, 자막 창(Xvfb·Tk 9) 통과. Windows 전용(창 화면·프로세스 소리·pycaw·알림)은 실 PC에서 처음.
 
 ## 2026-12-18 새벽 생방송·통역·편집 (PC 2.1.41) — 사용자: "모두 해줘" (2.1.41 생방송 판 + 2.1.42 편집 판을 한 판으로)
 - 2.1.39 AI 실 PC 확인: 실행 환경 22:04 끝(torch 2.14.1+cu130, RTX 5070 Ti), 모델 8개 22:17 받기·올리기 됨(실제 추론은 아직 안 해 봄). 생방송은 td_frame·자막이 안 돼서 플레이어 장면 저장(td_control snapshot)으로 봄 → 2.1.41에서 고침.

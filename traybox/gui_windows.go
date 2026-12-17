@@ -381,6 +381,29 @@ func showMenu(hwnd uintptr) {
 		appendItem(m, mfGrayed, 0, "설치된 프로그램 없음")
 	}
 	pAppendMenu.Call(m, mfSep, 0, 0)
+	if avail, up, on, wins := aiMenuState(); avail { // 다른 창 실시간 번역 (MineMedia AI)
+		sub, _, _ := pCreateMenu.Call()
+		if !up {
+			appendItem(sub, mfString, idAIStart, "AI 도우미 켜기 (잠시 뒤 다시 열면 창 목록)")
+		} else {
+			if on {
+				appendItem(sub, mfString, idAIOff, "번역 끄기")
+				pAppendMenu.Call(sub, mfSep, 0, 0)
+			}
+			if len(wins) == 0 {
+				appendItem(sub, mfGrayed, 0, "번역할 창이 없음")
+			}
+			for i, w := range wins {
+				t := []rune(w.Title)
+				if len(t) > 50 {
+					t = append(t[:50], '…')
+				}
+				appendItem(sub, mfString, uintptr(idAIWin0+i), string(t)+"\t"+w.Process)
+			}
+		}
+		appendItem(m, mfPopup, sub, "다른 창 실시간 번역 (한국어 자막)")
+		pAppendMenu.Call(m, mfSep, 0, 0)
+	}
 	f := uintptr(mfString)
 	if stayOn() {
 		f |= mfChecked

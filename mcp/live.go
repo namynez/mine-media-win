@@ -178,6 +178,8 @@ func init() {
 			"잡힌 화면은 events 로 직접 보고 맞는지 확인해서 사용자에게 알려 줄 것. 점수가 기준 근처면 threshold 를 조정해 다시 시작.",
 		Props: []prop{{Name: "action", Type: "string", Enum: []string{"start", "list", "events", "frame", "transcript", "stop"}},
 			{Name: "video", Type: "string", Desc: "유튜브 영상 ID·주소 (비우면 지금 TubeDeck 에서 보는 것)"},
+			{Name: "window", Type: "string", Desc: "TubeDeck 대신 다른 프로그램 창 (제목·프로그램 이름 일부 또는 hwnd, screen_windows). 그 창 화면과 그 프로그램 소리만 봄"},
+			{Name: "lecture", Type: "boolean", Desc: "강의: 판서·슬라이드가 바뀔 때마다 캡처하고 말을 받아 적음 → 끝나면 lecture_prepare(watch=번호)로 강의노트"},
 			{Name: "id", Type: "string", Desc: "지켜보기 번호 (events·frame·transcript·stop; 하나만 돌면 비워도 됨, stop 은 'all' 가능)"},
 			{Name: "name", Type: "string", Desc: "이름 (알림·폴더에 씀)"},
 			{Name: "conditions", Type: "array", Desc: condDesc, Items: map[string]any{"type": "object"}},
@@ -191,9 +193,15 @@ func init() {
 		run: func(a argMap) ([]any, error) {
 			switch a.str("action") {
 			case "start":
-				src, title, vid, live, err := tdSource(a.str("video"), "video", 720)
-				if err != nil {
-					return nil, err
+				var src, title, vid string
+				var live bool
+				var err error
+				if a.str("window") == "" {
+					if src, title, vid, live, err = tdSource(a.str("video"), "video", 720); err != nil {
+						return nil, err
+					}
+				} else {
+					live, title = true, a.str("window")
 				}
 				conds := a.objs("conditions")
 				for _, c := range conds {
@@ -210,7 +218,7 @@ func init() {
 						c["photos"] = abs
 					}
 				}
-				body := map[string]any{"src": src, "live": live, "title": title, "vid": vid, "name": a.str("name"), "conditions": conds,
+				body := map[string]any{"src": src, "live": live, "title": title, "vid": vid, "name": a.str("name"), "conditions": conds, "window": a.str("window"), "lecture": a.bool("lecture"),
 					"out_dir": filepath.Join(knownFolder("pictures"), "MineMedia 지켜보기")}
 				for _, k := range []string{"interval", "cooldown", "hours"} {
 					if a.has(k) {

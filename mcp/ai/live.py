@@ -791,6 +791,11 @@ class Feed:
                 pass
 
 
+def make_feed(src, live, video=True, audio=True, fps=1.0, size=(1280, 720)):
+    """원본 → Feed (screen.py 가 'screen:…' 원본을 위해 바꿔 끼움)"""
+    return Feed(src, live, video=video, audio=audio, fps=fps, size=size)
+
+
 def to16k(a48):
     import numpy as np
     from scipy.signal import resample_poly
@@ -862,7 +867,9 @@ class Watch:
                 raise RuntimeError("모르는 조건: %s (face·scene·object·text·ask·sound·speech)" % c.get("type"))
             c.setdefault("label", c.get("name") or c.get("text") or c.get("question") or c.get("query") or ",".join(c.get("words") or []) or c["type"])
             self.conds.append(c)
-        self.transcript = bool(a.get("transcript", any(c["type"] == "speech" for c in self.conds) or not self.conds))
+        self.lecture = bool(a.get("lecture"))  # 강의: 판서·슬라이드가 바뀔 때마다 캡처 (강의노트 재료)
+        self.slides = []
+        self.transcript = bool(a.get("transcript", any(c["type"] == "speech" for c in self.conds) or not self.conds or self.lecture))
         self.events, self.lines = [], []
         self.best = {c["id"]: 0.0 for c in self.conds}
         self.hits = {c["id"]: 0 for c in self.conds}
@@ -932,7 +939,7 @@ class Watch:
             self.prepare()
             need_v = any(c["type"] in VISION for c in self.conds) or True  # 지금 화면 보기용으로 늘 받음
             need_a = any(c["type"] in AUDIO for c in self.conds) or self.transcript
-            self.feed = Feed(self.src, self.live, video=need_v, audio=need_a, fps=max(0.5, min(2.0, 1.0 / self.interval * 1.5)))
+            self.feed = make_feed(self.src, self.live, video=need_v, audio=need_a, fps=max(0.5, min(2.0, 1.0 / self.interval * 1.5)))
             self.state = "지켜보는 중"
             ths = [threading.Thread(target=self.vision_loop, daemon=True)]
             if need_a:
@@ -972,12 +979,16 @@ class Watch:
         import numpy as np
         last_n, prev_small = -1, None
         vc = [c for c in self.conds if c["type"] in VISION]
-        while not self.stop_ev.wait(self.interval):
+        tracker = KeyTracker() if self.lecture else None
+        while not self.stop_ev.wait(self.interval if not tracker else min(self.interval, 1.0)):
             im, n, ft = self.feed.latest()
             if im is None or n == last_n:
                 continue
             last_n = n
             self.vis_n += 1
+            if tracker:
+                for tt, ii in tracker.feed(ft - self.started, im):
+                    self.save_slide(tt, ii)
             small = np.asarray(im.resize((64, 36)).convert("L"), dtype=np.float32)
             changed = prev_small is None or float(np.abs(small - prev_small).mean()) > 3.0
             prev_small = small
@@ -1027,6 +1038,14 @@ class Watch:
             c["_last"], c["_t"] = score, time.time()
             hit = score >= c["threshold"]
         self.judge(c, hit, score, im, boxes, extra)
+
+    def save_slide(self, t, im):
+        d = os.path.join(self.out_dir, "판서·화면")
+        os.makedirs(d, exist_ok=True)
+        n = len(self.slides) + 1
+        p = os.path.join(d, "%03d_%s.jpg" % (n, time.strftime("%H%M%S", time.localtime(self.started + t))))
+        im.save(p, quality=88)
+        self.slides.append({"n": n, "t": round(t, 1), "path": p, "ocr": None})
 
     # ---- 소리 ----
     def audio_loop(self):
@@ -1146,7 +1165,7 @@ class Watch:
         return {"id": self.id, "name": self.name, "title": self.title, "vid": self.vid, "state": self.state, "error": self.err,
                 "started": time.strftime("%Y-%m-%d %H:%M", time.localtime(self.started)), "events": len(self.events),
                 "last_event": self.events[-1] if self.events else None, "folder": self.out_dir, "transcript_lines": len(self.lines),
-                "frames_checked": self.vis_n,
+                "frames_checked": self.vis_n, "lecture_captures": len(self.slides) if self.lecture else None,
                 "conditions": [{"id": c["id"], "type": c["type"], "label": c["label"], "threshold": c.get("threshold"), "now": c.get("_score"),
                                 "best": round(self.best.get(c["id"], 0.0), 3), "warn": c.get("warn"), "error": c.get("error")} for c in self.conds]}
 
@@ -1157,6 +1176,11 @@ def _blank():
 
 
 def watch_start(q, b):
+    if b.get("window"):  # 다른 프로그램 창 (screen.py)
+        src, w = screen_src(b["window"])
+        if w["minimized"]:
+            raise RuntimeError("'%s' 창이 최소화돼 있습니다. 창을 열어 두세요 (다른 창에 가려지는 건 괜찮음)" % w["title"])
+        b = dict(b, src=src, live=True, title=w["title"])
     if not b.get("src"):
         return 400, {"error": "src 가 필요합니다"}
     for w in WATCHES.values():
@@ -1174,8 +1198,9 @@ def watch_list(q):
 def watch_get(q):
     w = WATCHES.get(q.get("id", ""))
     if not w:
-        if len(WATCHES) == 1 and not q.get("id"):
-            w = list(WATCHES.values())[0]
+        alive = [x for x in WATCHES.values() if not x.stop_ev.is_set()]
+        if not q.get("id") and (len(alive) == 1 or len(WATCHES) == 1):
+            w = alive[0] if alive else list(WATCHES.values())[0]
         else:
             raise RuntimeError("그런 지켜보기가 없습니다 (AI 도우미가 다시 켜졌으면 다시 시작해야 함)")
     return w
@@ -1183,10 +1208,12 @@ def watch_get(q):
 
 def watch_stop(q, b):
     ids = list(WATCHES) if (b.get("id") or q.get("id")) in ("all", None, "") else [b.get("id") or q.get("id")]
+    if len(ids) == 1 and ids[0] not in WATCHES:
+        raise RuntimeError("그런 지켜보기가 없습니다")
     out = []
     for i in ids:
-        w = WATCHES.pop(i, None)
-        if w:
+        w = WATCHES.get(i)  # 기록(받아 적은 말·캡처)은 6시간 남김 (강의노트 재료로)
+        if w and not w.stop_ev.is_set():
             w.stop()
             out.append({"id": i, "name": w.name, "events": len(w.events), "folder": w.out_dir})
     return 200, {"stopped": out}
@@ -1419,7 +1446,7 @@ def sess_janitor():
                 # 끝난 지켜보기는 기록만 1시간 남김
                 if not hasattr(w, "ended_at"):
                     w.ended_at = time.time()
-                elif time.time() - w.ended_at > 3600:
+                elif time.time() - w.ended_at > 6 * 3600:
                     WATCHES.pop(k, None)
 
 

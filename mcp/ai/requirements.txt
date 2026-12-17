@@ -22,3 +22,9 @@ bitsandbytes==0.51.0
 coqui-tts==0.28.0
 torchcodec==1.0.0
 six==1.17.0
+proc-tap==1.1.1 ; sys_platform == "win32"
+windows-capture==2.0.1 ; sys_platform == "win32"
+pycaw==20260927 ; sys_platform == "win32"
+psutil==7.2.2
+markdown==3.11.4
+python-docx==1.2.0
