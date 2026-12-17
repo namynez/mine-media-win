@@ -73,6 +73,8 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - MineMusic 리모컨 명령 `showList`(id): 리스트를 다시 읽고 '내 리스트' 탭에서 그 리스트를 보여 줌. MCP: mm_play(list_id) 는 틀면서 리스트 화면도, mm_list_edit 는 창이 열려 있으면 고친 리스트 화면을 띄움. (kpopplayer/web/index.html 이라 안드로이드 MineMusic 에도 들어가지만 해 없음, 다음에 안드로이드 사본 맞출 때 같이)
 - 사용자 요청 대기/후보: '사진 폴더'·'바탕 화면' 같은 말(또는 ~\Pictures)을 경로로 알아듣기(물어봤지만 답 없음), 머리카락 정리 같은 생성 편집은 4단계(먼저 할지 물어봄).
 
+- 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
+
 ## 남은 것
 - **MCP 1단계 실기기 확인**: 설치 → 시작 메뉴 'Claude에 연결' → Claude 앱 다시 켬 → 도구 목록에 minemedia. 확인할 것: td_search·td_transcript·td_comments·td_scenes·td_frame(처음 ffmpeg 받기), 앱이 창 없이 켜지는지(--mcp)와 MCP가 꺼진 뒤 몇 분 뒤 저절로 꺼지는지, td_open·mm_play 때 창이 뜨는지, 클라우드 대화에서 PC 연결 bridge로 보이는지.
 - 사용자 실기기 확인 대기: BODA 언어(안드로이드 메뉴·PC), 자막 겹침, 폰 검색 카드, 아이폰 MineMusic Opus↔AAC 넘김, 동기화 '파일도 함께 받기', TV 자막 메뉴·조작 막대(1.5.10).
