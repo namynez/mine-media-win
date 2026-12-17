@@ -1,0 +1,66 @@
+plugins {
+    id 'com.android.application'
+}
+
+// 릴리스 서명 키: Android\keystore\ (TubeDeck-Android-Build.bat 이 처음 한 번 만듦). 소스 폴더 밖에 둠
+def ksDir = rootProject.file('../keystore')
+def ksProps = new Properties()
+def ksPropFile = new File(ksDir, 'keystore.properties')
+if (ksPropFile.exists()) { ksPropFile.withInputStream { ksProps.load(it) } }
+
+android {
+    namespace = 'com.octopusy.tubedeck'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.octopusy.tubedeck"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 128
+        versionName = "1.5.14"
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' } // armeabi-v7a: 32비트 TV·셋톱박스 · x86_64: PC의 가상 기기(에뮬레이터) 테스트용
+    }
+
+    signingConfigs {
+        release {
+            if (ksPropFile.exists()) {
+                storeFile = new File(ksDir, ksProps['storeFile'])
+                storePassword = ksProps['storePassword']
+                keyAlias = ksProps['keyAlias']
+                keyPassword = ksProps['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false // 코드 줄이기 끔 (화면 ↔ 앱 연결 함수 이름이 바뀌지 않게)
+            // 내 서명 키가 있으면 그걸로, 없으면 개발용 키로
+            signingConfig = ksPropFile.exists() ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
+    // TubeDeck 엔진(Go)을 실행 파일로 꺼내 쓰기 위해 압축하지 않고 풀어서 설치
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // QR 찍기: 구글 Play 서비스의 코드 스캐너 (카메라 권한을 앱이 따로 받지 않음)
+    implementation 'com.google.android.gms:play-services-code-scanner:16.1.0'
+    // TV 모드 전체 화면: 안드로이드 기본 영상 재생기 (HLS)
+    implementation 'androidx.media3:media3-exoplayer:1.8.0'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.8.0'
+    implementation 'androidx.media3:media3-ui:1.8.0'
+}

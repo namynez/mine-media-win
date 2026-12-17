@@ -1,0 +1,60 @@
+name: PC 설치 파일
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["mmandroid/**", "tdandroid/**", "mrandroid/**", "ios/**", "android/**", "*.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: false
+
+      # exe 다섯 개 (아이콘·버전 정보는 각 폴더의 rsrc_windows_amd64.syso, setver.sh 가 만듦)
+      - name: exe 빌드
+        run: |
+          b() { (cd "$1" && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-H windowsgui -s -w" -o "$GITHUB_WORKSPACE/installer/files/$2.exe" .); }
+          b kpopplayer MineMusicPlayer
+          b tubedeck MineTubeDeck
+          b imageviewer MineImageViewer
+          b pcremote MinePCRemote
+          b traybox MineMediaTray
+          ls -la installer/files
+
+      - name: 설치 파일 (NSIS)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis >/dev/null
+          cd installer && (LANG=C.UTF-8 makensis -V2 MineMedia.nsi || LANG=C.UTF-8 makensis -V4 MineMedia.nsi)
+          V=$(cat ../VERSION)
+          mkdir -p ../out && cp MineMedia_Setup.exe "../out/MineMedia_Setup-$V.exe"
+          ls -la ../out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pc-setup
+          path: out/*.exe
+          retention-days: 30
+
+      # 한 번에 모아 받기 쉽게: 'setup' 가지에 이번 설치 파일만 (매번 덮어씀)
+      - name: setup 가지에 올리기
+        run: |
+          cd out
+          git init -q -b setup
+          git -c user.name=github-actions -c user.email=actions@github.com add -A
+          git -c user.name=github-actions -c user.email=actions@github.com commit -qm "PC $(ls)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" setup

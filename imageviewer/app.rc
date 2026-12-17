@@ -1,0 +1,24 @@
+1 ICON "app.ico"
+1 VERSIONINFO
+FILEVERSION 2,1,35,0
+PRODUCTVERSION 2,1,35,0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041204B0"
+    BEGIN
+      VALUE "CompanyName", "octopusy"
+      VALUE "FileDescription", "MineImageViewer - 사진 뷰어"
+      VALUE "ProductName", "MineImageViewer"
+      VALUE "FileVersion", "2.1.35"
+      VALUE "ProductVersion", "2.1.35"
+      VALUE "OriginalFilename", "MineImageViewer.exe"
+      VALUE "InternalName", "MineImageViewer"
+      VALUE "LegalCopyright", "© octopusy"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x412, 1200
+  END
+END

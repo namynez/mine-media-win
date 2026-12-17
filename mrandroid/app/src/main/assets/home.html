@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mine 리모컨</title>
+<style>
+:root{--bg:#0e1014;--panel:#171a21;--panel2:#1d212a;--text:#e8eaee;--sub:#9aa1ad;--accent:#1ed760;--warn:#ff9b8a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+body{padding:16px 16px 120px;min-height:100vh}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.hd{display:flex;align-items:center;gap:12px;margin:4px 0 18px}
+.hd img{width:40px;height:40px;border-radius:10px}
+.hd h1{font-size:20px;margin:0;flex:1}
+.hd small{color:var(--sub);font-size:12px}
+h2{font-size:13px;color:var(--sub);font-weight:600;margin:20px 4px 8px;display:flex;align-items:center;gap:8px}
+.pc{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--panel);border-radius:14px;padding:14px;margin-bottom:10px;position:relative}
+.pc:active{background:var(--panel2)}
+.pc .ic.bt{background:#1a2550;color:#7fa8ff}
+.hint{font-size:12px;color:var(--sub);line-height:1.5;margin:-2px 4px 6px}
+/* 연결 방식 표시: Wi-Fi/LAN 과 블루투스는 따로따로 카드 */
+.tag{font-style:normal;display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:6px;margin-right:6px;vertical-align:1px;background:#1b3a2a;color:#5fe39a}
+.tag.bt{background:#1a2550;color:#8fb3ff}
+.pc.btc{border-left:3px solid #3d5bd6}
+.pc.wfc{border-left:3px solid #1f8f52}
+.routes{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.rt{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;padding:6px 10px;border-radius:999px;background:var(--panel2);color:var(--sub);border:1px solid transparent}
+.rt i{width:7px;height:7px;border-radius:50%;background:#555}
+.rt.on{color:var(--text)}.rt.on i{background:var(--accent)}
+.rt.bt.on i{background:#5b8cff}
+.rt.off i{background:#6b4a4a}
+.rt.pref{border-color:#3b4256}
+.rt:active{background:#2a2f3a}
+.btCard{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--panel);border-radius:14px;padding:14px;margin-bottom:10px;border:1px dashed #2f3a52}
+.btCard b{display:block;font-size:15px}.btCard span{display:block;font-size:12.5px;color:var(--sub);margin-top:3px;line-height:1.5}
+#btH.scanning .spin{display:inline-block}
+.btCard .ic.bt{background:#1a2550;color:#7fa8ff}
+.pc .ic{width:42px;height:42px;border-radius:11px;background:#1b2a40;color:#8fc1ff;display:grid;place-items:center;font-size:20px;flex:none}
+.pc .tx{flex:1;min-width:0}
+.pc b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pc span{display:block;font-size:13px;color:var(--sub);margin-top:2px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#555;margin-right:6px;vertical-align:1px}
+.dot.on{background:var(--accent)}.dot.off{background:#6b4a4a}
+.pc .x{width:36px;height:36px;border-radius:50%;color:var(--sub);font-size:18px;flex:none}
+.pc .x:active{background:#2a2f3a}
+.pc .go{font-size:14px;font-weight:700;color:#000;background:var(--accent);border-radius:10px;padding:8px 14px;flex:none}
+.spin{width:14px;height:14px;border:2px solid #444;border-top-color:var(--accent);border-radius:50%;animation:sp .8s linear infinite;display:none}
+.scanning .spin{display:inline-block}
+@keyframes sp{to{transform:rotate(360deg)}}
+.msg{color:var(--sub);font-size:14px;line-height:1.65;background:var(--panel);border-radius:14px;padding:16px}
+.msg b{color:var(--text)}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:12px 16px 16px;background:linear-gradient(transparent,var(--bg) 30%);display:flex;gap:10px}
+.bar button{flex:1;background:var(--panel2);border-radius:12px;padding:14px 6px;font-size:15px;font-weight:600}
+.bar button:active{opacity:.8}
+#toast{position:fixed;left:16px;right:16px;bottom:92px;background:#2b3040;color:#fff;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.5;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
+#toast.show{opacity:1;transform:none}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:20px}
+.dlg.show{display:flex}
+.dlg .box{background:var(--panel);border-radius:16px;padding:18px;width:100%;max-width:380px}
+.dlg h3{margin:0 0 10px;font-size:17px}
+.dlg p{margin:0 0 12px;color:var(--sub);font-size:13px;line-height:1.5}
+.dlg input{width:100%;font:inherit;font-size:17px;padding:12px;border-radius:10px;border:1px solid #333a48;background:#0f1218;color:var(--text)}
+.dlg .row{display:flex;gap:10px;margin-top:14px}
+.dlg .row button{flex:1;padding:12px;border-radius:10px;background:var(--panel2);font-weight:600}
+.dlg .row button.pri{background:var(--accent);color:#000}
+</style>
+</head>
+<body>
+<div class="hd"><img src="icon.png" alt=""><h1>Mine 리모컨</h1><small id="ver"></small></div>
+
+<div id="savedBox" style="display:none"><h2>내 PC</h2><div id="saved"></div></div>
+<h2 id="foundH"><span>Wi-Fi/LAN에서 찾은 PC</span><i class="spin"></i></h2>
+<div id="found"></div>
+<div id="btBox" style="display:none"><h2 id="btH"><span>블루투스로 찾은 PC</span><i class="spin"></i></h2><div id="btFound"></div></div>
+<div id="help" class="msg" style="display:none"></div>
+
+<div class="bar"><button id="bScan">다시 찾기</button><button id="bQr">QR 찍기</button><button id="bIp">주소로 연결</button></div>
+<div id="toast"></div>
+<div class="dlg" id="dlg"><div class="box">
+  <h3>주소로 연결</h3>
+  <p>PC의 MinePCRemote 창에 보이는 주소(예: 192.168.0.10)를 넣어 주세요.</p>
+  <input id="ipIn" inputmode="decimal" placeholder="192.168.0.10" autocomplete="off">
+  <div class="row"><button id="dNo">취소</button><button class="pri" id="dOk">연결</button></div>
+</div></div>
+
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+const A = window.MRAndroid || {saved: () => '[]', scan(){}, probe(){}, open(){}, forget(){}, qr(){}, me: () => '', version: () => ''};
+const HAS_BT = typeof A.btState === 'function';
+let bt = {supported: false}, btFound = {}, btScanning = false, btDone = false;
+const BTI = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10-5 5V2l5 5L7 17"/></svg>';
+const isBt = (k) => String(k).startsWith('bt:');
+function btReady(){ return bt.supported && bt.perm && bt.on; }
+// 지금 블루투스로 이어진 PC (이어져 있으면 저절로 찾지 않음: 찾기가 연결을 흔들 수 있어서)
+const linkedAddr = () => { try { return typeof A.btLinked === 'function' ? A.btLinked() : ''; } catch(e){ return ''; } };
+const esc = (x) => String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const Q = new URLSearchParams(location.hash.slice(1));
+let saved = [], found = {}, alive = {}, autoOpen = Q.get('auto') === '1', scanDone = false;
+
+let tt;
+window.toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 4200); };
+
+function loadSaved(){
+  try { saved = JSON.parse(A.saved()) || []; } catch(e){ saved = []; }
+  saved.sort((a, b) => (b.last || 0) - (a.last || 0));
+}
+const unnamed = (n, k) => !n || n === k || n === '블루투스 PC';
+// 이미 연결해 본 PC(같은 이름, 열쇠 있음): 다른 방식으로도 번호 없이 바로 붙음
+// 같은 PC 이름인지 (앱 안 sameName 과 같은 규칙: 대소문자 무시, 블루투스 광고에서 잘린 이름은 6글자 이상 앞부분)
+function sameName(a, b){
+  if (unnamed(a, '') || unnamed(b, '')) return false;
+  a = String(a).trim().toLowerCase(); b = String(b).trim().toLowerCase();
+  if (a === b) return true;
+  const [sh, lo] = a.length < b.length ? [a, b] : [b, a];
+  return sh.length >= 6 && lo.startsWith(sh);
+}
+const knownName = (n) => !!n && saved.some(s => s.paired && sameName(s.name, n));
+const btAddrOf = (k) => String(k).slice(3);
+
+// 카드 하나 = 연결 방식 하나 (같은 PC라도 Wi-Fi/LAN 과 블루투스는 따로)
+function wifiCard(ip, name, status, cls, extra){
+  return `<div class="pc wfc" data-ip="${esc(ip)}" data-name="${esc(name)}"><div class="ic">🖥</div><div class="tx"><b>${esc(name || ip)}</b><span><i class="dot ${cls}"></i><em class="tag">Wi-Fi/LAN</em>${status}</span></div>${extra}</div>`;
+}
+function btCard(addr, name, status, cls, extra){
+  return `<div class="pc btc" data-bt="${esc(addr)}" data-name="${esc(name)}"><div class="ic bt">${BTI}</div><div class="tx"><b>${esc(name || '블루투스 PC')}</b><span><i class="dot ${cls}"></i><em class="tag bt">블루투스</em>${status}</span></div>${extra}</div>`;
+}
+// 블루투스 주소는 바뀔 수 있어서 이름이 같아도 같은 PC로 봄
+function linkedName(){ try { return A.btLinkedName ? A.btLinkedName() : ''; } catch(e){ return ''; } }
+function btStatus(addr, name){
+  const la = linkedAddr();
+  const lk = !!la && (la === addr || (!!name && sameName(linkedName(), name)));
+  const on = lk || !!btFound[addr] || (!!name && Object.values(btFound).some(f => sameName(f.name, name)));
+  const cls = on ? 'on' : (!btReady() || (!btScanning && btDone)) ? 'off' : '';
+  const txt = !btReady() ? '블루투스 꺼짐' : lk ? '이어져 있음' : on ? '가까이 있음' : btScanning ? '찾는 중' : btDone ? '안 보임 · 누르면 다시 찾아요' : '누르면 연결';
+  return [txt, cls];
+}
+
+function render(){
+  $('#savedBox').style.display = saved.length ? '' : 'none';
+  $('#saved').innerHTML = saved.map(p => {
+    const x = `<button class="x" data-x="${esc(p.ip)}" aria-label="지우기">✕</button>`;
+    if (isBt(p.ip)){
+      const [t, c] = btStatus(btAddrOf(p.ip), p.name);
+      return btCard(btAddrOf(p.ip), unnamed(p.name, p.ip) ? '' : p.name, t, c, x);
+    }
+    const st = alive[p.ip];
+    const t = (st === undefined ? '확인 중' : st ? '켜져 있음' : '찾을 수 없음') + ' · ' + esc(p.ip);
+    return wifiCard(p.ip, unnamed(p.name, p.ip) ? '' : p.name, t, st === undefined ? '' : st ? 'on' : 'off', x);
+  }).join('');
+  const savedIps = new Set(saved.map(p => p.ip));
+  const savedWifi = saved.filter(p => !isBt(p.ip));
+  const list = Object.values(found).filter(p => !savedIps.has(p.ip) && !savedWifi.some(s => sameName(s.name, p.name)));
+  $('#found').innerHTML = list.map(p => wifiCard(p.ip, p.name, esc(p.ip) + (knownName(p.name) ? ' · 번호 없이 바로' : ''), 'on', '<button class="go" tabindex="-1">연결</button>')).join('');
+  $('#foundH').style.display = list.length || !scanDone ? '' : 'none';
+  renderBt();
+  const h = $('#help');
+  if (scanDone && !list.length && !saved.some(p => alive[p.ip]) && !Object.keys(btFound).length && !btScanning && !linkedAddr()){
+    const me = A.me();
+    h.innerHTML = me
+      ? `PC를 찾지 못했어요.<br>· PC에서 <b>MinePCRemote</b>가 켜져 있는지 확인해 주세요 (작업 표시줄 오른쪽 아이콘).<br>· 폰과 PC가 <b>같은 Wi-Fi(공유기)</b>에 있어야 해요.<br>· 그래도 안 되면 [QR 찍기]나 [주소로 연결]을 써 보세요.<br><small>이 폰 주소: ${esc(me)}</small>`
+      : `Wi-Fi에 연결돼 있지 않아요.<br>PC와 같은 <b>Wi-Fi</b>에 연결한 뒤 [다시 찾기]를 눌러 주세요.`;
+    h.style.display = '';
+  } else h.style.display = 'none';
+}
+
+document.addEventListener('click', (e) => {
+  const x = e.target.closest('[data-x]');
+  if (x){
+    e.stopPropagation();
+    const p = saved.find(s => s.ip === x.dataset.x);
+    const how = isBt(x.dataset.x) ? '블루투스' : 'Wi-Fi/LAN';
+    const nm = p && !unnamed(p.name, p.ip) ? p.name : (isBt(x.dataset.x) ? '블루투스 PC' : x.dataset.x);
+    if (confirm(nm + ' (' + how + ')을(를) 목록에서 지울까요?\n다른 연결 방식으로 저장된 항목은 그대로 남아요.' + (isBt(x.dataset.x) && linkedAddr() === btAddrOf(x.dataset.x) ? '\n지금 이어진 블루투스 연결도 끊어요.' : ''))){ A.forget(x.dataset.x); delete alive[x.dataset.x]; loadSaved(); render(); }
+    return;
+  }
+  if (e.target.closest('#btPrep')){ A.btPrepare(); return; }
+  const c = e.target.closest('.pc');
+  if (c && c.dataset.bt){ autoOpen = false; A.btOpen(c.dataset.bt, c.dataset.name || ''); return; }
+  if (c){ autoOpen = false; A.open(c.dataset.ip, c.dataset.name || ''); }
+});
+
+window.mrFound = (p) => {
+  found[p.ip] = p;
+  if (saved.some(s => s.ip === p.ip)) alive[p.ip] = true;
+  render();
+};
+window.mrSaved = () => { loadSaved(); saved.forEach(p => { if (found[p.ip]) alive[p.ip] = true; }); render(); };
+window.mrScanDone = () => {
+  scanDone = true; document.body.classList.remove('scanning');
+  saved.forEach(p => { if (alive[p.ip] === undefined) alive[p.ip] = false; });
+  render();
+};
+window.mrNoWifi = () => {};
+window.mrProbe = (ip, o) => {
+  alive[ip] = !!o;
+  if (o && o.name){ const p = saved.find(s => s.ip === ip); if (p) p.name = o.name; }
+  render();
+  // 앱을 처음 열 때: 마지막에 쓴 PC가 켜져 있고 연결돼 있으면 바로 열기
+  if (autoOpen && o && o.paired && saved[0] && saved[0].ip === ip){ autoOpen = false; A.open(ip, o.name || ''); }
+};
+window.mrResume = () => { loadSaved(); saved.forEach(p => A.probe(p.ip)); if (HAS_BT){ const was = btReady(); try { bt = JSON.parse(A.btState()); } catch(e){} if (!was && btReady()) btScan(); } render(); };
+window.mrPause = () => {};
+
+function renderBt(){
+  const box = $('#btBox');
+  if (!HAS_BT || !bt.supported){ box.style.display = 'none'; return; }
+  box.style.display = '';
+  $('#btH').classList.toggle('scanning', btScanning);
+  if (!btReady()){
+    const why = !bt.perm ? '누르면 블루투스 권한(근처 기기)을 묻고 블루투스를 켜요.' : '누르면 블루투스를 켜요.';
+    $('#btFound').innerHTML = `<button class="btCard" id="btPrep"><div class="ic bt" style="width:42px;height:42px;border-radius:11px;display:grid;place-items:center;flex:none">${BTI}</div><div><b>블루투스로도 찾기</b><span>Wi-Fi가 없거나 다른 네트워크일 때도 PC에 붙어요. ${why}</span></div></button>`;
+    return;
+  }
+  const savedBt = saved.filter(p => isBt(p.ip));
+  const mine = new Set(savedBt.map(p => btAddrOf(p.ip)));
+  const dup = (n) => savedBt.some(s => sameName(s.name, n));
+  const list = Object.values(btFound).filter(p => !mine.has(p.addr) && !dup(p.name));
+  const ln = linkedName();
+  const la = linkedAddr();
+  if (la && !mine.has(la) && !btFound[la] && !dup(ln)) list.unshift({addr: la, name: ln});
+  let h = list.map(p => { const [t, c] = btStatus(p.addr, p.name); return btCard(p.addr, p.name, t + (knownName(p.name) ? ' · 번호 없이 바로' : ''), c, '<button class="go" tabindex="-1">연결</button>'); }).join('');
+  const nearSaved = [...mine].some(a => btFound[a] || la === a) || savedBt.some(s => Object.values(btFound).some(f => sameName(f.name, s.name)) || (la && sameName(ln, s.name)));
+  if (!list.length && btDone && !btScanning && !nearSaved) h = `<div class="msg" style="padding:12px 14px;font-size:13px">블루투스로 찾은 새 PC가 없어요. PC에서 MinePCRemote가 켜져 있고, PC에 블루투스가 있어야 해요.${bt.loc === false ? '<br>안드로이드 11 이하는 <b>위치(GPS)</b>를 켜야 찾을 수 있어요.' : ''}</div>`;
+  $('#btFound').innerHTML = h;
+}
+function btScan(){
+  if (!HAS_BT || !btReady()) return;
+  btFound = {}; btScanning = true; btDone = false; render(); A.btScan();
+}
+window.mrBtState = (st) => { bt = st || bt; render(); if (btReady() && !btScanning) btScan(); };
+window.mrBtFound = (p) => {
+  btFound[p.addr] = p;
+  render();
+  const s0 = saved[0];
+  if (autoOpen && s0 && isBt(s0.ip) && s0.ip.slice(3) === p.addr && s0.paired){ autoOpen = false; A.btOpen(p.addr, s0.name || ''); }
+};
+window.mrBtScanDone = () => { btScanning = false; btDone = true; render(); };
+window.mrBtConnecting = () => toast('블루투스로 연결하는 중… (몇 초 걸려요)');
+
+function scan(){
+  found = {}; scanDone = false; document.body.classList.add('scanning');
+  render(); A.scan();
+}
+$('#bScan').onclick = () => { autoOpen = false; saved.forEach(p => { delete alive[p.ip]; A.probe(p.ip); }); scan(); btScan(); };
+$('#bQr').onclick = () => { autoOpen = false; A.qr(); };
+$('#bIp').onclick = () => { autoOpen = false; $('#dlg').classList.add('show'); setTimeout(() => $('#ipIn').focus(), 50); };
+$('#dNo').onclick = () => $('#dlg').classList.remove('show');
+$('#dOk').onclick = () => {
+  let v = $('#ipIn').value.trim().replace(/^https?:\/\//, '').replace(/[:/].*$/, '');
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(v)){ toast('주소를 192.168.0.10 처럼 넣어 주세요'); return; }
+  $('#dlg').classList.remove('show'); A.open(v, '');
+};
+$('#ipIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#dOk').click(); });
+
+try { const v = A.version(); if (v) $('#ver').textContent = 'v' + v; } catch(e){}
+if (Q.get('msg')){ autoOpen = false; setTimeout(() => toast(Q.get('msg')), 200); history.replaceState(null, '', location.pathname); }
+loadSaved();
+saved.forEach(p => A.probe(p.ip));
+if (HAS_BT){ try { bt = JSON.parse(A.btState()); } catch(e){} }
+render();
+// 앱을 처음 열 때 마지막에 쓴 PC가 블루투스면 찾지 않고 바로 붙음 (주소를 알고 있으니)
+const last = saved[0];
+if (autoOpen && last && last.paired && isBt(last.ip) && btReady()){
+  autoOpen = false;
+  A.btOpen(last.ip.slice(3), last.name || '');
+} else if (linkedAddr()){
+  // 이미 블루투스로 이어져 있음 (PC 목록으로 돌아온 경우): 블루투스 찾기만 하지 않음 (연결을 흔들 수 있어서). Wi-Fi 찾기는 함
+  btDone = false;
+  scan();
+} else {
+  scan();
+  btScan();
+}
+</script>
+</body>
+</html>

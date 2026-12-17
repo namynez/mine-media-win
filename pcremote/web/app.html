@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mine 리모컨</title>
+<style>
+:root{--bg:#0e1014;--panel:#171a21;--panel2:#1d212a;--line:#262b36;--text:#e8eaee;--sub:#9aa1ad;--accent:#1ed760;--warn:#ff9b8a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+body{padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));min-height:100vh}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.hd{display:flex;align-items:center;gap:10px;margin:2px 0 16px}
+.hd h1{font-size:19px;margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hd .back{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--panel)}
+.chip{font-size:12px;padding:3px 9px;border-radius:12px;background:#16351f;color:#4ee38a;white-space:nowrap}
+.chip.off{background:var(--panel2);color:var(--sub)}
+.card{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:var(--panel);border-radius:16px;padding:16px;margin-bottom:12px}
+.card:active{background:var(--panel2)}
+.card .ic{width:48px;height:48px;border-radius:12px;display:grid;place-items:center;flex:none;font-size:24px}
+.card b{display:block;font-size:16px}
+.card span{display:block;font-size:13px;color:var(--sub);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .tx{flex:1;min-width:0}
+.card .ar{color:var(--sub);font-size:20px}
+.ic.pc{background:#1b2a40;color:#8fc1ff}.ic.mu{background:#16351f;color:#4ee38a}.ic.td{background:#3a1820;color:#ff6b8a}
+.now{background:var(--panel);border-radius:18px;padding:22px 16px;text-align:center;margin-bottom:14px}
+.now img{width:min(64vw,260px);aspect-ratio:1;object-fit:cover;border-radius:14px;background:var(--panel2);display:block;margin:0 auto 14px}
+.now.td img{aspect-ratio:16/9;width:min(84vw,360px)}
+.now .t{font-size:18px;font-weight:700;line-height:1.35}
+.now .s{font-size:14px;color:var(--sub);margin-top:4px}
+.ctl{display:flex;justify-content:center;align-items:center;gap:22px;margin-top:20px}
+.ctl button{width:64px;height:64px;border-radius:50%;background:var(--panel2);display:grid;place-items:center}
+.ctl button.pp{width:80px;height:80px;background:var(--text);color:#000}
+.ctl svg{width:30px;height:30px;fill:currentColor}.ctl .pp svg{width:38px;height:38px}
+.ctl button:active{transform:scale(.95)}
+.acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:10px}
+.acts button{background:var(--panel);border-radius:12px;padding:14px 8px;font-size:15px;font-weight:600}
+.acts button.pri{background:var(--accent);color:#000}
+.acts button.dan{color:var(--warn)}
+.acts button:active{opacity:.8}
+.msg{color:var(--sub);font-size:14px;line-height:1.6;text-align:center;padding:26px 10px}
+.err{background:#2a1a1a;color:var(--warn);border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:12px;display:none}
+.busy{opacity:.5;pointer-events:none}
+.via{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--sub);margin-top:3px}
+.via i{width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.via.bt{color:#8fb3ff}.via.bt i{background:#5b8cff}
+.hd .nm{flex:1;min-width:0}.hd .nm h1{flex:none}
+.pcs{font-size:13px;font-weight:600;padding:8px 12px;border-radius:10px;background:var(--panel);white-space:nowrap}
+.pcs:active{background:var(--panel2)}
+</style>
+</head>
+<body>
+<div id="v"></div>
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+const esc = (x) => String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ICON = {
+  prev: '<svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>',
+  next: '<svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>',
+  back: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>',
+};
+let D = null, T = null, busy = false;
+// Mine 리모컨 앱(1.0.1~)이면 [PC 목록]: 앱의 PC 고르기 화면으로
+const HOME_OK = !!(window.MRAndroid && typeof MRAndroid.home === 'function');
+// 어떤 길로 붙었는지: 앱의 블루투스 중계는 폰 안의 127.0.0.1로 들어옴
+const VIA_BT = location.hostname === '127.0.0.1';
+const VIA = VIA_BT ? '<span class="via bt"><i></i>블루투스로 연결됨</span>' : '<span class="via"><i></i>Wi-Fi로 연결됨 · ' + location.hostname + '</span>';
+const page = () => (location.hash || '').slice(1);
+async function load(){
+  try { const r = await fetch('/api/app/apps', {cache: 'no-store'}); if (r.status === 401){ location.href = '/pair'; return; } D = await r.json(); }
+  catch(e){ D = D || {apps: []}; }
+  if (!busy) render();
+}
+function app(id){ return (D && D.apps || []).find(a => a.id === id); }
+function status(a){
+  if (!a || !a.installed) return '이 PC에 설치돼 있지 않아요';
+  if (!a.running) return '꺼져 있어요';
+  if (a.title) return (a.playing ? '재생 중 · ' : '멈춤 · ') + a.title;
+  return a.min ? '켜져 있어요 (창 내림)' : '켜져 있어요';
+}
+function render(){
+  const p = page(), v = $('#v');
+  if (p === 'music' || p === 'tubedeck') return renderApp(p);
+  const mu = app('music'), td = app('tubedeck');
+  v.innerHTML = `<div class="hd"><div class="nm"><h1>${esc((D && D.pc) || 'PC')}</h1>${VIA}</div>${HOME_OK ? '<button class="pcs" id="bPcs">🖥 PC 목록</button>' : '<span class="chip">연결됨</span>'}</div>
+    <button class="card" id="goPc"><div class="ic pc">🖱</div><div class="tx"><b>PC 리모컨</b><span>터치패드·키보드·미디어·전원</span></div><div class="ar">›</div></button>
+    ${mu && mu.installed ? `<button class="card" id="goMu"><div class="ic mu">♪</div><div class="tx"><b>MineMusic</b><span>${esc(status(mu))}</span></div><div class="ar">›</div></button>` : ''}
+    ${td && td.installed ? `<button class="card" id="goTd"><div class="ic td">▶</div><div class="tx"><b>TubeDeck</b><span>${esc(status(td))}</span></div><div class="ar">›</div></button>` : ''}
+    ${D && !(mu && mu.installed) && !(td && td.installed) ? '<div class="msg">이 PC에 MineMusic·TubeDeck이 설치돼 있지 않아요.</div>' : ''}`;
+  $('#goPc').onclick = () => { try { sessionStorage.setItem('fromApp', '1'); } catch(e){} location.href = '/'; };
+  if ($('#bPcs')) $('#bPcs').onclick = () => { try { MRAndroid.home(); } catch(e){} };
+  if ($('#goMu')) $('#goMu').onclick = () => { location.hash = 'music'; };
+  if ($('#goTd')) $('#goTd').onclick = () => { location.hash = 'tubedeck'; };
+}
+function renderApp(id){
+  const a = app(id) || {id, name: id === 'music' ? 'MineMusic' : 'TubeDeck'}, v = $('#v');
+  const on = !!a.running;
+  let body = '';
+  if (!a.installed && !on) body = `<div class="msg">${esc(a.name)}이(가) 이 PC에 설치돼 있지 않아요.</div>`;
+  else if (!on) body = `<div class="msg">${esc(a.name)}이(가) 꺼져 있어요.<br>[실행]을 누르면 PC에서 켜져요.</div>`;
+  else body = `<div class="now${id === 'tubedeck' ? ' td' : ''}">
+      ${a.thumb ? `<img src="${esc(a.thumb)}" alt="" onerror="this.style.visibility='hidden'">` : ''}
+      <div class="t">${esc(a.title || (id === 'music' ? '재생 중인 곡이 없어요' : '보고 있는 영상이 없어요'))}</div>
+      ${a.sub ? `<div class="s">${esc(a.sub)}</div>` : ''}
+      <div class="ctl"><button data-a="prev" aria-label="이전">${ICON.prev}</button><button class="pp" data-a="toggle" aria-label="${a.playing ? '멈춤' : '재생'}">${a.playing ? ICON.pause : ICON.play}</button><button data-a="next" aria-label="다음">${ICON.next}</button></div></div>`;
+  const acts = !a.installed && !on ? '' : on
+    ? `<button data-a="front">${a.min ? 'PC에 띄우기' : '앞으로'}</button><button data-a="minimize">최소화</button><button class="dan" data-a="quit">종료</button>`
+    : `<button class="pri" data-a="launch">실행</button>`;
+  v.innerHTML = `<div class="hd"><button class="back" id="bk" aria-label="뒤로">${ICON.back}</button><h1>${esc(a.name)}</h1><span class="chip${on ? '' : ' off'}">${on ? (a.playing ? '재생 중' : '켜짐') : '꺼짐'}</span></div>
+    <div class="err" id="er"></div>${body}<div class="acts">${acts}</div>`;
+  $('#bk').onclick = () => { if (history.length > 1) history.back(); else location.hash = ''; };
+  v.querySelectorAll('button[data-a]').forEach(b => b.onclick = () => act(id, b.dataset.a, b));
+}
+async function act(id, a, btn){
+  if (a === 'quit' && !confirm((app(id) || {}).name + '을(를) 끌까요?')) return;
+  busy = true; const v = $('#v'); v.classList.add('busy');
+  if (btn && a === 'launch') btn.textContent = '켜는 중…';
+  let j = {};
+  try { const r = await fetch('/api/app/do', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({App: id, Act: a})}); j = await r.json(); } catch(e){ j = {error: 'PC와 연결이 끊겼어요'}; }
+  busy = false; v.classList.remove('busy');
+  if (j.error){ render(); const e = $('#er'); if (e){ e.textContent = j.error; e.style.display = 'block'; } return; }
+  if (D && D.apps){ const i = D.apps.findIndex(x => x.id === id); if (i >= 0) D.apps[i] = j; }
+  render();
+  setTimeout(load, 700);
+}
+addEventListener('hashchange', render);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+load(); T = setInterval(() => { if (!document.hidden) load(); }, 2000);
+</script>
+</body>
+</html>

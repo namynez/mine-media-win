@@ -1,0 +1,50 @@
+# XcodeGen 설정: GitHub Actions(맥)에서 xcodegen generate 로 TubeDeck.xcodeproj 를 만듦
+name: TubeDeck
+options:
+  bundleIdPrefix: com.octopusy
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  TubeDeck:
+    type: application
+    platform: iOS
+    sources:
+      - path: TubeDeck
+        excludes: ["Bridging-Header.h"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.octopusy.tubedeck
+        PRODUCT_NAME: TubeDeck
+        MARKETING_VERSION: "1.0.30"
+        CURRENT_PROJECT_VERSION: "32"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: TubeDeck/Bridging-Header.h
+        HEADER_SEARCH_PATHS: $(PROJECT_DIR)/build
+        LIBRARY_SEARCH_PATHS: $(PROJECT_DIR)/build
+        OTHER_LDFLAGS: ["-ltubedeck", "-lresolv", "-framework", "Security", "-framework", "CoreFoundation", "-framework", "SystemConfiguration"]
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_BITCODE: NO
+        DEAD_CODE_STRIPPING: YES
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+    info:
+      path: TubeDeck/Info.plist
+      properties:
+        CFBundleDisplayName: TubeDeck
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        UIRequiresFullScreen: true # 아이패드에서 전체보기 때 가로로 돌리려면 필요 (화면 분할은 안 됨)
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: 같은 Wi-Fi의 PC·폰과 TubeDeck 기록을 주고받을 때 써요.
+        NSCameraUsageDescription: PC의 TubeDeck 로그인 QR을 찍을 때 써요.
+        NSPhotoLibraryAddUsageDescription: 영상의 장면을 사진 앱에 저장할 때 써요.

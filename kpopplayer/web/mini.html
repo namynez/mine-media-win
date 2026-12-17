@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" type="image/png" href="/icon.png">
+<title>KCP-MINI 미니 플레이어</title>
+<style>
+  :root{--accent:#2ee07a;--W:400px;--H:120px}
+  *{box-sizing:border-box}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#11141a;color:#fff;
+    font-family:"Pretendard","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}
+  svg{fill:currentColor;display:block}
+
+  .w{position:relative;width:var(--W);height:var(--H);display:flex;overflow:hidden;cursor:grab;background:#11141a}
+  .w.drag{cursor:grabbing}
+  .bg{position:absolute;inset:-40px;background:#151820 center/cover no-repeat;filter:blur(26px) brightness(.45) saturate(1.6);transform:scale(1.15);transition:background-image .6s}
+  .shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,.05),rgba(0,0,0,.35));pointer-events:none}
+  .frame{position:absolute;inset:0;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);pointer-events:none;z-index:5}
+
+  .art{position:relative;flex:none;width:var(--H);height:var(--H);background:#1d2129;overflow:hidden;color:#4b515d;font-size:34px;display:flex;align-items:center;justify-content:center}
+  .art img{width:100%;height:100%;object-fit:cover;display:block;-webkit-user-drag:none}
+  .art::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 70%,rgba(0,0,0,.25))}
+  .art .eq{position:absolute;left:8px;bottom:9px;display:flex;gap:2px;align-items:flex-end;height:12px;z-index:2;opacity:0;transition:opacity .3s}
+  .art .eq i{width:3px;background:var(--accent);border-radius:1px;animation:eq 1s ease-in-out infinite}
+  .art .eq i:nth-child(2){animation-delay:-.35s}.art .eq i:nth-child(3){animation-delay:-.7s}
+  .playing .art .eq{opacity:1}
+  @keyframes eq{0%,100%{height:3px}50%{height:12px}}
+
+  .body{position:relative;flex:1;min-width:0;padding:10px 12px 12px 14px;display:flex;flex-direction:column}
+  .tw{overflow:hidden;white-space:nowrap;margin-right:50px;-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent)}
+  .t{display:inline-block;font-size:14.5px;font-weight:800;letter-spacing:-.2px;padding-right:20px}
+  .t.marq{animation:marq var(--dur,8s) ease-in-out infinite alternate}
+  @keyframes marq{0%,18%{transform:translateX(0)}82%,100%{transform:translateX(calc(-1 * var(--dist)))}}
+  .a{margin-top:2px;font-size:12px;color:rgba(255,255,255,.68);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ly{margin-top:5px;font-size:12.5px;color:#cdf9de;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:17px;transition:opacity .25s}
+  .ly.dim{color:rgba(255,255,255,.45)}
+  .row{margin-top:auto;display:flex;align-items:center;gap:4px}
+  .btn{width:30px;height:30px;border-radius:50%;color:rgba(255,255,255,.85);transition:background .15s,transform .15s}
+  .btn:hover{background:rgba(255,255,255,.13);color:#fff}
+  .btn svg{width:19px;height:19px}
+  .play{width:34px;height:34px;background:#fff;color:#0b0d11;margin:0 2px}
+  .play:hover{background:#fff;color:#0b0d11;transform:scale(1.07)}
+  .play svg{width:20px;height:20px}
+  .btn.on{color:var(--accent)}
+  #bRep{position:relative}#bRep .r1{display:none;position:absolute;right:4px;bottom:3px;font-style:normal;font-size:8.5px;font-weight:800;color:var(--accent)}
+  #bRep.one .r1{display:block}
+  .w.radio #bShuf,.w.radio #bRep{opacity:.22;pointer-events:none}
+  .time{margin-left:auto;font-size:11.5px;color:rgba(255,255,255,.68);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+  .win{position:absolute;top:7px;right:7px;display:flex;gap:2px;opacity:0;transition:opacity .2s;z-index:6}
+  .w:hover .win{opacity:1}
+  .win button{width:22px;height:22px;border-radius:6px;color:rgba(255,255,255,.75);background:rgba(0,0,0,.25)}
+  .win button:hover{color:#fff;background:rgba(255,255,255,.18)}
+  .win .x:hover{background:#c42b1c}
+  .win svg{width:14px;height:14px}
+
+  .prog{position:absolute;left:0;right:0;bottom:0;height:10px;z-index:4;display:flex;align-items:flex-end;cursor:default}
+  .prog.can{cursor:pointer}
+  .prog .tr{position:relative;width:100%;height:3px;background:rgba(255,255,255,.14);transition:height .15s}
+  .prog.can:hover .tr{height:5px}
+  .prog .pg{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--accent);transition:width .26s linear}
+
+  /* 소리 그래프: 곡 정보 뒤에 은은하게 */
+  .viz{position:absolute;left:var(--H);right:0;top:0;bottom:3px;width:calc(var(--W) - var(--H));height:calc(var(--H) - 3px);z-index:1;pointer-events:none;opacity:.42}
+  .body{z-index:2}
+  /* 투명도 조절 막대 */
+  .alp{position:absolute;right:7px;top:34px;z-index:8;display:none;align-items:center;gap:8px;padding:6px 10px;border-radius:14px;background:rgba(10,12,16,.82);box-shadow:0 0 0 1px rgba(255,255,255,.12);font-size:11.5px;color:rgba(255,255,255,.85)}
+  .alp.on{display:flex}
+  .alp input{width:120px;accent-color:var(--accent);cursor:pointer}
+  .alp b{min-width:30px;text-align:right;font-weight:600}
+  .toast{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.7);padding:6px 12px;border-radius:16px;font-size:12px;
+         opacity:0;transition:opacity .2s;pointer-events:none;z-index:7;display:flex;gap:6px;align-items:center}
+  .toast.show{opacity:1}
+  .dot{width:10px;height:10px;border:2px solid rgba(255,255,255,.25);border-top-color:var(--accent);border-radius:50%;animation:sp .9s linear infinite;flex:none}
+  @keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="w" id="w">
+  <div class="bg" id="bg"></div>
+  <div class="shade"></div>
+  <canvas class="viz" id="viz"></canvas>
+  <div class="art" id="art" >♪<div class="eq"><i></i><i></i><i></i></div></div>
+  <div class="body">
+    <div class="tw" id="tw"><span class="t" id="t">연결 중…</span></div>
+    <div class="a" id="a"></div>
+    <div class="ly" id="ly"></div>
+    <div class="row">
+      <button class="btn" id="bPrev" title="이전 곡"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+      <button class="btn play" id="bPlay" title="재생/일시정지"><svg viewBox="0 0 24 24" id="pi"><path d="M8 5v14l11-7z"/></svg></button>
+      <button class="btn" id="bNext" title="다음 곡"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+      <button class="btn" id="bShuf" title="셔플"><svg viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M10.6 9.2 5.4 4 4 5.4l5.2 5.2 1.4-1.4ZM14.5 4l2 2L4 18.6 5.4 20 18 7.5l2 2V4h-5.5Zm.3 9.4-1.4 1.4 3.1 3.1-2 2H20v-5.5l-2 2-3.2-3Z"/></svg></button>
+      <button class="btn" id="bRep" title="반복"><svg viewBox="0 0 24 24" style="width:17px;height:17px"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg><i class="r1">1</i></button>
+      <div class="time" id="time">0:00 / 0:00</div>
+    </div>
+  </div>
+  <div class="win">
+    <button id="bViz" title="그래프 모양 바꾸기"><svg viewBox="0 0 24 24"><path d="M4 20h2V10H4zm5 0h2V4H9zm5 0h2v-7h-2zm5 0h2V8h-2z"/></svg></button>
+    <button id="bAlpha" title="투명도 (마우스를 올리면 잠깐 불투명)"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 1 0-14z"/></svg></button>
+    <button id="bRestore" title="원래 창으로"><svg viewBox="0 0 24 24"><path d="M5 5h6v2H7v4H5V5zm14 14h-6v-2h4v-4h2v6zM13 5h6v6h-2V7h-4V5zM5 13h2v4h4v2H5v-6z"/></svg></button>
+    <button id="bClose" title="작업 표시줄로 내리기 (음악은 계속 재생, 작업 표시줄 아이콘을 누르면 다시 열림)"><svg viewBox="0 0 24 24"><path d="M5 17h14v2.2H5z"/></svg></button>
+  </div>
+  <div class="alp" id="alp">투명<input type="range" id="alpR" min="0" max="70" step="5" value="0"><b id="alpV">0%</b></div>
+  <div class="prog" id="prog"><div class="tr"><div class="pg" id="pg"></div></div></div>
+  <div class="frame"></div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const W = 400, H = 120;
+const bc = new BroadcastChannel('kcp');
+let st = null, lastMsg = 0, lastTitle = null, lastArt = null;
+const fmt = s => { if(!isFinite(s) || s < 0) s = 0; s = Math.floor(s); return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); };
+const send = (c, v) => bc.postMessage({type:'cmd', c, v});
+const api = (p) => fetch(p, {method:'POST'}).catch(() => {});
+
+/* ---------- 창 크기/모양 정보를 프로그램에 알림 ---------- */
+let lastMetrics = '';
+function reportMetrics(){
+  // 창 테두리 두께만 알리고, 값이 바뀌었을 때만 보냄 (창 크기 조정 ↔ 보고가 반복되며 깜빡이지 않게)
+  const m = JSON.stringify({dpr: devicePixelRatio || 1, dw: Math.max(0, outerWidth - innerWidth), dh: Math.max(0, outerHeight - innerHeight), w: W, h: H});
+  const key = (devicePixelRatio || 1) + '|' + W + '|' + H;   // 배율·크기가 바뀔 때만 (테두리 값의 작은 흔들림은 무시)
+  if (key === lastMetrics) return;
+  lastMetrics = key;
+  fetch('/api/mini/metrics', {method:'POST', headers:{'Content-Type':'application/json'}, body: m}).catch(() => { lastMetrics = ''; });
+}
+reportMetrics(); setTimeout(reportMetrics, 600);
+let rt = null; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(reportMetrics, 500); });
+
+/* ---------- 상태 표시 ---------- */
+function setArt(srcs){
+  const key = (srcs || []).join('|');
+  if (key === lastArt) return; lastArt = key;
+  const box = $('art'); box.querySelectorAll('img').forEach(i => i.remove());
+  box.firstChild && box.firstChild.nodeType === 3 && (box.firstChild.textContent = srcs && srcs.length ? '' : '♪');
+  $('bg').style.backgroundImage = '';
+  if (!srcs || !srcs.length) return;
+  const img = document.createElement('img'); img.referrerPolicy = 'no-referrer'; img.alt = '';
+  let k = 0;
+  img.onload = () => { $('bg').style.backgroundImage = 'url("' + img.src.replace(/"/g,'') + '")'; };
+  img.onerror = () => { k++; if (k < srcs.length) img.src = srcs[k]; else { img.remove(); box.firstChild.textContent = '♪'; } };
+  img.src = srcs[0];
+  box.insertBefore(img, box.querySelector('.eq'));
+}
+function setTitle(t){
+  if (t === lastTitle) return; lastTitle = t;
+  const el = $('t'); el.textContent = t; el.classList.remove('marq');
+  requestAnimationFrame(() => {
+    const over = el.scrollWidth - $('tw').clientWidth;
+    if (over > 4){ el.style.setProperty('--dist', over + 'px'); el.style.setProperty('--dur', Math.max(4, over / 25) + 's'); el.classList.add('marq'); }
+  });
+}
+function render(s){
+  st = s; lastMsg = Date.now();
+  setTitle(s.title || '재생 대기 중');
+  $('a').textContent = (s.artist || '') + (s.rank ? '  ·  ' + s.rank + '위' : '');
+  const ly = $('ly');
+  if (s.status){ ly.innerHTML = '<span style="display:inline-flex;gap:6px;align-items:center"><span class="dot"></span></span>'; ly.firstChild.appendChild(document.createTextNode(s.status)); ly.className = 'ly dim'; }
+  else if (s.lyric){ if (ly.textContent !== s.lyric){ ly.textContent = s.lyric; } ly.className = 'ly'; }
+  else { ly.textContent = s.album ? '♪ ' + s.album : ''; ly.className = 'ly dim'; }
+  setArt(s.srcs);
+  $('w').classList.toggle('playing', !!s.playing);
+  $('pi').innerHTML = s.playing ? '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>';
+  $('w').classList.toggle('radio', !!s.radio);
+  $('time').textContent = s.radio ? '실시간' : fmt(s.t) + ' / ' + fmt(s.d);
+  $('pg').style.width = s.d > 0 ? Math.min(100, s.t / s.d * 100) + '%' : '0';
+  $('prog').classList.toggle('can', !!s.seek);
+  $('bShuf').classList.toggle('on', !!s.shuffle);
+  const rp = s.repeat || 'all';
+  $('bRep').classList.toggle('on', rp !== 'off'); $('bRep').classList.toggle('one', rp === 'one');
+  $('bRep').title = rp === 'one' ? '반복: 한 곡' : rp === 'off' ? '반복: 안 함' : '반복: 목록';
+  const dt = 'KCP-MINI ' + (s.title || ''); if (document.title !== dt) document.title = dt;
+}
+bc.onmessage = e => {
+  if (!e.data) return;
+  if (e.data.type === 'state') render(e.data.s);
+  else if (e.data.type === 'lv') Viz.feed(e.data.l, e.data.c);
+};
+bc.postMessage({type:'hello'});
+setInterval(() => { if (Date.now() - lastMsg > 4000){ bc.postMessage({type:'hello'}); if (Date.now() - lastMsg > 8000) { setTitle('메인 창과 연결 중…'); } } }, 2000);
+
+/* ---------- 조작 ---------- */
+const stop = e => e.stopPropagation();
+['bPrev','bPlay','bNext','bShuf','bRep','bRestore','bClose','bViz','bAlpha','alp','prog'].forEach(id => $(id).addEventListener('pointerdown', stop));
+$('bPlay').onclick = () => send('toggle');
+$('bNext').onclick = () => send('next');
+$('bPrev').onclick = () => send('prev');
+$('bShuf').onclick = () => send('shuffle');
+$('bRep').onclick = () => { if (st && st.radio) return; send('repeat'); setTimeout(() => { if (st) toast(st.repeat === 'one' ? '한 곡 반복' : st.repeat === 'off' ? '반복 안 함' : '목록 반복'); }, 150); };
+$('bRestore').onclick = () => api('/api/mini/restore');
+$('bClose').onclick = () => api('/api/mini/hide');
+// 버튼이 아닌 곳을 더블클릭하면 원래 창으로 (끌어서 옮기기가 마우스를 잡고 있어 창 전체에서 받음)
+$('w').addEventListener('dblclick', e => { if (!e.target.closest('button, .prog')) api('/api/mini/restore'); });
+$('prog').addEventListener('click', e => {
+  if (!st || !st.seek) return;
+  const r = $('prog').getBoundingClientRect();
+  send('seek', Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)));
+});
+let tt = null;
+function toast(html){ const t = $('toast'); t.innerHTML = html; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 900); }
+addEventListener('wheel', e => {
+  e.preventDefault();
+  send('vol', e.deltaY < 0 ? 5 : -5);
+  setTimeout(() => { if (st) toast('🔊 ' + Math.round(st.vol) + '%'); }, 60);
+}, {passive:false});
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space'){ e.preventDefault(); send('toggle'); }
+  else if (e.code === 'ArrowRight') send(e.ctrlKey ? 'next' : 'fwd');
+  else if (e.code === 'ArrowLeft') send(e.ctrlKey ? 'prev' : 'back');
+  else if (e.code === 'Escape') api('/api/mini/restore');
+});
+
+/* ---------- 끌어서 옮기기 ---------- */
+let drag = null, moving = false, pend = null;
+async function pushMove(save){
+  if (moving && !save) return;
+  if (!pend) return;
+  moving = true;
+  const p = pend; pend = null;
+  await fetch('/api/mini/move?x=' + p.x + '&y=' + p.y + (save ? '&save=1' : ''), {method:'POST'}).catch(() => {});
+  moving = false;
+  if (pend) pushMove(false);
+}
+$('w').addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  // 누르는 즉시 끌기 상태 시작. 창의 현재 위치는 서버에서 받아오되, 그 사이 버튼을 떼면 아무것도 하지 않음
+  const d = {sx: e.screenX, sy: e.screenY, id: e.pointerId, base: null, moved: false, last: null};
+  drag = d;
+  try { $('w').setPointerCapture(e.pointerId); } catch(_){}
+  fetch('/api/mini/dragstart', {method:'POST'}).then(r => r.json()).then(r => { if (drag === d) d.base = r; }).catch(() => {});
+});
+$('w').addEventListener('pointermove', e => {
+  if (!drag) return;
+  if ((e.buttons & 1) === 0){ endDrag(e); return; }   // 버튼을 이미 뗐으면 끌기 종료
+  const dpr = devicePixelRatio || 1;
+  const dx = Math.round((e.screenX - drag.sx) * dpr), dy = Math.round((e.screenY - drag.sy) * dpr);
+  if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4 * dpr) return;   // 살짝 흔들린 건 무시 (클릭/더블클릭)
+  if (!drag.base) return;
+  drag.moved = true;
+  $('w').classList.add('drag');
+  pend = {x: drag.base.x + dx, y: drag.base.y + dy}; drag.last = pend;
+  pushMove(false);
+});
+function endDrag(e){
+  try { $('w').releasePointerCapture(e.pointerId); } catch(_){}
+  if (!drag) return;
+  $('w').classList.remove('drag');
+  const d = drag; drag = null;
+  if (d.moved && d.last){ pend = d.last; pushMove(true); }   // 놓은 위치 저장
+}
+$('w').addEventListener('pointerup', endDrag);
+$('w').addEventListener('pointercancel', endDrag);
+
+/* ---------- 소리 그래프 (메인 창이 보내 주는 소리 크기로) ---------- */
+const Viz = {
+  KINDS: ['막대', '바닥 막대', '물결선', '산 모양', '점', '거울 물결', '그래프 끔'],
+  kind: +(localStorage.getItem('miniViz') || 0) || 0, L: null, lv: new Float32Array(32), col: ['#9be7ff', '#c3a8ff'], at: 0, raf: 0,
+  feed(l, c){ this.L = l; if (c) this.col = c; this.at = performance.now(); if (!this.raf && this.kind < 6) this.raf = requestAnimationFrame(() => this.draw()); },
+  next(){ this.kind = (this.kind + 1) % this.KINDS.length; localStorage.setItem('miniViz', this.kind); toast(this.KINDS[this.kind]); if (this.kind === 6) this.clear(); },
+  clear(){ const cv = $('viz'), c = cv.getContext('2d'); c.clearRect(0, 0, cv.width, cv.height); },
+  draw(){
+    this.raf = 0;
+    if (this.kind === 6) return this.clear();
+    const fresh = performance.now() - this.at < 400;
+    const cv = $('viz'), dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+    if (!W || !H) return;
+    if (cv.width !== W || cv.height !== H){ cv.width = W; cv.height = H; }
+    const N = this.lv.length, L = this.L || [];
+    let alive = false;
+    for (let i = 0; i < N; i++){
+      const f = i * (L.length - 1) / (N - 1), a = Math.floor(f), t = f - a;
+      const v = fresh && L.length ? (L[a] || 0) * (1 - t) + (L[Math.min(L.length - 1, a + 1)] || 0) * t : 0;
+      this.lv[i] = v > this.lv[i] ? v : this.lv[i] * 0.84 + v * 0.16;
+      if (this.lv[i] > 0.01) alive = true;
+    }
+    const c = cv.getContext('2d'); c.clearRect(0, 0, W, H);
+    const g = c.createLinearGradient(0, 0, W, 0); g.addColorStop(0, this.col[0]); g.addColorStop(1, this.col[1]);
+    c.fillStyle = g; c.strokeStyle = g; c.lineJoin = c.lineCap = 'round';
+    const lv = this.lv, pad = 4 * dpr, mid = H / 2;
+    const rr = (x, y, w, h, r) => { c.beginPath(); if (c.roundRect) c.roundRect(x, y, w, h, r); else c.rect(x, y, w, h); c.fill(); };
+    const pts = (amp, base, dir) => { const p = []; for (let i = 0; i < N; i++) p.push([i / (N - 1) * W, base + dir * Math.max(1.5 * dpr, lv[i] * amp)]); return p; };
+    const curve = (p) => { c.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++){ const mx = (p[i-1][0] + p[i][0]) / 2, my = (p[i-1][1] + p[i][1]) / 2; c.quadraticCurveTo(p[i-1][0], p[i-1][1], mx, my); } c.lineTo(p[p.length-1][0], p[p.length-1][1]); };
+    switch (this.kind){
+      case 0: { const gap = 4 * dpr, bw = (W - gap * (N - 1)) / N; for (let i = 0; i < N; i++){ const h = Math.max(3 * dpr, lv[i] * (H - pad * 2)); rr(i * (bw + gap), mid - h / 2, bw, h, bw / 2); } break; }
+      case 1: { const gap = 3 * dpr, bw = (W - gap * (N - 1)) / N; for (let i = 0; i < N; i++){ const h = Math.max(2 * dpr, lv[i] * (H - pad)); rr(i * (bw + gap), H - h, bw, h, 2 * dpr); } break; }
+      case 2: { c.lineWidth = 2.4 * dpr; c.beginPath(); curve(pts(H - pad * 2, H - pad, -1)); c.stroke(); break; }
+      case 3: { c.beginPath(); c.moveTo(0, H); curve(pts(H - pad * 2, H, -1)); c.lineTo(W, H); c.closePath(); c.globalAlpha = .6; c.fill(); c.globalAlpha = 1; break; }
+      case 4: { const rows = 8, cw = W / N, ch = H / rows, r = Math.min(cw, ch) * .3; for (let i = 0; i < N; i++){ const on = Math.round(lv[i] * rows); for (let k = 0; k < rows; k++){ c.globalAlpha = k < on ? 1 : .1; c.beginPath(); c.arc(i * cw + cw / 2, H - k * ch - ch / 2, r, 0, 7); c.fill(); } } c.globalAlpha = 1; break; }
+      case 5: { const amp = mid - pad; c.beginPath(); curve(pts(amp, mid, -1)); const q = pts(amp, mid, 1).reverse(); for (const [x, y] of q) c.lineTo(x, y); c.closePath(); c.globalAlpha = .5; c.fill(); c.globalAlpha = 1; break; }
+    }
+    if (fresh || alive) this.raf = requestAnimationFrame(() => this.draw());
+  },
+};
+$('bViz').onclick = () => Viz.next();
+// 재생 중이고 미니 창이 보일 때만 메인 창에 소리 크기를 달라고 함
+setInterval(() => { if (!document.hidden && st && st.playing && Viz.kind < 6) bc.postMessage({type:'lvOn'}); }, 1000);
+
+/* ---------- 투명도 ---------- */
+// 반쪽 원 버튼 → 막대로 바로 조절 (끄는 동안 바로 보임). 다 맞추고 마우스를 치우면 그 투명도, 다시 올리면 잠깐 선명
+let alpha = 100, alpT = 0, alpHide = 0, alpSent = 0;
+const alpShow = (v) => { $('alpR').value = 100 - v; $('alpV').textContent = (100 - v) + '%'; };
+fetch('/api/settings').then(r => r.json()).then(s => { alpha = s.miniAlpha || 100; alpShow(alpha); }).catch(() => {});
+const alpSend = (save) => { fetch('/api/mini/alpha?v=' + alpha + (save ? '' : '&save=0'), {method:'POST'}).catch(() => {}); };
+const alpKeep = () => { clearTimeout(alpHide); alpHide = setTimeout(() => { $('alp').classList.remove('on'); }, 3500); };
+$('bAlpha').onclick = () => { const on = !$('alp').classList.contains('on'); $('alp').classList.toggle('on', on); if (on){ alpShow(alpha); alpSend(false); alpKeep(); } };
+$('alpR').addEventListener('input', () => {
+  alpha = 100 - +$('alpR').value; alpShow(alpha); alpKeep();
+  const now = Date.now(); clearTimeout(alpT);
+  if (now - alpSent > 60){ alpSent = now; alpSend(false); } else alpT = setTimeout(() => { alpSent = Date.now(); alpSend(false); }, 60);
+});
+$('alpR').addEventListener('change', () => { alpSend(true); alpKeep(); });
+$('alp').addEventListener('wheel', e => { e.preventDefault(); e.stopPropagation(); $('alpR').value = Math.max(0, Math.min(70, +$('alpR').value + (e.deltaY < 0 ? 5 : -5))); $('alpR').dispatchEvent(new Event('input')); $('alpR').dispatchEvent(new Event('change')); }, {passive:false});
+</script>
+</body>
+</html>

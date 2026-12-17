@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 앱 안의 TubeDeck 엔진(127.0.0.1)과, 로그인을 넘겨받을 때 같은 집 Wi-Fi의 PC(사설 주소)와는 http로 통신
+     (PC에서 받는 로그인 정보는 QR 속 열쇠로 암호화되어 있음) -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

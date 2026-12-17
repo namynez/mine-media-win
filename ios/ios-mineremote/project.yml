@@ -1,0 +1,45 @@
+# XcodeGen 설정: GitHub Actions(맥)에서 xcodegen generate 로 MineRemote.xcodeproj 를 만듦
+name: MineRemote
+options:
+  bundleIdPrefix: com.octopusy
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  MineRemote:
+    type: application
+    platform: iOS
+    sources:
+      - path: MineRemote
+        excludes: ["Web/**"]
+      - path: MineRemote/Web
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.octopusy.mineremote
+        PRODUCT_NAME: MineRemote
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+    info:
+      path: MineRemote/Info.plist
+      properties:
+        CFBundleDisplayName: Mine 리모컨
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoadsInWebContent: true
+        NSLocalNetworkUsageDescription: 같은 Wi-Fi의 PC(MinePCRemote)를 찾고 조작할 때 써요.
+        NSCameraUsageDescription: PC 화면의 연결 QR을 찍을 때 써요.

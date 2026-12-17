@@ -1,0 +1,68 @@
+# MineMusic for iOS: 서명 없는 .ipa 를 만듦 → Actions 화면의 Artifacts 에서 받아 SideStore 로 설치
+name: MineMusic iOS
+
+on:
+  push:
+    branches: [main]
+    paths: ["kpopplayer/**", "ios-minemusic/**", ".github/workflows/minemusic-ios.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: minemusic-ios
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+          cache: false
+
+      - name: 엔진 (Go → iOS arm64 라이브러리)
+        working-directory: kpopplayer
+        run: |
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          export CGO_ENABLED=1 GOOS=ios GOARCH=arm64
+          export CC="$(xcrun --sdk iphoneos -f clang)"
+          export CGO_CFLAGS="-isysroot $SDK -arch arm64 -miphoneos-version-min=16.0"
+          export CGO_LDFLAGS="$CGO_CFLAGS"
+          go build -buildmode=c-archive -trimpath -o ../ios-minemusic/build/libminemusic.a .
+          ls -la ../ios-minemusic/build
+
+      - name: 앱 (Xcode)
+        working-directory: ios-minemusic
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -project MineMusic.xcodeproj -target MineMusic -configuration Release -sdk iphoneos \
+            SYMROOT="$PWD/out" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
+          mkdir -p Payload
+          cp -R out/Release-iphoneos/MineMusic.app Payload/
+          V=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Payload/MineMusic.app/Info.plist)
+          zip -qry "MineMusic-$V.ipa" Payload
+          echo "IPA=MineMusic-$V.ipa" >> "$GITHUB_ENV"
+          ls -la *.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MineMusic-ipa
+          path: ios-minemusic/${{ env.IPA }}
+          retention-days: 30
+
+      # 한 번에 모아 받기 쉽게: 'ipa-minemusic' 가지에 이번 IPA 만 (매번 덮어씀)
+      - name: ipa 가지에 올리기
+        working-directory: ios-minemusic
+        run: |
+          mkdir -p /tmp/ipa && cp "$IPA" /tmp/ipa/ && cd /tmp/ipa
+          git init -q -b ipa-minemusic
+          git -c user.name=github-actions -c user.email=actions@github.com add -A
+          git -c user.name=github-actions -c user.email=actions@github.com commit -qm "$IPA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ipa-minemusic

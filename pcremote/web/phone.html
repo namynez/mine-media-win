@@ -1,0 +1,841 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, user-scalable=no, interactive-widget=resizes-content, initial-scale=1">
+<meta name="theme-color" content="#0d0f16">
+<title>PC 리모컨</title>
+<style>
+:root{--bg:#0d0f16;--card:#171a26;--card2:#1e2232;--line:#2a2f44;--tx:#e9ebf3;--mu:#8d93a8;--ac:#6b7bff;--ac2:#8f9bff;--ok:#33d17a;--warn:#ff8a65;--bad:#ff5c5c;
+  --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);overflow:hidden;overscroll-behavior:none;
+  font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr auto;grid-template-areas:"top" "main" "tabs";height:100dvh;
+  padding:var(--sat) var(--sar) 0 var(--sal)}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+#top{grid-area:top;display:flex;align-items:center;gap:8px;padding:8px 12px;min-height:48px}
+#top .st{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+#top b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dot{width:9px;height:9px;border-radius:50%;background:var(--warn);flex:none;box-shadow:0 0 0 3px #ff8a6522}
+#dot.ok{background:var(--ok);box-shadow:0 0 0 3px #33d17a22}
+#lat{font-size:11px;color:var(--mu);flex:none}
+#via{display:none;font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;flex:none;background:#1f3a2a;color:#5fe39a}
+html.inApp #via{display:inline-block}
+#via.bt{background:#1d2a55;color:#9dbbff}
+#bSet,#bSw,#bApp{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--card2);flex:none}
+#bSet svg,#bSw svg,#bApp svg{width:20px;height:20px}
+#swMenu{position:fixed;z-index:25;right:10px;top:calc(52px + var(--sat));min-width:230px;max-width:calc(100vw - 20px);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 12px 32px #000a;display:none}
+#swMenu.on{display:block}
+#swMenu .h{font-size:11px;color:var(--mu);padding:8px 10px 4px}
+#swMenu .e{font-size:12.5px;color:var(--mu);padding:6px 10px 8px}
+#swMenu a{display:block;padding:12px;border-radius:10px;font-size:15px;color:var(--tx);text-decoration:none}
+#swMenu a:active{background:#ffffff14}
+#bApp{display:none}
+html.inApp #bApp{display:grid}
+#swMenu .sep{height:1px;background:var(--line);margin:6px 4px}
+main{grid-area:main;position:relative;min-height:0;padding:0 10px}
+.panel{display:none;height:100%;min-height:0;flex-direction:column;gap:10px;padding-bottom:10px}
+.panel.on{display:flex}
+/* 터치패드 */
+#pad{flex:1;min-height:120px;position:relative;border-radius:22px;background:
+  radial-gradient(circle at 50% 40%,#232842 0,#191c2b 70%);border:1px solid var(--line);touch-action:none;overflow:hidden}
+#pad::before{content:"";position:absolute;inset:0;background-image:radial-gradient(#ffffff10 1px,transparent 1px);background-size:22px 22px;pointer-events:none}
+#pad.drag{border-color:var(--ac);box-shadow:inset 0 0 0 2px var(--ac)}
+#pad .hint{position:absolute;left:0;right:0;bottom:14px;text-align:center;color:#ffffff40;font-size:12px;line-height:1.7;pointer-events:none;transition:opacity .6s}
+#pad.used .hint{opacity:0}
+.tp{position:absolute;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:#8f9bff33;border:2px solid #8f9bff88;pointer-events:none}
+.pbtns{display:grid;grid-template-columns:1fr .55fr 1fr;gap:8px;height:62px;flex:none}
+.pbtns button,.key,.sc,.md,.pw{background:var(--card);border:1px solid var(--line);border-radius:16px;font-size:14px;transition:background .08s,transform .08s}
+.pbtns button.dn,.key.dn,.sc.dn,.md.dn,.pw.dn{background:var(--ac);border-color:var(--ac);transform:scale(.97)}
+.pbtns .mid{font-size:12px;color:var(--mu)}
+/* 좁은 화면(갤럭시 폴드 앞화면, 큰 글씨·화면 확대 설정 등)에서도 칸이 화면 밖으로 밀리지 않게 */
+main,.panel,.panel>*,.scroll>*,.grid>*,.mods>*,.frow>*,.pbtns>*,.mrow>*,#sw>*,#tabs>*,.seg>*{min-width:0}
+.key,.mod,#tabs button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:2px;padding-right:2px}
+.chk,.lbl{overflow-wrap:anywhere}
+@media (max-width:340px){.grid,.mods{gap:6px}.frow{gap:4px}.key{font-size:14px}.frow .key{font-size:12px}#tabs button{font-size:10px}}
+/* 키보드 */
+.kbrow{display:flex;gap:8px;flex:none}
+#txt{flex:1;min-width:0;width:0;min-height:52px;max-height:30vh;resize:none;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--tx);font:inherit;font-size:16px;padding:12px;-webkit-user-select:text;user-select:text}
+#send{flex:none;width:clamp(64px,22vw,84px);border-radius:14px;background:var(--ac);font-weight:700}
+.chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mu);flex:none}
+.chk input{width:18px;height:18px;accent-color:var(--ac)}
+.scroll{overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+.mods{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;flex:none}
+.mod{background:var(--card2);border:1px solid var(--line);border-radius:12px;height:44px;font-size:14px}
+.mod.arm{background:#6b7bff33;border-color:var(--ac);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(var(--cols,5),1fr);gap:8px;flex:none}
+.key{height:50px;font-size:15px}
+.key small{display:block;font-size:10px;color:var(--mu)}
+.frow{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;flex:none}
+.frow .key{height:40px;font-size:13px;border-radius:12px}
+.lbl{font-size:12px;color:var(--mu);margin:4px 2px -2px}
+/* 단축키 */
+.sc{min-height:64px;padding:8px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:13px;line-height:1.2}
+.sc i{font-style:normal;font-size:20px;line-height:1}
+.sc small{font-size:10px;color:var(--mu)}
+.sc.warn{border-color:#ff8a6555}
+.sc.ask,.pw.ask{background:#ff5c5c;border-color:#ff5c5c;color:#fff}
+.sc.ask small,.pw.ask small{color:#fff}
+#sw{display:none;flex:none;gap:8px;grid-template-columns:1fr 1fr 1.2fr 1fr;background:#6b7bff22;border:1px solid var(--ac);border-radius:16px;padding:8px}
+#sw.on{display:grid}
+#sw button{height:48px;border-radius:12px;background:var(--card2);font-size:14px}
+#sw .go{background:var(--ac);font-weight:700}
+/* 미디어 */
+.mrow{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:10px;flex:none}
+.md{height:84px;display:grid;place-items:center;border-radius:22px}
+.md svg{width:34px;height:34px}
+.md.big svg{width:42px;height:42px}
+.md.sm{height:56px;border-radius:16px}
+#np{display:flex;align-items:center;gap:10px;min-height:44px;padding:10px 14px;border-radius:16px;background:var(--card);flex:none}
+#np i{width:9px;height:9px;border-radius:50%;background:var(--mu);flex:none}
+#np.playing i{background:var(--ok);box-shadow:0 0 0 3px #33d17a22}
+#np .tx{min-width:0;flex:1}
+#np b{display:block;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#np small{display:block;font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.md.sm svg{width:24px;height:24px}
+.vol{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;display:flex;flex-direction:column;gap:12px;flex:none}
+.vol .h{display:flex;justify-content:space-between;align-items:center;font-size:14px}
+.vol .h b{font-size:22px;font-variant-numeric:tabular-nums}
+.vrow{display:flex;align-items:center;gap:12px}
+.vrow button{width:46px;height:46px;border-radius:14px;background:var(--card2);flex:none;display:grid;place-items:center}
+.vrow button svg{width:22px;height:22px}
+.vrow button.on{background:var(--bad)}
+input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:34px;background:transparent}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--ac) var(--p,50%),#2c3148 var(--p,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;border-radius:50%;background:#fff;margin-top:-10px;box-shadow:0 2px 6px #0008}
+/* 전원 */
+.pw{min-height:76px;display:flex;align-items:center;gap:14px;padding:0 18px;text-align:left;border-radius:18px}
+.pw i{font-style:normal;font-size:26px;width:34px;text-align:center}
+.pw span{display:flex;flex-direction:column;gap:2px;font-size:16px}
+.pw small{font-size:12px;color:var(--mu)}
+.note{font-size:12px;color:var(--mu);line-height:1.6;padding:2px 4px}
+/* 탭 */
+#tabs{grid-area:tabs;display:grid;grid-template-columns:repeat(5,1fr);padding:6px 6px calc(6px + var(--sab));border-top:1px solid var(--line);background:#0b0d13}
+#tabs button{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--mu);padding:6px 0;border-radius:12px}
+#tabs button svg{width:24px;height:24px}
+#tabs button.on{color:#fff;background:#6b7bff22}
+#tabs button.on svg{color:var(--ac2)}
+/* 설정 */
+#sheet{position:fixed;inset:0;background:#000a;display:none;align-items:flex-end;justify-content:center;z-index:20}
+#sheet.on{display:flex}
+#sheet .in{width:min(560px,100%);max-height:88dvh;overflow:auto;background:var(--card);border-radius:22px 22px 0 0;padding:18px 18px calc(18px + var(--sab));display:flex;flex-direction:column;gap:16px}
+#sheet h2{margin:0;font-size:18px;display:flex;justify-content:space-between;align-items:center}
+#sheet h2 button{width:36px;height:36px;border-radius:50%;background:var(--card2);font-size:18px}
+.row{display:flex;flex-direction:column;gap:6px}
+.row .t{display:flex;justify-content:space-between;font-size:14px}
+.row .t span{color:var(--mu);font-variant-numeric:tabular-nums}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.seg button{height:40px;border-radius:12px;background:var(--card2);border:1px solid var(--line);font-size:14px}
+.seg button.on{background:var(--ac);border-color:var(--ac);font-weight:700}
+.sw{display:flex;justify-content:space-between;align-items:center;font-size:14px;gap:10px}
+.sw small{display:block;color:var(--mu);font-size:12px;margin-top:2px}
+.sw input{width:22px;height:22px;accent-color:var(--ac);flex:none}
+#toast{position:fixed;left:50%;bottom:calc(90px + var(--sab));transform:translateX(-50%) translateY(20px);background:#2a2f44;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:.2s;pointer-events:none;z-index:30;max-width:90vw;text-align:center}
+#toast.on{opacity:1;transform:translateX(-50%)}
+#off{position:fixed;top:calc(52px + var(--sat));left:50%;transform:translateX(-50%);background:#3a2320;color:#ffc2b4;border:1px solid #6a3a30;padding:8px 14px;border-radius:999px;font-size:13px;display:none;z-index:15;white-space:nowrap}
+#off.on{display:block}
+/* 가로 화면(폰): 탭을 왼쪽 세로로, 버튼을 터치패드 오른쪽에 */
+@media (orientation:landscape) and (max-height:560px){
+  body{grid-template-columns:auto 1fr;grid-template-rows:auto 1fr;grid-template-areas:"tabs top" "tabs main";padding-bottom:var(--sab)}
+  #tabs{grid-template-columns:none;grid-template-rows:repeat(5,1fr);border-top:0;border-right:1px solid var(--line);padding:6px;width:74px}
+  #top{min-height:40px;padding:4px 10px}
+  #p-pad.on{flex-direction:row}
+  .pbtns{grid-template-columns:none;grid-template-rows:1fr .55fr 1fr;height:auto;width:96px}
+  .panel{padding-bottom:6px}
+  .md{height:64px}.vol{padding:10px 14px}
+  .grid{--cols:8 !important}
+  .frow{grid-template-columns:repeat(12,1fr)}
+  #pwl{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  #toast{bottom:20px}
+}
+/* 태블릿 */
+@media (min-width:700px) and (min-height:600px){
+  main{padding:0 18px}
+  .scroll,.mrow,.vol,#pwl,#sw{width:min(720px,100%);margin-left:auto;margin-right:auto}
+  .grid{--cols:6}
+}
+</style>
+</head>
+<body>
+<header id="top">
+  <button id="bApp" aria-label="첫 화면으로" title="첫 화면으로"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button>
+  <div class="st"><i id="dot"></i><b id="pcName">PC 리모컨</b><span id="via"></span><span id="lat"></span></div>
+  <button id="bSw" aria-label="다른 리모컨으로" title="다른 리모컨으로"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 7h11l-3-3 1.4-1.4L21.8 8l-5.4 5.4L15 12l3-3H7zm10 10H6l3 3-1.4 1.4L2.2 16l5.4-5.4L9 12l-3 3h11z"/></svg></button>
+  <button id="bSet" aria-label="설정"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+</header>
+<div id="off">PC와 연결이 끊겼어요 · 다시 연결하는 중…</div>
+<div id="swMenu"></div>
+
+<main>
+  <section id="p-pad" class="panel on">
+    <div id="pad"><div class="hint">한 손가락: 이동 · 톡: 클릭 · 톡 하고 다시 눌러 밀기: 끌기<br>두 손가락: 스크롤 · 벌리고 오므리기: 확대/축소 · 톡: 오른쪽 클릭<br>세 손가락 ↑ 작업 보기 · ↓ 바탕 화면 · ←→ 앱 전환 · 네 손가락 ←→ 데스크톱 전환</div></div>
+    <div class="pbtns">
+      <button data-b="l">왼쪽</button><button data-b="m" class="mid">가운데</button><button data-b="r">오른쪽</button>
+    </div>
+  </section>
+
+  <section id="p-kb" class="panel">
+    <div class="kbrow"><textarea id="txt" rows="1" placeholder="여기에 쓰고 보내기" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea><button id="send">보내기</button></div>
+    <label class="chk"><input type="checkbox" id="sendEnter"> 보낸 뒤 Enter도 누르기</label>
+    <div class="scroll">
+      <div class="lbl">함께 누를 키 — 누르고 아래 키를 고르면 한 번에 눌러요</div>
+      <div class="mods"><button class="mod" data-mod="ctrl">Ctrl</button><button class="mod" data-mod="alt">Alt</button><button class="mod" data-mod="shift">Shift</button><button class="mod" data-mod="win">⊞ Win</button></div>
+      <div class="grid" id="keys" style="--cols:5"></div>
+      <div class="frow" id="fkeys"></div>
+    </div>
+  </section>
+
+  <section id="p-sc" class="panel">
+    <div id="sw"><button data-sw="prev">◀ 이전</button><button data-sw="next">다음 ▶</button><button class="go" data-sw="ok">이 창으로</button><button data-sw="cancel">취소</button></div>
+    <div class="scroll"><div class="grid" id="scs" style="--cols:3"></div></div>
+  </section>
+
+  <section id="p-md" class="panel">
+    <div class="scroll">
+      <div id="np"><i></i><div class="tx"><b id="npT">지금 재생 확인 중…</b><small id="npS"></small></div></div>
+      <div class="mrow">
+        <button class="md" data-media="prev" aria-label="이전 곡"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zM9.5 12 18 6v12z"/></svg></button>
+        <button class="md big" data-media="playpause" id="bPP" aria-label="재생/일시정지"><svg viewBox="0 0 24 24" fill="currentColor"><path id="ppPath" d="M4 5v14l9-7zM15 5h2.5v14H15zM19.5 5H22v14h-2.5z"/></svg></button>
+        <button class="md" data-media="next" aria-label="다음 곡"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></button>
+      </div>
+      <div class="vol">
+        <div class="h"><span>PC 볼륨</span><b id="vv">–</b></div>
+        <div class="vrow">
+          <button id="vMute" aria-label="음소거"></button>
+          <input type="range" id="vol" min="0" max="100" step="1" value="50">
+        </div>
+        <div class="mrow"><button class="md sm" data-media="voldown" aria-label="볼륨 내리기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></svg></button><button class="md sm" data-media="stop" aria-label="정지"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button><button class="md sm" data-media="volup" aria-label="볼륨 올리기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button></div>
+      </div>
+      <div class="note">재생·다음 곡 버튼은 키보드의 미디어 키와 같아서, 지금 소리를 내는 프로그램(음악 플레이어, 유튜브, 동영상 등)에 전달돼요.</div>
+    </div>
+  </section>
+
+  <section id="p-pw" class="panel">
+    <div class="scroll">
+      <div id="pwl" style="display:flex;flex-direction:column;gap:10px">
+        <button class="pw" data-pw="lock"><i>🔒</i><span>화면 잠금<small>Windows 잠금 화면으로</small></span></button>
+        <button class="pw" data-pw="monitor"><i>🌙</i><span>화면 끄기<small>마우스를 움직이면 다시 켜져요</small></span></button>
+        <button class="pw" data-pw="sleep" data-ask="1"><i>💤</i><span>절전<small>두 번 눌러야 실행돼요</small></span></button>
+        <button class="pw" data-pw="restart" data-ask="1"><i>🔄</i><span>다시 시작<small>두 번 눌러야 실행돼요</small></span></button>
+        <button class="pw" data-pw="shutdown" data-ask="1"><i>⏻</i><span>시스템 종료<small>두 번 눌러야 실행돼요</small></span></button>
+      </div>
+      <div class="note">절전·다시 시작·종료하면 이 리모컨도 끊겨요. 잠금 화면과 관리자 권한 창(UAC)은 폰으로 조작할 수 없어요.</div>
+    </div>
+  </section>
+</main>
+
+<nav id="tabs">
+  <button data-tab="pad" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M3 15h18M12 15v6"/></svg>터치패드</button>
+  <button data-tab="kb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M8 16h8M10 13h4"/></svg>키보드</button>
+  <button data-tab="sc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>단축키</button>
+  <button data-tab="md"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>미디어</button>
+  <button data-tab="pw"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>전원</button>
+</nav>
+
+<div id="sheet"><div class="in">
+  <h2>설정 <button id="sClose" aria-label="닫기">✕</button></h2>
+  <div class="row"><div class="t">포인터 속도<span id="o-sens"></span></div><input type="range" id="s-sens" min="0.5" max="4" step="0.1"></div>
+  <div class="row"><div class="t">빠르게 밀면 더 멀리 (가속)<span id="o-acc"></span></div><input type="range" id="s-acc" min="0" max="2.5" step="0.1"></div>
+  <div class="row"><div class="t">스크롤 속도<span id="o-scroll"></span></div><input type="range" id="s-scroll" min="0.3" max="4" step="0.1"></div>
+  <label class="sw"><span>자연스러운 스크롤<small>폰 화면처럼, 손가락을 올리면 아래 내용이 올라와요</small></span><input type="checkbox" id="s-natural"></label>
+  <label class="sw"><span>톡 치면 클릭<small>끄면 아래 왼쪽·오른쪽 버튼으로만 클릭</small></span><input type="checkbox" id="s-tap"></label>
+  <label class="sw"><span>톡 하고 다시 눌러 끌기<small>노트북처럼: 톡 친 뒤 바로 다시 눌러 밀면 끌기 (클릭이 아주 조금 늦게 들어가요)</small></span><input type="checkbox" id="s-tapdrag"></label>
+  <label class="sw"><span>스크롤 관성<small>두 손가락으로 튕기면 조금 더 미끄러져요</small></span><input type="checkbox" id="s-inertia"></label>
+  <label class="sw"><span>세·네 손가락 제스처<small>세 손가락 ↑ 작업 보기 · ↓ 바탕 화면 · ←→ 앱 전환 / 네 손가락 ←→ 가상 데스크톱 · 톡: 알림 센터</small></span><input type="checkbox" id="s-gest"></label>
+  <div class="row"><div class="t">세 손가락으로 톡<span id="o-tap3"></span></div>
+    <div class="seg" id="s-tap3"><button data-v="search">검색 열기</button><button data-v="middle">가운데 클릭</button></div></div>
+  <label class="sw"><span>진동<small>끌기 시작할 때 등 (지원하는 폰만)</small></span><input type="checkbox" id="s-vib"></label>
+  <div class="row"><div class="t">폰으로 조작할 때 PC 포인터 크게<span id="o-ptr"></span></div>
+    <div class="seg" id="s-ptr"><button data-v="1">그대로</button><button data-v="1.5">1.5배</button><button data-v="2">2배</button><button data-v="3">3배</button></div>
+    <div class="note">PC 마우스를 직접 움직이거나, 3분 동안 폰 입력이 없거나, 연결이 끊기면 원래 크기로 돌아와요.</div></div>
+  <div class="note" id="about"></div>
+</div></div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s), $$ = s => document.querySelectorAll(s);
+const DEF = {sens: 1.6, acc: 1.0, scroll: 1.2, natural: true, tap: true, vib: true, inertia: true, gest: true, tap3: 'search', tapdrag: true};
+const S = Object.assign({}, DEF, (() => { try { return JSON.parse(localStorage.getItem('pcr') || '{}'); } catch (e) { return {}; } })());
+const save = () => { try { localStorage.setItem('pcr', JSON.stringify(S)); } catch (e) {} };
+const vib = ms => { if (S.vib && navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {} };
+let toastT = 0;
+function toast(msg, ms) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms || 2200);
+}
+
+// ---------- 연결 ----------
+const qs = new URLSearchParams(location.search);
+const IN_APP = /MineRemoteAndroid/.test(navigator.userAgent);
+if (IN_APP) document.documentElement.classList.add('inApp');
+// 앱에서 어떤 길로 붙었는지 (블루투스 중계는 폰 안의 127.0.0.1)
+document.addEventListener('DOMContentLoaded', () => {
+  const v = document.getElementById('via');
+  if (!v || !IN_APP) return;
+  const isBt = location.hostname === '127.0.0.1';
+  v.textContent = isBt ? '블루투스' : 'Wi-Fi';
+  v.classList.toggle('bt', isBt);
+});
+let rk = qs.get('rk') || '';
+try { if (rk) localStorage.setItem('pcrRk', rk); else rk = localStorage.getItem('pcrRk') || ''; } catch (e) {}
+let ws = null, wsOK = false, retry = 0, retryT = 0, offT = 0, pingAt = 0, ptrScale = 2;
+let lastRx = 0, connT = 0, probeT = 0;
+function setOnline(on) {
+  wsOK = on;
+  $('#dot').classList.toggle('ok', on);
+  clearTimeout(offT);
+  if (on) $('#off').classList.remove('on');
+  else offT = setTimeout(() => $('#off').classList.add('on'), 1500);
+}
+// 연결을 버리고 새로 (아이폰은 백그라운드에서 연결을 몰래 끊어서, 돌아오면 '살아 있는 척'하는 연결이 남음)
+function dropConn() {
+  const old = ws; ws = null;
+  clearTimeout(connT); clearTimeout(probeT);
+  if (old) { old.onopen = old.onmessage = old.onclose = old.onerror = null; try { old.close(); } catch (e) {} }
+  setOnline(false);
+}
+// 이름 주소(mine-….local)를 폰이 못 찾을 때(백그라운드에 오래 있다 돌아온 뒤 등) 기억해 둔 PC IP 주소로 붙음
+let hostIdx = 0;
+function hosts() {
+  const list = [location.host];
+  try {
+    const ips = JSON.parse(localStorage.getItem('pcrIPs') || '[]'), port = location.port || '37882';
+    for (const ip of ips) { const h = ip + ':' + port; if (!list.includes(h)) list.push(h); }
+  } catch (e) {}
+  return list;
+}
+function connect() {
+  clearTimeout(retryT);
+  if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+  const hs = hosts(), host = hs[hostIdx % hs.length];
+  const u = (location.protocol === 'https:' ? 'wss://' : 'ws://') + host + '/ws' + (rk ? '?rk=' + encodeURIComponent(rk) : '');
+  let sock;
+  try { sock = ws = new WebSocket(u); } catch (e) { schedule(); return; }
+  // 4초 안에 안 열리면 버리고 다시 (돌아온 직후 와이파이가 아직 안 붙었을 때 등)
+  clearTimeout(connT);
+  let opened = false;
+  connT = setTimeout(() => { if (ws === sock && sock.readyState === 0) { dropConn(); hostIdx++; schedule(); } }, 4000);
+  sock.onopen = () => { if (ws !== sock) return; opened = true; clearTimeout(connT); retry = 0; lastRx = performance.now(); setOnline(true); ping(); if (cur === 'md') { volGet(); npGet(); } loadPeers(); };
+  sock.onmessage = ev => {
+    if (ws !== sock) return;
+    lastRx = performance.now();
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (m.t === 'hello') {
+      $('#pcName').textContent = m.pc || 'PC 리모컨';
+      document.title = (m.pc || 'PC') + ' 리모컨';
+      ptrScale = m.ptr || 1; showPtr();
+      if (m.ips && m.ips.length) try { localStorage.setItem('pcrIPs', JSON.stringify(m.ips)); } catch (e) {}
+      $('#about').textContent = 'PC: ' + (m.pc || '') + ' · 이 기기: ' + (m.dev || '') + ' · MinePCRemote ' + (m.ver || '') + ' · © octopusy';
+    } else if (m.t === 'p') {
+      const ms = Math.round(performance.now() - pingAt);
+      $('#lat').textContent = ms + 'ms';
+    } else if (m.t === 'ptr') { ptrScale = m.v; showPtr(); }
+    else if (m.t === 'peers') showPeers(m.list || []);
+    else if (m.t === 'np') npShow(m);
+    else if (m.t === 'vol') { if (m.err) $('#vv').textContent = '–'; else volShow(m.v, m.muted); }
+    else if (m.t === 'err') toast(m.s, 3500);
+  };
+  sock.onclose = () => { if (ws !== sock) return; ws = null; clearTimeout(connT); setOnline(false); if (!opened) hostIdx++; checkAuth(); schedule(); };
+  sock.onerror = () => {};
+}
+function schedule() {
+  clearTimeout(retryT);
+  retry = Math.min(retry + 1, 6);
+  retryT = setTimeout(connect, [0, 300, 800, 1500, 3000, 5000, 6000][retry]);
+}
+// 화면으로 돌아왔을 때: 신호를 보내 보고 2초 안에 답이 없으면 바로 새로 연결
+function revive() {
+  if (document.visibilityState !== 'visible') return;
+  retry = 0;
+  if (!ws || ws.readyState > 1) { dropConn(); connect(); return; }
+  if (ws.readyState === 0) return; // 연결 중 (4초 지나면 저절로 다시)
+  const at = performance.now();
+  ping();
+  clearTimeout(probeT);
+  probeT = setTimeout(() => { if (lastRx < at) { dropConn(); connect(); } }, 2000);
+}
+// 등록이 풀렸으면(401) 연결 화면으로
+async function checkAuth() {
+  try {
+    const r = await fetch('/api/remote/peers' + (rk ? '?rk=' + encodeURIComponent(rk) : ''), {cache: 'no-store'});
+    if (r.status === 401) { clearTimeout(retryT); location.replace('/'); }
+  } catch (e) {}
+}
+function send(o) {
+  if (ws && ws.readyState === 1 && ws.bufferedAmount < 65536) { ws.send(JSON.stringify(o)); return true; }
+  return false;
+}
+function ping() { pingAt = performance.now(); try { if (ws && ws.readyState === 1) ws.send('{"t":"p"}'); } catch (e) {} }
+// 보고 있는 동안 5초마다 확인: 12초 넘게 아무 답이 없으면 연결을 새로
+setInterval(() => {
+  if (document.visibilityState !== 'visible') return;
+  if (ws && ws.readyState === 1) {
+    if (performance.now() - lastRx > 12000) { dropConn(); retry = 0; connect(); }
+    else ping();
+  } else if (!ws) connect();
+}, 5000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { revive(); loadPeers(); if (cur === 'md') { volGet(); npGet(); } }
+  else releaseHeld();
+});
+window.addEventListener('pageshow', revive);
+window.addEventListener('focus', revive);
+window.addEventListener('online', () => { dropConn(); retry = 0; connect(); });
+
+// ---------- 다른 Mine-Media 리모컨 (같은 PC에서 켜져 있는 것만) ----------
+function loadPeers() {
+  // 이 연결로 물어봄 (이름 주소를 못 찾아 IP로 붙어 있어도 됨). 연결 전이면 주소로
+  if (ws && ws.readyState === 1) { send({t: 'peers'}); return; }
+  fetch('/api/remote/peers', {cache: 'no-store'}).then(r => r.ok ? r.json() : null).then(l => { if (l) showPeers(l); }).catch(() => {});
+}
+let peerList = [];
+function showPeers(list) {
+  peerList = list || [];
+  const others = peerList.filter(p => !p.me);
+  // 이름 주소를 못 찾아 IP 주소로 붙어 있으면, 다른 앱으로도 IP 주소로 넘어감
+  const wsHost = (ws && ws.readyState === 1) ? new URL(ws.url).host : '';
+  const base = (wsHost && wsHost !== location.host ? 'http://' + wsHost : '');
+  const NAMES = {music: '♪ 음악', tubedeck: '▶ TubeDeck'};
+  if (IN_APP) { // Mine 리모컨 앱: 앱의 전용 화면으로
+    const APPN = {music: '♪ MineMusic', tubedeck: '▶ TubeDeck'};
+    const apps = others.filter(p => APPN[p.id]);
+    $('#swMenu').innerHTML = '<div class="h">이동</div><a href="#" data-go="">⌂ 첫 화면</a>' + apps.map(p => `<a href="#" data-go="${p.id === 'music' ? 'music' : 'tubedeck'}">${APPN[p.id]}</a>`).join('')
+      + (window.MRAndroid && typeof MRAndroid.home === 'function' ? '<div class="sep"></div><a href="#" data-go="@pcs">🖥 PC 목록 (다른 PC 연결)</a>' : '');
+    return;
+  }
+  $('#swMenu').innerHTML = '<div class="h">다른 리모컨</div>' + (others.length
+    ? others.map(p => `<a href="${base}/api/remote/go?to=${p.port}${rk ? '&rk=' + encodeURIComponent(rk) : ''}">${NAMES[p.id] || p.name}</a>`).join('')
+    : '<div class="e">PC에 설치된 다른 리모컨(음악·TubeDeck)이 없어요</div>');
+}
+// Mine 리모컨 앱 안에서: ← 첫 화면(/app), ⇄ 메뉴는 앱의 MineMusic·TubeDeck 전용 화면으로
+function toApp(h) {
+  if (h === '@pcs') { try { MRAndroid.home(); } catch (e) {} return; }
+  const u = '/app' + (rk ? '?rk=' + encodeURIComponent(rk) : '') + (h ? '#' + h : '');
+  let back = false;
+  try { back = !h && sessionStorage.getItem('fromApp') === '1'; } catch (e) {}
+  if (back && history.length > 1) history.back(); else location.replace(u);
+}
+$('#bApp').addEventListener('click', () => toApp(''));
+$('#swMenu').addEventListener('click', e => { const a = e.target.closest('[data-go]'); if (!a) return; e.preventDefault(); $('#swMenu').classList.remove('on'); toApp(a.dataset.go); });
+$('#bSw').addEventListener('click', e => { e.stopPropagation(); const m = $('#swMenu'); if (m.classList.toggle('on')) { showPeers(peerList); loadPeers(); } });
+document.addEventListener('click', e => { if (!$('#swMenu').contains(e.target)) $('#swMenu').classList.remove('on'); });
+
+// ---------- 탭 ----------
+let cur = 'pad';
+function showTab(t) {
+  cur = t;
+  $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  $$('.panel').forEach(p => p.classList.toggle('on', p.id === 'p-' + t));
+  if (t !== 'kb') $('#txt').blur();
+  if (t === 'md') { volGet(); npGet(); }
+}
+$$('#tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+// ---------- 터치패드 ----------
+const pad = $('#pad');
+let mvx = 0, mvy = 0, scx = 0, scy = 0, raf = 0;
+function queue() { if (!raf) raf = requestAnimationFrame(flush); }
+function flush() {
+  raf = 0;
+  if (mvx || mvy) { send({t: 'm', x: +mvx.toFixed(2), y: +mvy.toFixed(2)}); mvx = mvy = 0; }
+  if (scx || scy) { send({t: 's', x: Math.round(scx), y: Math.round(scy)}); scx = scy = 0; }
+}
+let G = null; // 지금 손가락 동작
+const marks = {};
+function mark(id, x, y) {
+  const r = pad.getBoundingClientRect();
+  let d = marks[id];
+  if (!d) { d = marks[id] = document.createElement('div'); d.className = 'tp'; pad.appendChild(d); }
+  d.style.left = (x - r.left) + 'px'; d.style.top = (y - r.top) + 'px';
+}
+function unmark(id) { if (marks[id]) { marks[id].remove(); delete marks[id]; } }
+function centroid(pts) {
+  let x = 0, y = 0, n = 0;
+  for (const k in pts) { x += pts[k].x; y += pts[k].y; n++; }
+  return n ? {x: x / n, y: y / n, n} : null;
+}
+function spread(pts) { // 두 손가락 사이 거리
+  const a = Object.values(pts);
+  return a.length >= 2 ? Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) : 0;
+}
+// PC 단축키 한 번
+const hot = (k, m) => send({t: 'k', k, m: m || []});
+// 노트북 터치패드처럼: 톡 친 클릭은 잠깐 기다렸다 보냄 (그 사이 다시 누르면 끌기 또는 두 번 클릭)
+let tapWait = null; // {timer, x, y}
+const TAP_WAIT = 230;
+function flushTap() { if (tapWait) { clearTimeout(tapWait.timer); send({t: 'c', b: 'l'}); tapWait = null; } }
+// 스크롤 관성
+let glide = null;
+function stopGlide() { if (glide) { cancelAnimationFrame(glide.raf); glide = null; } }
+function startGlide(vx, vy) {
+  stopGlide();
+  if (!S.inertia || Math.hypot(vx, vy) < 0.25) return; // px/ms
+  glide = {vx, vy, t: performance.now(), raf: 0};
+  const k = 3 * S.scroll, sgn = S.natural ? 1 : -1;
+  const step = now => {
+    if (!glide) return;
+    const dt = Math.min(40, now - glide.t); glide.t = now;
+    scy += sgn * glide.vy * dt * k; scx += -sgn * glide.vx * dt * k; queue();
+    const f = Math.pow(0.94, dt / 16);
+    glide.vx *= f; glide.vy *= f;
+    if (Math.hypot(glide.vx, glide.vy) < 0.03) { glide = null; return; }
+    glide.raf = requestAnimationFrame(step);
+  };
+  glide.raf = requestAnimationFrame(step);
+}
+// 세·네 손가락 쓸기
+function swipeStart(n, dx, dy) {
+  const horiz = Math.abs(dx) > Math.abs(dy);
+  if (n === 3) {
+    if (!horiz) { dy < 0 ? (hot('tab', ['win']), toast('작업 보기', 900)) : (hot('d', ['win']), toast('바탕 화면', 900)); G.mode = 'done'; return; }
+    send({t: 'kd', k: 'alt'}); G.alt = true; G.sx = 0; // 앱 전환: Alt를 누른 채 Tab
+    hot('tab', dx > 0 ? [] : ['shift']); toast('앱 전환', 900); G.mode = 'apps'; return;
+  }
+  if (!horiz) { dy < 0 ? (hot('tab', ['win']), toast('작업 보기', 900)) : (hot('d', ['win']), toast('바탕 화면', 900)); G.mode = 'done'; return; }
+  hot(dx > 0 ? 'left' : 'right', ['ctrl', 'win']); toast(dx > 0 ? '◀ 이전 데스크톱' : '다음 데스크톱 ▶', 900); G.mode = 'desk'; G.sx = 0;
+}
+
+pad.addEventListener('touchstart', e => {
+  e.preventDefault();
+  pad.classList.add('used');
+  stopGlide();
+  const now = performance.now();
+  if (!G) G = {start: now, max: 0, moved: false, drag: false, lp: 0, pts: {}, t: now, c: null, travel: 0, mode: '', d0: 0, hist: [], sx: 0, alt: false, again: false};
+  for (const t of e.changedTouches) { G.pts[t.identifier] = {x: t.clientX, y: t.clientY}; mark(t.identifier, t.clientX, t.clientY); }
+  const n = Object.keys(G.pts).length;
+  G.max = Math.max(G.max, n);
+  G.c = centroid(G.pts);
+  G.d0 = spread(G.pts);
+  clearTimeout(G.lp);
+  if (n === 1 && tapWait) { // 톡 친 직후 다시 누름: 끌기 준비 (움직이면 끌기, 그냥 떼면 두 번 클릭)
+    clearTimeout(tapWait.timer); tapWait = null; G.again = true;
+  } else if (n > 1) flushTap();
+  if (n === 1 && !G.moved && !G.drag && !G.again) {
+    G.lp = setTimeout(() => { // 길게 누르면 끌기
+      if (G && !G.moved && Object.keys(G.pts).length === 1) {
+        G.drag = true; send({t: 'd', b: 'l'}); vib(30); pad.classList.add('drag');
+      }
+    }, 450);
+  } else if (n > 1) G.lp = 0;
+}, {passive: false});
+
+pad.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (!G) return;
+  const now = performance.now();
+  const dt = Math.max(1, now - G.t); G.t = now;
+  for (const t of e.changedTouches) {
+    if (!G.pts[t.identifier]) continue;
+    G.pts[t.identifier] = {x: t.clientX, y: t.clientY}; mark(t.identifier, t.clientX, t.clientY);
+  }
+  const c = centroid(G.pts);
+  if (!c || !G.c || c.n !== G.c.n) { G.c = c; G.d0 = spread(G.pts); G.hist = []; return; } // 손가락 수가 바뀐 순간은 건너뜀
+  const dx = c.x - G.c.x, dy = c.y - G.c.y;
+  G.c = c;
+  G.travel += Math.hypot(dx, dy);
+  if (G.travel > 9 && !G.moved) {
+    G.moved = true; clearTimeout(G.lp);
+    if (G.again && c.n === 1) { G.drag = true; send({t: 'd', b: 'l'}); vib(15); pad.classList.add('drag'); } // 톡-누르고-밀기 = 끌기
+  }
+  if (c.n === 1) {
+    const v = Math.min(Math.hypot(dx, dy) / dt, 2.5); // px/ms
+    const g = S.sens * (1 + S.acc * v);
+    mvx += dx * g; mvy += dy * g; queue();
+    return;
+  }
+  if (c.n === 2) {
+    const d = spread(G.pts);
+    const dd = Math.abs(d - G.d0);
+    if (!G.mode && (G.travel > 6 || dd > 20)) { // 스크롤인지 확대인지 정하기 (벌리기·오므리기는 가운데가 거의 안 움직임)
+      G.mode = dd > 20 && dd > G.travel * 0.9 ? 'pinch' : (G.travel > 12 ? 'scroll' : '');
+      if (G.mode) { G.moved = true; clearTimeout(G.lp); }
+      if (G.mode === 'pinch') { send({t: 'kd', k: 'ctrl'}); G.ctrl = true; G.pd = d; toast('확대/축소', 800); }
+    }
+    if (G.mode === 'pinch') {
+      scy += (d - G.pd) * 3.2; G.pd = d; queue(); // Ctrl + 휠 = 확대/축소
+    } else if (G.mode === 'scroll') {
+      const k = 3 * S.scroll; // 휠 단위 (한 칸 = 120)
+      const sgn = S.natural ? 1 : -1;
+      scy += sgn * dy * k; scx += -sgn * dx * k; queue();
+      G.hist.push({t: now, dx, dy}); while (G.hist.length && now - G.hist[0].t > 90) G.hist.shift();
+    }
+    return;
+  }
+  if (!S.gest) return;
+  // 세·네 손가락
+  G.sx += dx; G.sy = (G.sy || 0) + dy;
+  if (!G.mode && Math.hypot(G.sx, G.sy) > 34) { G.moved = true; swipeStart(c.n, G.sx, G.sy); G.sx = 0; return; }
+  if (G.mode === 'apps' && Math.abs(G.sx) > 70) { hot('tab', G.sx > 0 ? [] : ['shift']); G.sx = 0; }
+  if (G.mode === 'desk' && Math.abs(G.sx) > 120) { hot(G.sx > 0 ? 'left' : 'right', ['ctrl', 'win']); G.sx = 0; }
+}, {passive: false});
+
+function touchEnd(e) {
+  e.preventDefault();
+  if (!G) return;
+  for (const t of e.changedTouches) { delete G.pts[t.identifier]; unmark(t.identifier); }
+  const n = Object.keys(G.pts).length;
+  G.c = centroid(G.pts);
+  if (n > 0) { G.d0 = spread(G.pts); return; }
+  clearTimeout(G.lp);
+  flush();
+  if (G.ctrl) send({t: 'ku', k: 'ctrl'});
+  if (G.alt) send({t: 'ku', k: 'alt'}); // 앱 전환: 손을 떼면 그 창으로
+  const quick = !G.moved && performance.now() - G.start < 320;
+  if (G.drag) { send({t: 'u', b: 'l'}); pad.classList.remove('drag'); }
+  else if (G.mode === 'scroll' && G.hist.length > 1) {
+    const h = G.hist, span = Math.max(16, h[h.length - 1].t - h[0].t);
+    let sx = 0, sy = 0; for (const x of h) { sx += x.dx; sy += x.dy; }
+    if (performance.now() - h[h.length - 1].t < 60) startGlide(sx / span, sy / span);
+  } else if (quick && S.tap) {
+    if (G.max >= 4 && S.gest) { hot('a', ['win']); toast('알림 센터', 900); }
+    else if (G.max === 3) { if (S.tap3 === 'middle' || !S.gest) send({t: 'c', b: 'm'}); else { hot('s', ['win']); toast('검색', 900); } }
+    else if (G.max === 2) send({t: 'c', b: 'r'});
+    else if (G.again) send({t: 'c', b: 'l', n: 2}); // 톡 톡 = 두 번 클릭
+    else if (S.tapdrag) { const t = setTimeout(flushTap, TAP_WAIT); tapWait = {timer: t}; }
+    else send({t: 'c', b: 'l'});
+    vib(8);
+  } else if (G.again) send({t: 'c', b: 'l'}); // 다시 눌렀지만 끌지 않고 오래 있다 뗌: 첫 클릭만
+  G = null;
+}
+pad.addEventListener('touchend', touchEnd, {passive: false});
+pad.addEventListener('touchcancel', touchEnd, {passive: false});
+document.addEventListener('gesturestart', e => e.preventDefault());
+
+// 아래 버튼: 누르고 있으면 그동안 눌린 상태 (다른 손가락으로 터치패드를 밀면 끌기)
+const held = new Set();
+$$('.pbtns button').forEach(b => {
+  const btn = b.dataset.b;
+  const down = e => { e.preventDefault(); b.classList.add('dn'); held.add(btn); send({t: 'd', b: btn}); vib(8); };
+  const up = e => { if (!held.has(btn)) return; e && e.preventDefault(); b.classList.remove('dn'); held.delete(btn); send({t: 'u', b: btn}); };
+  b.addEventListener('touchstart', down, {passive: false});
+  b.addEventListener('touchend', up, {passive: false});
+  b.addEventListener('touchcancel', up, {passive: false});
+  b.addEventListener('mousedown', e => { if (!('ontouchstart' in window)) down(e); });
+  b.addEventListener('mouseup', e => { if (!('ontouchstart' in window)) up(e); });
+  b.addEventListener('mouseleave', () => up());
+});
+function releaseHeld() {
+  for (const b of held) send({t: 'u', b});
+  held.clear(); $$('.pbtns button').forEach(x => x.classList.remove('dn'));
+  if (G && G.drag) send({t: 'u', b: 'l'});
+  G = null; pad.classList.remove('drag');
+  for (const k in marks) unmark(k);
+  if (swOn) swEnd(false);
+}
+
+// 누르면 잠깐 색이 바뀌는 버튼
+function press(el, fn) {
+  el.addEventListener('click', e => { e.preventDefault(); fn(e); el.classList.add('dn'); setTimeout(() => el.classList.remove('dn'), 120); vib(6); });
+}
+// 두 번 눌러야 실행되는 버튼
+function askPress(el, fn, label) {
+  let t = 0; const orig = el.innerHTML;
+  el.addEventListener('click', e => {
+    e.preventDefault();
+    if (el.classList.contains('ask')) { clearTimeout(t); el.classList.remove('ask'); el.innerHTML = orig; vib(20); fn(); return; }
+    el.classList.add('ask');
+    const sm = el.querySelector('small'); if (sm) sm.textContent = '한 번 더 누르면 실행 (3초)';
+    vib(10);
+    t = setTimeout(() => { el.classList.remove('ask'); el.innerHTML = orig; }, 3000);
+  });
+}
+
+// ---------- 키보드 ----------
+const KEYS = [
+  ['esc', 'Esc'], ['tab', 'Tab'], ['backspace', '⌫', '지우기'], ['delete', 'Del'], ['enter', '⏎', 'Enter'],
+  ['home', 'Home'], ['up', '↑'], ['end', 'End'], ['pgup', 'PgUp'], ['space', '␣', 'Space'],
+  ['left', '←'], ['down', '↓'], ['right', '→'], ['pgdn', 'PgDn'], ['hangul', '한/영'],
+];
+const armed = new Set();
+function mods() { const m = [...armed]; armed.clear(); $$('.mod').forEach(b => b.classList.remove('arm')); return m; }
+function keyBtn(k, label, sub, cls) {
+  const b = document.createElement('button'); b.className = 'key' + (cls ? ' ' + cls : '');
+  b.innerHTML = label + (sub ? '<small>' + sub + '</small>' : '');
+  press(b, () => send({t: 'k', k, m: mods()}));
+  return b;
+}
+for (const [k, l, s] of KEYS) $('#keys').appendChild(keyBtn(k, l, s));
+for (let i = 1; i <= 12; i++) $('#fkeys').appendChild(keyBtn('f' + i, 'F' + i));
+$$('.mod').forEach(b => b.addEventListener('click', () => {
+  const m = b.dataset.mod;
+  if (armed.has(m)) armed.delete(m); else armed.add(m);
+  b.classList.toggle('arm', armed.has(m)); vib(6);
+}));
+const txt = $('#txt');
+try { $('#sendEnter').checked = localStorage.getItem('pcrEnter') === '1'; } catch (e) {}
+$('#sendEnter').addEventListener('change', () => { try { localStorage.setItem('pcrEnter', $('#sendEnter').checked ? '1' : '0'); } catch (e) {} });
+function sendText() {
+  const s = txt.value;
+  if (!s) { if ($('#sendEnter').checked) send({t: 'k', k: 'enter'}); return; }
+  // 함께 누를 키가 골라져 있고 글자 하나면 단축키로 (예: Ctrl + c)
+  if (armed.size && s.length === 1 && /[a-z0-9]/i.test(s)) { send({t: 'k', k: s.toLowerCase(), m: mods()}); txt.value = ''; return; }
+  if (send({t: 't', s})) {
+    if ($('#sendEnter').checked) send({t: 'k', k: 'enter'});
+    txt.value = ''; autosize(); vib(8);
+  } else toast('PC와 연결되지 않았어요');
+}
+$('#send').addEventListener('click', e => { e.preventDefault(); sendText(); txt.focus(); });
+txt.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); sendText(); }
+});
+function autosize() { txt.style.height = 'auto'; txt.style.height = Math.min(txt.scrollHeight, innerHeight * 0.3) + 'px'; }
+txt.addEventListener('input', autosize);
+
+// ---------- 단축키 ----------
+const SCS = [
+  {i: '🗂', l: '창 전환', s: 'Alt+Tab', sw: true},
+  {i: '🪟', l: '작업 보기', s: 'Win+Tab', k: 'tab', m: ['win']},
+  {i: '🖥', l: '바탕 화면', s: 'Win+D', k: 'd', m: ['win']},
+  {i: '⊞', l: '시작 메뉴', s: 'Win', k: 'win'},
+  {i: '📁', l: '탐색기', s: 'Win+E', k: 'e', m: ['win']},
+  {i: '✕', l: '창 닫기', s: 'Alt+F4', k: 'f4', m: ['alt'], ask: true},
+  {i: '⬆', l: '창 최대화', s: 'Win+↑', k: 'up', m: ['win']},
+  {i: '⬇', l: '창 최소화', s: 'Win+↓', k: 'down', m: ['win']},
+  {i: '⛶', l: '전체 화면', s: 'F11', k: 'f11'},
+  {i: '←', l: '뒤로', s: 'Alt+←', k: 'left', m: ['alt']},
+  {i: '→', l: '앞으로', s: 'Alt+→', k: 'right', m: ['alt']},
+  {i: '⟳', l: '새로 고침', s: 'F5', k: 'f5'},
+  {i: '＋', l: '새 탭', s: 'Ctrl+T', k: 't', m: ['ctrl']},
+  {i: '⊟', l: '탭 닫기', s: 'Ctrl+W', k: 'w', m: ['ctrl']},
+  {i: '⇥', l: '다음 탭', s: 'Ctrl+Tab', k: 'tab', m: ['ctrl']},
+  {i: '📋', l: '복사', s: 'Ctrl+C', k: 'c', m: ['ctrl']},
+  {i: '📌', l: '붙여넣기', s: 'Ctrl+V', k: 'v', m: ['ctrl']},
+  {i: '✂', l: '잘라내기', s: 'Ctrl+X', k: 'x', m: ['ctrl']},
+  {i: '↶', l: '실행 취소', s: 'Ctrl+Z', k: 'z', m: ['ctrl']},
+  {i: '▦', l: '모두 선택', s: 'Ctrl+A', k: 'a', m: ['ctrl']},
+  {i: '🔍', l: '확대', s: 'Ctrl + +', k: 'plus', m: ['ctrl']},
+  {i: '🔎', l: '축소', s: 'Ctrl + −', k: 'minus', m: ['ctrl']},
+  {i: '📷', l: '화면 캡처', s: 'Win+Shift+S', k: 's', m: ['win', 'shift']},
+  {i: '📊', l: '작업 관리자', s: 'Ctrl+Shift+Esc', k: 'esc', m: ['ctrl', 'shift']},
+];
+for (const sc of SCS) {
+  const b = document.createElement('button'); b.className = 'sc' + (sc.ask ? ' warn' : '');
+  b.innerHTML = '<i>' + sc.i + '</i>' + sc.l + '<small>' + sc.s + '</small>';
+  if (sc.sw) press(b, () => swStart());
+  else if (sc.ask) askPress(b, () => send({t: 'k', k: sc.k, m: sc.m || []}));
+  else press(b, () => send({t: 'k', k: sc.k, m: sc.m || []}));
+  $('#scs').appendChild(b);
+}
+// 창 전환: Alt를 누른 채로 Tab으로 고르고 [이 창으로]에서 뗌
+let swOn = false, swT = 0;
+function swKeep() { clearTimeout(swT); swT = setTimeout(() => swEnd(true), 7000); }
+function swStart() {
+  if (swOn) { send({t: 'k', k: 'tab'}); swKeep(); return; }
+  swOn = true; $('#sw').classList.add('on');
+  send({t: 'kd', k: 'alt'}); send({t: 'k', k: 'tab'}); swKeep();
+}
+function swEnd(ok) {
+  if (!swOn) return;
+  swOn = false; clearTimeout(swT); $('#sw').classList.remove('on');
+  if (!ok) send({t: 'k', k: 'esc'});
+  send({t: 'ku', k: 'alt'});
+}
+$$('#sw button').forEach(b => press(b, () => {
+  const a = b.dataset.sw;
+  if (a === 'next') { send({t: 'k', k: 'tab'}); swKeep(); }
+  else if (a === 'prev') { send({t: 'k', k: 'tab', m: ['shift']}); swKeep(); }
+  else swEnd(a === 'ok');
+}));
+
+// ---------- 미디어·볼륨 ----------
+$$('[data-media]').forEach(b => press(b, () => { send({t: 'media', k: b.dataset.media}); if (/vol|mute/.test(b.dataset.media)) setTimeout(volGet, 250); else { setTimeout(npGet, 400); setTimeout(npGet, 1200); } }));
+const vol = $('#vol');
+let volBusy = 0, volT = 0, volPend = null;
+// 지금 재생 중: 재생 중이면 멈춤 모양, 멈춰 있으면 재생 모양 (모르면 둘 다 그린 모양)
+const PP = {playing: 'M6 19h4V5H6v14zm8-14v14h4V5h-4z', paused: 'M8 5v14l11-7z', none: 'M4 5v14l9-7zM15 5h2.5v14H15zM19.5 5H22v14h-2.5z'};
+function npShow(m) {
+  const st = m.st === 'playing' || m.st === 'paused' ? m.st : 'none';
+  $('#ppPath').setAttribute('d', PP[st]);
+  $('#bPP').setAttribute('aria-label', st === 'playing' ? '일시정지' : '재생');
+  $('#np').classList.toggle('playing', st === 'playing');
+  if (m.title) {
+    $('#npT').textContent = m.title;
+    $('#npS').textContent = [m.artist, m.app].filter(Boolean).join(' · ') + (st === 'paused' ? ' · 멈춤' : '');
+  } else {
+    $('#npT').textContent = st === 'playing' ? '재생 중' : st === 'paused' ? '멈춤' : '재생 중인 것이 없어요';
+    $('#npS').textContent = m.app || '';
+  }
+}
+function npGet() { send({t: 'np'}); }
+function volShow(v, muted) {
+  const p = Math.round(v * 100);
+  if (performance.now() - volBusy > 800) vol.value = p;
+  vol.style.setProperty('--p', vol.value + '%');
+  $('#vv').textContent = muted ? '음소거' : p + '%';
+  muteIcon(!!muted);
+}
+// 스피커 아이콘: 소리 켜짐이면 소리 물결, 음소거면 X (빨간 바탕)
+const SPK = '<path d="M11 5 6 9H2v6h4l5 4z"/>';
+function muteIcon(muted) {
+  const b = $('#vMute');
+  if (b.dataset.m === String(muted)) return;
+  b.dataset.m = String(muted);
+  b.classList.toggle('on', muted);
+  b.setAttribute('aria-label', muted ? '음소거 풀기' : '음소거');
+  b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + SPK +
+    (muted ? '<path d="m23 9-6 6M17 9l6 6"/>' : '<path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/>') + '</svg>';
+}
+muteIcon(false);
+function volApi(body) {
+  // body: null(지금 값) · {V: 0~1} · {Toggle: true}
+  if (!body) send({t: 'vol'});
+  else if (body.Toggle) send({t: 'vol', a: 'mute'});
+  else send({t: 'vol', n: 1, v: body.V});
+}
+function volGet() { volApi(null); }
+vol.addEventListener('input', () => {
+  volBusy = performance.now();
+  vol.style.setProperty('--p', vol.value + '%');
+  $('#vv').textContent = vol.value + '%';
+  volPend = +vol.value / 100;
+  if (!volT) volT = setTimeout(function go() { volT = 0; if (volPend != null) { const v = volPend; volPend = null; volApi({V: v}); volT = setTimeout(go, 120); } }, 0);
+});
+press($('#vMute'), () => volApi({Toggle: true}));
+setInterval(() => { if (cur === 'md' && document.visibilityState === 'visible' && performance.now() - volBusy > 1500) volGet(); }, 3000);
+setInterval(() => { if (cur === 'md' && document.visibilityState === 'visible') npGet(); }, 2000);
+
+// ---------- 전원 ----------
+$$('[data-pw]').forEach(b => {
+  const a = b.dataset.pw;
+  const go = () => { if (send({t: 'power', a})) toast({lock: '화면을 잠갔어요', monitor: '화면을 껐어요', sleep: '절전으로 들어가요', restart: '다시 시작해요', shutdown: 'PC를 꺼요'}[a]); else toast('PC와 연결되지 않았어요'); };
+  if (b.dataset.ask) askPress(b, go); else press(b, go);
+});
+
+// ---------- 설정 ----------
+function bindRange(id, key, fmt) {
+  const el = $('#s-' + id), out = $('#o-' + id);
+  const show = () => { out.textContent = fmt(S[key]); el.style.setProperty('--p', ((S[key] - el.min) / (el.max - el.min) * 100) + '%'); };
+  el.value = S[key]; show();
+  el.addEventListener('input', () => { S[key] = +el.value; show(); save(); });
+}
+bindRange('sens', 'sens', v => v.toFixed(1) + '배');
+bindRange('acc', 'acc', v => v ? v.toFixed(1) : '끔');
+bindRange('scroll', 'scroll', v => v.toFixed(1) + '배');
+for (const k of ['natural', 'tap', 'vib', 'inertia', 'gest', 'tapdrag']) {
+  const el = $('#s-' + k); el.checked = !!S[k];
+  el.addEventListener('change', () => { S[k] = el.checked; save(); });
+}
+function showTap3() {
+  $$('#s-tap3 button').forEach(b => b.classList.toggle('on', b.dataset.v === S.tap3));
+  $('#o-tap3').textContent = S.tap3 === 'middle' ? '가운데 클릭' : '검색';
+}
+$$('#s-tap3 button').forEach(b => b.addEventListener('click', () => { S.tap3 = b.dataset.v; save(); showTap3(); }));
+showTap3();
+function showPtr() {
+  $$('#s-ptr button').forEach(b => b.classList.toggle('on', +b.dataset.v === +ptrScale));
+  $('#o-ptr').textContent = ptrScale > 1 ? ptrScale + '배' : '그대로';
+}
+$$('#s-ptr button').forEach(b => b.addEventListener('click', () => { ptrScale = +b.dataset.v; showPtr(); send({t: 'ptr', v: ptrScale}); }));
+$('#bSet').addEventListener('click', () => $('#sheet').classList.add('on'));
+$('#sClose').addEventListener('click', () => $('#sheet').classList.remove('on'));
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sheet').classList.remove('on'); });
+
+connect();
+loadPeers();
+// 나중에 켠 음악·TubeDeck도 바로 버튼이 생기게 10초마다 확인
+setInterval(() => { if (document.visibilityState === 'visible') loadPeers(); }, 10000);
+</script>
+</body>
+</html>

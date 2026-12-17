@@ -1,0 +1,102 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      testkey:
+        description: '빌드 시험용 임시 키 (설치용 아님)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: false
+
+      # 앱 안의 엔진(Go): arm64는 안드로이드용, 32비트 ARM·x86_64는 정적 리눅스 실행 파일
+      - name: Go 엔진 빌드
+        run: |
+          build() { # $1 소스 폴더, $2 결과 이름, $3 안드로이드 프로젝트
+            for abi in arm64-v8a armeabi-v7a x86_64; do
+              out="$GITHUB_WORKSPACE/$3/app/src/main/jniLibs/$abi/$2"
+              mkdir -p "$(dirname "$out")"
+              (cd "$1" && case $abi in
+                arm64-v8a)   GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$out" . ;;
+                armeabi-v7a) GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$out" . ;;
+                x86_64)      GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$out" . ;;
+              esac)
+            done
+          }
+          build tubedeck libtubedeck.so tdandroid
+          build kpopplayer libminemusic.so mmandroid
+          ls -la tdandroid/app/src/main/jniLibs/* mmandroid/app/src/main/jniLibs/*
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # 서명 키: 저장소 Secrets 의 ANDROID_KEYSTORE (PC의 Android\keystore 폴더를 zip→base64 한 것)
+      # 지금 설치된 앱과 같은 키여야 업데이트로 설치됨. 없으면 멈춤 (다른 키로 만든 APK는 설치가 거부됨)
+      - name: 서명 키
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE }}
+          TESTKEY: ${{ inputs.testkey }}
+        run: |
+          if [ "$TESTKEY" = "true" ]; then # 빌드가 되는지만 보는 시험: 임시 키 (이 APK는 기존 앱 위에 설치되지 않음)
+            mkdir -p keystore
+            keytool -genkeypair -keystore keystore/test.jks -storetype PKCS12 -alias t -keyalg RSA -keysize 2048 -validity 30 -storepass testtest -keypass testtest -dname "CN=test" >/dev/null 2>&1
+            printf 'storeFile=test.jks\nstorePassword=testtest\nkeyAlias=t\nkeyPassword=testtest\n' > keystore/keystore.properties
+            exit 0
+          fi
+          if [ -z "$KS" ]; then echo "::error::저장소 Secrets 에 ANDROID_KEYSTORE 가 없습니다"; exit 1; fi
+          mkdir -p keystore
+          echo "$KS" | tr -d '\r\n ' | base64 -d > /tmp/ks.zip
+          unzip -o -j /tmp/ks.zip -d keystore >/dev/null
+          test -f keystore/keystore.properties || { echo "::error::keystore.properties 가 없습니다"; exit 1; }
+          ls keystore
+
+      - name: APK 빌드
+        run: |
+          mkdir -p out
+          for p in tdandroid:TubeDeck mmandroid:MineMusic mrandroid:MineRemote; do
+            d=${p%%:*}; n=${p##*:}
+            echo "::group::$n"
+            (cd $d && chmod +x gradlew && ./gradlew --no-daemon -q assembleRelease)
+            apk=$(ls $d/app/build/outputs/apk/release/*.apk | head -1)
+            v=$(grep -oP 'versionName = "\K[^"]+' $d/app/build.gradle)
+            cp "$apk" "out/$n-android-$v.apk"
+            "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner verify --print-certs "out/$n-android-$v.apk" | grep -i "SHA-256" | head -1
+            echo "::endgroup::"
+          done
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.testkey && 'TEST-not-for-install' || 'android-apk' }}
+          path: out/*.apk
+          retention-days: 30
+
+      # 받기 쉽게: 'apk' 가지에 이번 APK 만 (매번 덮어씀, 기록이 쌓이지 않음)
+      - name: apk 가지에 올리기
+        if: ${{ !inputs.testkey }}
+        run: |
+          cd out
+          git init -q -b apk
+          git -c user.name=github-actions -c user.email=actions@github.com add -A
+          git -c user.name=github-actions -c user.email=actions@github.com commit -qm "APK ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" apk

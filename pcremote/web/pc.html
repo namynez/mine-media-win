@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PC 리모컨 · MinePCRemote</title>
+<link rel="icon" href="/icon.png">
+<style>
+:root{--bg:#0d0f16;--card:#161925;--card2:#1e2232;--line:#2a2f44;--tx:#e9ebf3;--mu:#8d93a8;--ac:#6b7bff;--ok:#33d17a;--bad:#ff5c5c}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--tx);font-family:"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+/* 창 크기에 맞춰 통째로 줄이거나 키움 (스크롤 없이 한 화면) */
+#stage{position:absolute;left:50%;top:50%;width:960px;height:600px;transform-origin:50% 50%;display:grid;grid-template-columns:420px 1fr;gap:18px;padding:22px}
+body.pt #stage{width:560px;height:1040px;grid-template-columns:1fr;grid-template-rows:auto 1fr}
+body.pt .right{grid-template-rows:minmax(170px,1fr) auto}
+.qr img:not([src]){display:none}
+/* 왼쪽 카드: 내용을 세로 가운데로 → PC 이름 위 여백과 맨 아래 여백이 같아짐 */
+#cQR{justify-content:center}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px;display:flex;flex-direction:column;min-height:0}
+.pcn{align-self:flex-start;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mu);background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:3px 10px 3px 11px;margin:0 0 12px;max-width:100%}
+.pcn .l{white-space:nowrap}
+/* 실제 PC 이름은 글꼴·색을 달리해 '라벨'과 확실히 구분 */
+.pcn b{color:#fff;font-weight:700;font-size:13.5px;letter-spacing:.2px;font-family:"Segoe UI Variable Display","Segoe UI","Malgun Gothic",sans-serif;background:#6b7bff2e;border:1px solid #6b7bff88;border-radius:999px;padding:2px 10px;margin-right:-7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:300px}
+.pcn:empty{display:none}
+h1{font-size:20px;margin:0 0 4px;display:flex;align-items:center;gap:10px}
+h1 img{width:30px;height:30px;border-radius:8px}
+h2{font-size:15px;margin:0 0 10px;display:flex;justify-content:space-between;align-items:baseline}
+h2 span{font-size:12px;color:var(--mu);font-weight:400}
+.sub{color:var(--mu);font-size:13px;line-height:1.55;margin:0 0 12px}
+/* QR */
+.qrw{display:flex;flex-direction:column;align-items:center;gap:8px}
+.qr{width:204px;height:204px;border-radius:16px;background:#fff;padding:9px;display:grid;place-items:center}
+.qr img{width:100%;height:100%;image-rendering:pixelated}
+body.pt .qr{width:220px;height:220px}
+/* 블루투스: 쓸 수 있을 때만 QR 바로 밑에 작은 표시 (자세한 설명은 마우스를 올리면) */
+.bt{display:flex;align-items:center;gap:5px;font-size:12px;color:#9fb6ff;background:#1b2340;border:1px solid #33427a;border-radius:999px;padding:2px 10px 2px 6px;margin-top:-2px;cursor:default}
+.bt[hidden]{display:none}
+.bt svg{flex:none}
+.bt .live{color:#fff;font-weight:600}
+.bt.live{background:#22327a;border-color:#4d6cf0}
+.addr{font-size:13px;color:#c9cde0;word-break:break-all;text-align:center;font-family:Consolas,monospace}
+.chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.chip{font-size:12px;padding:6px 10px;border-radius:999px;background:var(--card2);border:1px solid var(--line);color:var(--mu)}
+.chip.on{background:#6b7bff26;border-color:var(--ac);color:#fff}
+.chip b{font-weight:600;margin-right:4px}
+.code{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:2px}
+/* 번호: 세 자리씩 살짝만 띄우고, 글자 높이 가운데로 (아래로 처지지 않게) */
+.code b{display:flex;gap:10px;font-size:30px;line-height:1;letter-spacing:2px;font-family:Consolas,"Cascadia Mono",monospace;font-weight:700}
+.code b span{display:block}
+.code small{color:var(--mu);font-size:12px;line-height:1.45;text-align:left}
+.link{color:#9fa9ff;font-size:12px;text-decoration:underline}
+/* 기기 목록 */
+.right{display:grid;grid-template-rows:1fr auto;gap:18px;min-height:0}
+.list{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:6px;padding-right:4px;scrollbar-width:thin;scrollbar-color:#3a4060 transparent}
+.list::-webkit-scrollbar{width:8px}.list::-webkit-scrollbar-thumb{background:#3a4060;border-radius:8px}
+/* 폰이 많아 목록이 넘치면 아래쪽을 흐리게 해서 '더 있음'을 알려 줌 (끝까지 내리면 없어짐) */
+.list.more{-webkit-mask-image:linear-gradient(#000 calc(100% - 34px),transparent);mask-image:linear-gradient(#000 calc(100% - 34px),transparent)}
+.dev{flex:none;display:grid;grid-template-columns:12px 1fr auto auto;align-items:center;gap:10px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:7px 10px}
+.dev .btn{padding:5px 9px}
+.dev i{width:10px;height:10px;border-radius:50%;background:#555b70}
+.dev i.on{background:var(--ok);box-shadow:0 0 0 3px #33d17a2a}
+.dev .n{min-width:0}
+.dev .n b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dev .n small{color:var(--mu);font-size:12px}
+.dev input{width:100%;font:inherit;font-size:14px;background:#0d0f16;border:1px solid var(--ac);color:#fff;border-radius:8px;padding:4px 8px}
+.btn{font-size:12px;padding:7px 10px;border-radius:10px;background:#262b3f;border:1px solid var(--line);white-space:nowrap}
+.btn.ask{background:var(--bad);border-color:var(--bad);color:#fff}
+.empty{color:var(--mu);font-size:13px;text-align:center;padding:30px 10px;line-height:1.7}
+/* 설정 */
+.set{display:flex;flex-direction:column;gap:12px}
+.sw{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px}
+.sw small{display:block;color:var(--mu);font-size:12px;margin-top:2px}
+.sw input{width:20px;height:20px;accent-color:var(--ac)}
+.seg{display:flex;gap:4px}
+.seg button{font-size:12px;padding:6px 10px;border-radius:9px;background:var(--card2);border:1px solid var(--line)}
+.seg button.on{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:700}
+.foot{display:flex;justify-content:space-between;align-items:center;color:var(--mu);font-size:11px;margin-top:4px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(16px);background:#2a2f44;color:#fff;padding:10px 18px;border-radius:12px;font-size:14px;opacity:0;transition:.2s;pointer-events:none}
+#toast.on{opacity:1;transform:translateX(-50%)}
+</style>
+</head>
+<body>
+<div id="stage">
+  <section class="card" id="cQR">
+    <div class="pcn" id="pcn" title="이 PC의 이름 (Windows 설정 › 시스템 › 정보의 디바이스 이름)"></div>
+    <h1><img src="/icon.png" alt="">폰으로 이 PC 조작하기</h1>
+    <p class="sub">폰 카메라로 QR 코드를 찍으세요. 처음 한 번만 연결하면 다음부터는 같은 주소로 바로 열려요. 폰 화면이 터치패드·키보드가 돼요.</p>
+    <div class="qrw">
+      <div class="qr"><img id="qr" alt="연결 QR 코드"></div>
+      <div class="bt" id="btl" hidden><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10-5 5V2l5 5L7 17"/></svg><span id="btT">블루투스</span></div>
+      <div class="addr" id="addr">불러오는 중…</div>
+      <div class="chips" id="chips"></div>
+      <div class="code"><b id="code">––––––</b><small>QR이 안 되면 위 주소를 열고<br>이 번호를 넣으세요 · <span id="left">10분</span> 유효<br><a href="#" class="link" id="renew">새 번호 만들기</a></small></div>
+    </div>
+  </section>
+  <section class="right">
+    <div class="card">
+      <h2>연결된 폰 <span id="cnt"></span></h2>
+      <div class="list" id="list"></div>
+    </div>
+    <div class="card set">
+      <label class="sw"><span>Windows 시작할 때 실행<small>트레이에서 기다리다가 폰으로 바로 연결돼요</small></span><input type="checkbox" id="auto"></label>
+      <label class="sw"><span>새 폰이 연결되면 알림</span><input type="checkbox" id="notify"></label>
+      <div class="sw"><span>폰으로 조작할 때 포인터 크게<small>PC 마우스를 직접 쓰면 원래 크기로</small></span><div class="seg" id="ptr"><button data-v="1">그대로</button><button data-v="1.5">1.5배</button><button data-v="2">2배</button><button data-v="3">3배</button></div></div>
+      <div class="sub" style="margin:0">Wi-Fi로 연결할 때는 폰과 PC가 같은 네트워크(같은 공유기의 와이파이·랜선, 또는 이 PC의 핫스팟)에 있어야 해요. 이름 주소로 접속이 안 되면 [IP 주소]를 이용하세요.</div>
+      <div class="foot"><span id="ver"></span><a href="#" class="link" id="quit">PC 리모컨 끝내기</a></div>
+    </div>
+  </section>
+</div>
+<div id="toast"></div>
+<script>
+'use strict';
+const $ = s => document.querySelector(s), $$ = s => document.querySelectorAll(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+let toastT = 0;
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {cache: 'no-store'} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  if (r.status === 204) return null;
+  return r.json();
+}
+
+// 창 크기에 맞춰 내용 전체를 줄이거나 키움. 세로로 길면 세로 배치
+function fit() {
+  const pt = innerHeight > innerWidth * 1.1;
+  document.body.classList.toggle('pt', pt);
+  const W = pt ? 560 : 960, H = pt ? 1040 : 600;
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  $('#stage').style.transform = `translate(-50%,-50%) scale(${s})`;
+}
+addEventListener('resize', fit); fit();
+
+// ---------- QR·번호 ----------
+let P = null, sel = localStorage.getItem('pcrSel') || 'name', exp = 0;
+async function pairing() {
+  try { P = await api('/api/remote/pairing'); } catch (e) { return; }
+  exp = Date.now() + (P.minutes || 10) * 60000;
+  $('#code').innerHTML = '<span>' + esc(P.code.slice(0, 3)) + '</span><span>' + esc(P.code.slice(3)) + '</span>';
+  drawQR();
+}
+function drawQR() {
+  if (!P) return;
+  const opts = [];
+  if (P.nameUrl) opts.push({id: 'name', label: '이름 주소', tag: '추천', url: P.nameUrl, show: P.nameShow || P.nameUrl, qr: P.nameQr});
+  for (const n of P.nets || []) opts.push({id: n.ip, label: n.label, tag: n.ip, url: n.url, qr: n.qr});
+  if (!opts.length) { $('#addr').textContent = '연결된 네트워크가 없어요. 와이파이·랜선 연결을 확인하세요.'; $('#qr').removeAttribute('src'); $('#chips').innerHTML = ''; return; }
+  let o = opts.find(x => x.id === sel) || opts[0];
+  $('#qr').src = o.qr;
+  $('#addr').textContent = o.show || o.url;
+  $('#chips').innerHTML = opts.map(x => `<button class="chip${x === o ? ' on' : ''}" data-id="${esc(x.id)}"><b>${esc(x.label)}</b>${x.id === 'name' ? '(추천)' : esc(x.tag)}</button>`).join('');
+  $$('#chips .chip').forEach(b => b.addEventListener('click', () => { sel = b.dataset.id; localStorage.setItem('pcrSel', sel); drawQR(); }));
+}
+$('#renew').addEventListener('click', e => { e.preventDefault(); pairing(); toast('새 번호를 만들었어요'); });
+setInterval(() => {
+  const m = Math.max(0, Math.ceil((exp - Date.now()) / 60000));
+  $('#left').textContent = m + '분';
+  if (exp && Date.now() > exp - 30000 && document.visibilityState === 'visible') pairing(); // 열려 있는 동안 계속 쓸 수 있게
+}, 5000);
+
+// ---------- 기기 목록 ----------
+let editing = null;
+function ago(ms) {
+  if (!ms) return '';
+  const s = (Date.now() - ms) / 1000;
+  if (s < 90) return '방금';
+  if (s < 3600) return Math.round(s / 60) + '분 전';
+  if (s < 86400) return Math.round(s / 3600) + '시간 전';
+  return Math.round(s / 86400) + '일 전';
+}
+async function refresh() {
+  if (editing) return;
+  let info, st;
+  try { [info, st] = await Promise.all([api('/api/remote/info'), api('/api/pc/state')]); } catch (e) { return; }
+  const on = new Set(st.online || []), onBT = new Set(st.onlineBT || []);
+  const devs = (info.devices || []).slice().sort((a, b) => (on.has(b.id) - on.has(a.id)) || (b.last - a.last));
+  $('#cnt').textContent = devs.length ? `${devs.length}대 · 지금 연결 ${devs.filter(d => on.has(d.id)).length}대` : '';
+  $('#list').innerHTML = devs.length ? devs.map(d => `<div class="dev" data-id="${esc(d.id)}"><i class="${on.has(d.id) ? 'on' : ''}"></i>
+    <div class="n"><b>${esc(d.name)}</b><small>${on.has(d.id) ? (onBT.has(d.id) ? '지금 연결됨 · 블루투스' : '지금 연결됨') : '마지막 연결 ' + ago(d.last)}</small></div>
+    <button class="btn" data-a="ren">이름</button><button class="btn" data-a="rm">해제</button></div>`).join('')
+    : '<div class="empty">아직 연결한 폰이 없어요.<br>QR 코드를 폰 카메라로 찍어 보세요.</div>';
+  moreHint();
+  $$('#list .dev').forEach(row => {
+    const id = row.dataset.id;
+    row.querySelector('[data-a=ren]').addEventListener('click', () => rename(row, id));
+    const rmb = row.querySelector('[data-a=rm]');
+    let t = 0;
+    rmb.addEventListener('click', async () => {
+      if (!rmb.classList.contains('ask')) { rmb.classList.add('ask'); rmb.textContent = '한 번 더'; editing = 'ask'; t = setTimeout(() => { rmb.classList.remove('ask'); rmb.textContent = '해제'; editing = null; }, 3000); return; }
+      clearTimeout(t); editing = null;
+      await api('/api/remote/forget', {ID: id}); toast('연결을 해제했어요. 다시 쓰려면 QR로 새로 연결하세요.'); refresh();
+    });
+  });
+  $('#auto').checked = !!st.autoStart;
+  $('#notify').checked = !!st.notify;
+  $$('#ptr button').forEach(b => b.classList.toggle('on', +b.dataset.v === +st.ptrScale));
+  $('#ver').textContent = 'MinePCRemote ' + st.version + ' · © octopusy';
+  btShow(st.bt, onBT.size);
+  if (st.pc) $('#pcn').innerHTML = '<span class="l">🖥 PC 이름</span><b>' + esc(st.pc) + '</b>';
+}
+// 블루투스: 안드로이드 'Mine 리모컨' 앱이 Wi-Fi 없이도 붙는 길. 쓸 수 있을 때만 QR 밑에 표시
+function btShow(b, live) {
+  const box = $('#btl');
+  const on = !!b && b.state === 'on';
+  box.hidden = !on;
+  if (!on) return;
+  box.classList.toggle('live', live > 0);
+  $('#btT').innerHTML = '블루투스' + (live ? ` · <span class="live">${live}대 연결됨</span>` : '로도 연결 가능');
+  box.title = "Wi-Fi가 없어도 돼요. 안드로이드 'Mine 리모컨' 앱에서 이 QR을 찍거나, [블루투스로도 찾기]로 이 PC를 고른 뒤 6자리 번호를 넣으세요 (처음 한 번).";
+}
+function moreHint() { const l = $('#list'); l.classList.toggle('more', l.scrollHeight - l.scrollTop - l.clientHeight > 4); }
+$('#list').addEventListener('scroll', moreHint); addEventListener('resize', moreHint);
+function rename(row, id) {
+  const b = row.querySelector('.n b'); const old = b.textContent;
+  editing = id;
+  b.outerHTML = `<input value="${esc(old)}" maxlength="30">`;
+  const inp = row.querySelector('.n input'); inp.focus(); inp.select();
+  const done = async ok => {
+    if (editing !== id) return; editing = null;
+    if (ok && inp.value.trim() !== old) await api('/api/remote/rename', {ID: id, Name: inp.value.trim()});
+    refresh();
+  };
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+  inp.addEventListener('blur', () => done(true));
+}
+$('#auto').addEventListener('change', () => api('/api/pc/settings', {AutoStart: $('#auto').checked}));
+$('#notify').addEventListener('change', () => api('/api/pc/settings', {Notify: $('#notify').checked}));
+$$('#ptr button').forEach(b => b.addEventListener('click', async () => { await api('/api/pc/settings', {PtrScale: +b.dataset.v}); refresh(); }));
+$('#quit').addEventListener('click', async e => {
+  e.preventDefault();
+  if (!confirm('PC 리모컨을 끝낼까요? 폰으로 조작할 수 없게 돼요.')) return;
+  try { await api('/api/quit', {}); } catch (e) {}
+  window.close();
+});
+
+// 폰이 새로 연결되면 바로 알려 줌
+try {
+  const es = new EventSource('/api/remote/pc');
+  es.onmessage = ev => { try { const m = JSON.parse(ev.data); if (m.type === 'paired') { toast(m.name + ' 연결됨'); refresh(); } } catch (e) {} };
+} catch (e) {}
+
+pairing(); refresh();
+setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 2000);
+</script>
+</body>
+</html>

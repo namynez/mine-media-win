@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>TubeDeck - 오프라인 저장</title>
+<style>
+  :root{--bg:#0b0b10;--surface:#16161f;--surface2:#1e1e2a;--line:#2a2a38;--text:#f2f2f7;--sub:#a3a3b8;--dim:#6e6e84;--grad:linear-gradient(135deg,#ff3d6e,#ff8a3d)}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px "Segoe UI Variable Text","Segoe UI","Malgun Gothic",sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden;user-select:none}
+  .wrap{height:100%;box-sizing:border-box;padding:22px 24px 20px;display:flex;flex-direction:column;background:radial-gradient(120% 90% at 0% 0%,rgba(255,61,110,.10),transparent 60%),var(--bg)}
+  .head{display:flex;gap:14px;align-items:center}
+  .ic{width:46px;height:46px;border-radius:14px;background:var(--grad);display:grid;place-items:center;box-shadow:0 6px 20px rgba(255,61,110,.35);flex:none}
+  .ic svg{width:26px;height:26px;fill:#fff}
+  h1{font-size:16.5px;margin:0 0 3px;font-weight:700;letter-spacing:-.2px}
+  .sub{color:var(--sub);font-size:12.5px}
+  .card{margin:18px 0 0;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:13px 15px}
+  .ttl{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar{height:6px;border-radius:3px;background:var(--surface2);margin:11px 0 8px;overflow:hidden}
+  .bar i{display:block;height:100%;width:0;background:var(--grad);border-radius:3px;transition:width .6s ease}
+  .meta{display:flex;justify-content:space-between;color:var(--sub);font-size:12.5px}
+  .acts{margin-top:auto;padding-top:16px;display:flex;gap:10px}
+  button{flex:1;border:0;border-radius:12px;padding:11px 14px;font:inherit;color:var(--text);cursor:pointer;text-align:left;display:flex;flex-direction:column;gap:3px;transition:transform .1s,filter .15s,background .15s;outline:none}
+  button b{font-size:14px;font-weight:700}
+  button span{font-size:11.5px;opacity:.85}
+  .keep{background:var(--grad);box-shadow:0 6px 18px rgba(255,61,110,.3)}
+  .quit{background:var(--surface2);border:1px solid var(--line)}
+  .quit span{color:var(--sub);opacity:1}
+  button:hover{filter:brightness(1.08)}
+  .quit:hover{background:#262634}
+  button:active{transform:scale(.98)}
+  button:focus-visible{box-shadow:0 0 0 2px rgba(255,255,255,.35)}
+  button span{white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="ic"><svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></div>
+    <div><h1>오프라인 저장이 아직 끝나지 않았어요</h1><div class="sub">창을 닫아도 계속 받을 수 있어요</div></div>
+  </div>
+  <div class="card">
+    <div class="ttl" id="t">확인 중…</div>
+    <div class="bar"><i id="b"></i></div>
+    <div class="meta"><span id="p"></span><span id="n"></span></div>
+  </div>
+  <div class="acts">
+    <button class="keep" id="k"><b>계속 받기</b><span>트레이에서 받고 끝나면 알려요</span></button>
+    <button class="quit" id="q"><b>지금 끝내기</b><span>다음에 켜면 이어서 받아요</span></button>
+  </div>
+</div>
+<script>
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  let sent = false;
+  async function choose(c) {
+    if (sent) return; sent = true;
+    try { await fetch('/api/offline/close', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ Choice: c }) }); } catch (e) { }
+    window.close();
+  }
+  async function upd() {
+    try {
+      const d = await (await fetch('/api/offline', { cache: 'no-store' })).json();
+      const it = d.items || [];
+      const cur = it.find(x => x.status === 'downloading');
+      const n = it.filter(x => x.status === 'downloading' || x.status === 'queued').length;
+      const pct = cur ? Math.floor((cur.progress || 0) * 100) : (n ? 0 : 100);
+      $('t').textContent = cur ? (cur.title || cur.id) : n ? '다음 영상을 준비하는 중' : '모두 받았어요';
+      $('b').style.width = pct + '%';
+      $('p').textContent = cur ? `받는 중 ${pct}%` + (cur.q ? ` · ${cur.q}p` : '') : n ? '대기 중' : '완료';
+      $('n').textContent = n > 1 ? `${n - 1}개 더 남음` : '';
+      if (!n) setTimeout(() => choose('keep'), 800); // 그사이 다 받았으면 그대로 닫힘
+    } catch (e) { }
+  }
+  $('k').onclick = () => choose('keep');
+  $('q').onclick = () => choose('quit');
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' || (e.key === 'Enter' && document.activeElement === document.body)) choose('keep'); });
+  upd(); setInterval(upd, 1000);
+</script>
+</body>
+</html>

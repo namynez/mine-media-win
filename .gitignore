@@ -1,0 +1,9 @@
+*.exe
+*.so
+*.apk
+*.ipa
+build/
+.gradle/
+local.properties
+keystore/
+out/

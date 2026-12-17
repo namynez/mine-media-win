@@ -1,0 +1,51 @@
+# XcodeGen 설정: GitHub Actions(맥)에서 xcodegen generate 로 MineMusic.xcodeproj 를 만듦
+name: MineMusic
+options:
+  bundleIdPrefix: com.octopusy
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  MineMusic:
+    type: application
+    platform: iOS
+    sources:
+      - path: MineMusic
+        excludes: ["Bridging-Header.h"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.octopusy.minemusic
+        PRODUCT_NAME: MineMusic
+        MARKETING_VERSION: "1.0.32"
+        CURRENT_PROJECT_VERSION: "34"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: MineMusic/Bridging-Header.h
+        HEADER_SEARCH_PATHS: $(PROJECT_DIR)/build
+        LIBRARY_SEARCH_PATHS: $(PROJECT_DIR)/build
+        OTHER_LDFLAGS: ["-lminemusic", "-lresolv", "-framework", "Security", "-framework", "CoreFoundation", "-framework", "SystemConfiguration"]
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_BITCODE: NO
+        DEAD_CODE_STRIPPING: YES
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+    info:
+      path: MineMusic/Info.plist
+      properties:
+        CFBundleDisplayName: MineMusic
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        UIRequiresFullScreen: false
+        UIFileSharingEnabled: true          # 파일 앱 › 나의 iPhone › MineMusic 에 음악을 넣을 수 있게
+        LSSupportsOpeningDocumentsInPlace: true
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: 같은 Wi-Fi의 PC·폰과 MineMusic 목록을 동기화할 때 써요.
+        NSCameraUsageDescription: PC·다른 폰과 동기화하는 QR을 찍을 때 써요.

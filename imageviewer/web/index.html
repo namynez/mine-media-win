@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MineImageViewer</title>
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <div class="tl">
+      <button class="ib" id="bOpen" title="열기 (Ctrl+O)"></button>
+      <button class="ib" id="bPrev" title="이전 (←)"></button>
+      <button class="ib" id="bNext" title="다음 (→)"></button>
+      <div class="ttl"><b id="fname">MineImageViewer</b><span id="fmeta"></span></div>
+      <button class="ib cls" id="bClose" title="사진 닫기 (시작 화면으로)"></button>
+    </div>
+    <div class="tc" id="zoomBox">
+      <button class="ib" id="bZoomOut" title="축소 (-)"></button>
+      <button class="zv" id="zoomVal" title="창에 맞춤 / 실제 크기">100%</button>
+      <button class="ib" id="bZoomIn" title="확대 (+)"></button>
+      <button class="ib" id="bFit" title="창에 맞춤 (0)"></button>
+    </div>
+    <div class="tr">
+      <button class="ib" id="bRotL" title="왼쪽으로 회전 (Shift+R)"></button>
+      <button class="ib" id="bRotR" title="오른쪽으로 회전 (R)"></button>
+      <button class="ib" id="bEdit" title="편집 (E)"></button>
+      <button class="ib" id="bShow" title="슬라이드쇼 (F5)"></button>
+      <button class="ib" id="bInfo" title="사진 정보 (I)"></button>
+      <button class="ib" id="bFull" title="전체 화면 (F11)"></button>
+      <button class="ib" id="bMore" title="더보기"></button>
+    </div>
+  </header>
+  <div id="editbar" hidden></div>
+  <div id="body">
+    <main id="stage" tabindex="-1">
+      <div id="layer"></div>
+      <canvas id="ov"></canvas>
+      <div id="empty" hidden></div>
+      <div id="loading" hidden><div class="spin"></div></div>
+      <div id="err" hidden></div>
+      <button class="nav navL" id="navL"></button>
+      <button class="nav navR" id="navR"></button>
+    </main>
+    <aside id="side" hidden></aside>
+  </div>
+  <footer id="strip"></footer>
+</div>
+<div id="dropHint" hidden><div>여기에 놓으면 열립니다</div></div>
+<div id="modal"></div>
+<div id="toasts"></div>
+<script src="/app.js"></script>
+<script src="/edit.js"></script>
+<script src="/panels.js"></script>
+<script src="/show.js"></script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+plugins {
+    id 'com.android.application'
+}
+
+// 릴리스 서명 키: Android\keystore\ (MineMusic·TubeDeck과 같은 키를 함께 씀). 소스 폴더 밖에 둠
+def ksDir = rootProject.file('../keystore')
+def ksProps = new Properties()
+def ksPropFile = new File(ksDir, 'keystore.properties')
+if (ksPropFile.exists()) { ksPropFile.withInputStream { ksProps.load(it) } }
+
+android {
+    namespace = 'com.octopusy.mineremote'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.octopusy.mineremote"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 7
+        versionName = "1.1.4"
+    }
+
+    signingConfigs {
+        release {
+            if (ksPropFile.exists()) {
+                storeFile = new File(ksDir, ksProps['storeFile'])
+                storePassword = ksProps['storePassword']
+                keyAlias = ksProps['keyAlias']
+                keyPassword = ksProps['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false // 화면 ↔ 앱 연결 함수 이름이 바뀌지 않게
+            signingConfig = ksPropFile.exists() ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // QR 찍기: 구글 Play 서비스의 코드 스캐너 (카메라 권한을 앱이 따로 받지 않음)
+    implementation 'com.google.android.gms:play-services-code-scanner:16.1.0'
+}
