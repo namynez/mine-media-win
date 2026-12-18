@@ -123,7 +123,7 @@ class ScreenFeed:
 
     def __init__(self, hwnd, pid, video=True, audio=True, fps=1.0, size=(1280, 720), ring=0, rec=None):
         self.hwnd, self.pid, self.fps, self.size = hwnd, pid, fps, size
-        self.rec = ScreenRec(rec) if rec else None  # 창 화면·소리 녹화 (사용자가 켰을 때만)
+        self.rec = ScreenRec(dict(rec, hwnd=hwnd)) if rec else None  # 창 화면·소리 녹화 (사용자가 켰을 때만)
         self.ring_sec = ring
         self.ring = collections.deque()  # 순간 영상용 (시각, JPEG) — ring 초 동안 초당 10장
         self._last_ring = 0.0
@@ -177,7 +177,7 @@ class ScreenFeed:
                     a = np.zeros((360, 640, 3), dtype=np.uint8)
                     a[:, :, int(time.time()) % 3] = 200
                     a[100:140, (int(time.time() * 100) % 600):(int(time.time() * 100) % 600) + 40] = 255
-                    if self.rec:
+                    if self.rec and not (os.environ.get("MINEMEDIA_FAKE_FREEZE") and time.time() - self.rec.created > float(os.environ["MINEMEDIA_FAKE_FREEZE"])):
                         self.rec.put(np.dstack([a[:, :, ::-1], np.full(a.shape[:2], 255, np.uint8)]))
                     if self.ring_sec:
                         self._push_ring(a)
@@ -390,11 +390,26 @@ class ScreenRec:
         self.closed = False
         self.done = threading.Event()
         self.wav, self.asamp = None, 0
+        self.hwnd = o.get("hwnd")
+        self.last_put, self.last_loud = time.time(), 0.0
+        self.created = time.time()
         threading.Thread(target=self._writer, daemon=True).start()
+
+    def warn(self):
+        """녹화 화면이 멈췄는지: 최소화됐거나, 소리는 나는데 화면이 오래 안 바뀜(완전히 가려져 브라우저가 안 그림 등)"""
+        if self.closed or not self.t0:
+            return ""
+        if self.hwnd and window_minimized(self.hwnd):
+            return "창이 최소화돼 화면이 멈춤 — 창을 다시 띄워 주세요"
+        now = time.time()
+        if now - self.last_put > 6 and now - self.last_loud < 3:
+            return "소리는 나는데 화면이 안 바뀜 — 창이 완전히 가려졌으면 조금이라도 보이게 해 주세요"
+        return ""
 
     def put(self, bgra):
         import numpy as np
         import cv2
+        self.last_put = time.time()
         h, w = bgra.shape[:2]
         if self.size is None:
             s = min(1.0, self.maxw / float(w))
@@ -474,6 +489,8 @@ class ScreenRec:
             elif want < 0:
                 x2 = x2[-want:]
             if len(x2):
+                if float(np.abs(x2).mean()) > 0.003:
+                    self.last_loud = time.time()
                 self.wav.write(np.clip(x2, -1, 1))
                 self.asamp += len(x2)
 
@@ -564,7 +581,7 @@ def rec_list():
     for w in list(globals().get("WATCHES", {}).values()):
         r = getattr(getattr(w, "feed", None), "rec", None)
         if r and not w.stop_ev.is_set() and r.t0:
-            out.append({"id": w.id, "name": w.name, "seconds": round(r.seconds(), 1)})
+            out.append({"id": w.id, "name": w.name, "seconds": round(r.seconds(), 1), "warn": r.warn()})
     return out
 
 

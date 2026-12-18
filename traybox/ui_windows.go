@@ -882,6 +882,7 @@ var miniw struct {
 	p         miniPanel
 	shown     bool
 	dismissed bool // 사용자가 닫음: 이번 일이 다 끝날 때까지 다시 안 띄움
+	warned    bool
 	placed    bool
 	idleSince time.Time
 	tracking  bool
@@ -924,9 +925,14 @@ func miniRender() {
 func miniUpdate() {
 	p := aiCur()
 	active := len(p.Work) > 0 || p.Rec != ""
-	if !active {
+	warn := false
+	for _, w := range p.Work {
+		warn = warn || w.Warn
+	}
+	if !active || (warn && !miniw.warned) { // 녹화 화면이 멈추면 닫아 둔 작은 창도 다시 띄움
 		miniw.dismissed = false
 	}
+	miniw.warned = warn
 	if !aiMiniOn() {
 		miniHide()
 		return
@@ -1044,6 +1050,11 @@ func miniProc(hwnd, msg, wp, lp uintptr) uintptr {
 			miniw.dismissed = true
 			miniHide()
 			return 0
+		}
+		if h == "recstop" && p == "recstop" {
+			if id := a.p.RecID; id != "" {
+				go aiStopRec(id)
+			}
 		}
 		miniRender()
 		return 0

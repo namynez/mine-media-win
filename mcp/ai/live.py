@@ -1012,6 +1012,8 @@ class Watch:
         self.rec_fps = float(a.get("record_fps") or (60 if self.speed >= 2 else 30))
         self.rec_width = int(a.get("record_width") or 1920)
         self.video_path, self.rec_vt0, self.rec_err = None, None, ""
+        self.start_at = float(a.get("start_at") or 0) or None  # 예약 시작 (유닉스 초)
+        self.stop_after = float(a.get("stop_after") or 0) * 60 or None  # 몇 분 뒤 저절로 멈춤
         self.recorder = None
         self.rec_path, self.rec_start = None, None
         self.slides = []
@@ -1099,16 +1101,27 @@ class Watch:
 
     def run(self):
         try:
-            self.prepare()
+            if self.start_at:  # 예약: 그 시각까지 기다렸다가 시작
+                self.state = "예약됨 · %s 에 시작" % time.strftime("%H:%M", time.localtime(self.start_at))
+                if self.stop_ev.wait(max(0.0, self.start_at - time.time())):
+                    self.state = "멈춤"
+                    return
+                self.started = time.time()
+                self.spd = [(self.started, self.at0, self.speed)]
             need_v = any(c["type"] in VISION for c in self.conds) or True  # 지금 화면 보기용으로 늘 받음
             need_a = any(c["type"] in AUDIO for c in self.conds) or self.transcript
             need_a = need_a or self.record
             rec = None
-            if self.record_video:
+            if self.record_video:  # 녹화는 모델을 올리기 전에 바로 시작 (시작한 순간부터 담기게)
                 need_a = True
                 rec = {"dir": os.path.join(CACHE, "screenrec_" + self.id), "fps": self.rec_fps, "width": self.rec_width}
-            self.feed = make_feed(self.src, self.live, video=need_v, audio=need_a, fps=max(0.5, min(2.0, 1.0 / self.interval * 1.5)),
-                                  ring=(self.clip_sec + 10) if self.clip_sec else 0, rec=rec)
+                self.state = "녹화 중 · 준비 중"
+                self.feed = make_feed(self.src, self.live, video=need_v, audio=need_a, fps=max(0.5, min(2.0, 1.0 / self.interval * 1.5)),
+                                      ring=(self.clip_sec + 10) if self.clip_sec else 0, rec=rec)
+            self.prepare()
+            if self.feed is None:
+                self.feed = make_feed(self.src, self.live, video=need_v, audio=need_a, fps=max(0.5, min(2.0, 1.0 / self.interval * 1.5)),
+                                      ring=(self.clip_sec + 10) if self.clip_sec else 0)
             if self.clip_sec and not hasattr(self.feed, "ring"):
                 self.recorder = SegRecorder(self.src, self.live, os.path.join(CACHE, "rec_" + self.id))
             if self.record:
@@ -1121,6 +1134,9 @@ class Watch:
                 t.start()
             last_hold = 0.0
             while not self.stop_ev.wait(2):
+                if self.stop_after and time.time() - self.started > self.stop_after:  # 정한 시간만큼 하고 멈춤
+                    log("지켜보기 정한 시간 끝", self.id)
+                    break
                 if ":37861/" in self.src and time.time() - last_hold > 60:  # TubeDeck 이 중계하므로 꺼지지 않게
                     last_hold = time.time()
                     try:
@@ -1396,6 +1412,7 @@ class Watch:
                 "clip_seconds": self.clip_sec or None, "recording": self.rec_path,
                 "speed": self.speed, "video_now": round(self.vt(time.time()), 1) if not self.stop_ev.is_set() else None,
                 "video_file": self.video_path, "video_starts_at": self.rec_vt0, "video_error": self.rec_err or None,
+                "video_warning": (self.feed.rec.warn() or None) if self.feed is not None and getattr(self.feed, "rec", None) and not self.stop_ev.is_set() else None,
                 "video_recording": round(self.feed.rec.seconds()) if self.feed is not None and getattr(self.feed, "rec", None) and not self.stop_ev.is_set() else None,
                 "conditions": [{"id": c["id"], "type": c["type"], "label": c["label"], "threshold": c.get("threshold"), "now": c.get("_score"),
                                 "best": round(self.best.get(c["id"], 0.0), 3), "warn": c.get("warn"), "error": c.get("error")} for c in self.conds]}

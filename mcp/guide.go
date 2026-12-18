@@ -76,7 +76,9 @@ var guideTopics = map[string]string{
 - 빠르게 틀기: 사용자에게 사이트에서 배속을 올리게 하고 live_watch(speed=배속, at=시작 위치) — 시각이 원래 영상 기준으로 바뀜. 화면(슬라이드·점수판)은 4배속도 되지만 말 받아 적기는 2배속까지.
   4배속이면: 화면만 4배속으로 훑어 중요한 구간을 찾고 → 그 구간만 1~2배속으로 다시. 중간에 배속을 바꾸면 live_watch(action=speed).
 - 녹화: 사용자가 원하면 live_watch(record_video=true) → stop 하면 배속을 되돌린 mp4(동영상\MineMedia 녹화, video_starts_at) → PC 파일처럼 video_survey·video_recipe·video_edit(하이라이트)·video_track.
-  복사 방지 영상은 까맣게 나오고 우회하지 않음. 불법 스트리밍 사이트는 녹화·추출하지 않음. 녹화 중이면 트레이·작은 창에 늘 보임.
+  복사 방지 영상은 까맣게 나오고 우회하지 않음. 불법 스트리밍 사이트는 녹화·추출하지 않음. 녹화 중이면 트레이·작은 창에 늘 보임(작은 창의 [멈추기]로 사용자가 멈출 수 있음).
+  녹화는 start 하는 순간부터(모델 준비를 기다리지 않음). 예약: start_at('21:30' 또는 '+10'), 길이: stop_after(분). 창이 최소화되거나 소리는 나는데 화면이 안 바뀌면 list 의 video_warning·트레이 알림 → 사용자에게 창을 보이게 해 달라고.
+  게임 녹화는 NVIDIA 앱(ShadowPlay)이 더 가볍고 좋음 → 그 파일을 path 로 받아 분석·하이라이트.
 - 녹화 없이 장면 다시 보기: window_player(seek·play·pause·highlights) — 그 사이트 플레이어를 찾은 위치(events 의 at)로 옮겨 정상 배속으로 이어 틂 (배속은 사용자가 1배속으로).
 - 대상 추적 표시: window_track(start, window, prompts) — 그 창 위에 투명한 표시 창. 녹화 유튜브는 video_track(show) 로 TubeDeck 위에.
 - 그 밖의 사이트·플레이어: screen_windows 로 창 → live_watch(window=hwnd, action=start) → 10~60초 뒤 frame(지금 화면)·transcript(말) → 다 보면 stop.

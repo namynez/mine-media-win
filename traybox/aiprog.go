@@ -4,6 +4,7 @@ package main
 // → 트레이 툴팁·메뉴 한 줄·진행 창(막대). 받기가 시작되면 창을 한 번 띄우고, 끝나면 풍선으로 알림.
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -20,6 +21,7 @@ type aiProg struct {
 	Percent float64  // 0~100, <0 = 모름
 	Short   string   // 툴팁·메뉴용
 	Rec     string   // 화면 녹화 중이면 "녹화 중 · 이름 12:34" (늘 보이게)
+	RecID   string   // 그 녹화(지켜보기) 번호 — 작은 창의 [멈추기]
 	Work    []aiWork // 지금 AI 가 하는 일 (트레이 창에 보임)
 }
 
@@ -27,6 +29,7 @@ type aiWork struct {
 	Title, Msg string
 	Percent    float64 // <0 = 모름
 	Queued     bool
+	Warn       bool // 사용자가 손봐야 함 (빨간색)
 }
 
 var aiKindName = map[string]string{
@@ -114,10 +117,10 @@ func aiNow() aiProg {
 
 // 3초마다 보고, 받기가 시작되면 창을 한 번 띄우고, 끝나면 알림
 func aiWatch() {
-	lastRec := ""
+	lastRec, lastWarn := "", ""
 	for {
 		p := aiNow()
-		p.Rec, p.Work = aiLiveNow()
+		p.Rec, p.RecID, p.Work = aiLiveNow()
 		aiP.Lock()
 		prev := aiP.lastPhase
 		aiP.cur, aiP.lastPhase = p, p.Phase
@@ -136,6 +139,16 @@ func aiWatch() {
 			aiNotify("MineMedia AI 받기가 멈췄어요", p.Detail)
 		}
 		guiAIUpdate()
+		warn := ""
+		for _, w := range p.Work {
+			if w.Warn {
+				warn = w.Msg
+			}
+		}
+		if warn != "" && warn != lastWarn {
+			aiNotify("MineMedia 녹화 화면이 멈췄어요", warn)
+		}
+		lastWarn = warn
 		if p.Rec != lastRec {
 			if lastRec == "" && p.Rec != "" {
 				aiNotify("MineMedia 화면 녹화 시작", p.Rec)
@@ -186,16 +199,18 @@ func clipR(s string, n int) string {
 }
 
 // AI 도우미가 지금 하는 일 (녹화 설명, 일감·지켜보기 목록)
-func aiLiveNow() (string, []aiWork) {
+func aiLiveNow() (string, string, []aiWork) {
 	resp, err := aiClient.Get("http://127.0.0.1:37891/status")
 	if err != nil {
-		return "", nil
+		return "", "", nil
 	}
 	defer resp.Body.Close()
 	var s struct {
 		Recording []struct {
+			ID      string
 			Name    string
 			Seconds float64
+			Warn    string
 		}
 		Watching []struct {
 			Name, State     string
@@ -230,14 +245,28 @@ func aiLiveNow() (string, []aiWork) {
 		work = append(work, aiWork{Title: "지켜보기 · " + clipR(w.Name, 20), Msg: m + " · " + hms(w.Seconds), Percent: -1})
 	}
 	if len(s.Recording) == 0 {
-		return "", work
+		return "", "", work
 	}
 	r := s.Recording[0]
 	out := fmt.Sprintf("녹화 중 · %s %s", clipR(r.Name, 24), hms(int(r.Seconds)))
 	if len(s.Recording) > 1 {
 		out += fmt.Sprintf(" 외 %d", len(s.Recording)-1)
 	}
-	return out, work
+	for _, x := range s.Recording {
+		if x.Warn != "" { // 화면이 멈춘 녹화는 맨 위에 경고로
+			work = append([]aiWork{{Title: "⚠ 녹화 화면 멈춤 · " + clipR(x.Name, 16), Msg: x.Warn, Percent: -1, Warn: true}}, work...)
+		}
+	}
+	return out, r.ID, work
+}
+
+// 작은 창의 [멈추기]: 그 녹화를 멈춤 (파일 마무리는 AI 도우미가)
+func aiStopRec(id string) {
+	b, _ := json.Marshal(map[string]any{"id": id})
+	if resp, err := aiClient.Post("http://127.0.0.1:37891/watch/stop", "application/json", bytes.NewReader(b)); err == nil {
+		resp.Body.Close()
+	}
+	guiAIUpdate()
 }
 
 func hms(d int) string {

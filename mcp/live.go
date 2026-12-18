@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -183,6 +184,8 @@ func init() {
 			{Name: "speed", Type: "number", Desc: "창에서 영상을 몇 배속으로 틀고 있는지 (start 때, 또는 action=speed 로 중간에 바꿈). 모든 시각을 원래 영상 기준으로 바꾸고, 녹화본은 원래 빠르기로 되돌림. 말 받아 적기는 2배속까지 권장"},
 			{Name: "at", Type: "string", Desc: "지켜보기를 시작할 때(또는 speed 를 바꿀 때) 영상의 위치 (초 또는 m:ss, 기본 0)"},
 			{Name: "record_video", Type: "boolean", Desc: "window 의 화면·소리를 mp4 로 녹화 (사용자가 원할 때만; 동영상\\MineMedia 녹화). 멈추면 배속을 되돌린 파일이 생기고 그 파일로 분석·하이라이트·추적. 녹화 중엔 트레이에 늘 표시. 복사 방지 영상은 까맣게 나오고 우회하지 않음, 불법 스트리밍 사이트는 녹화하지 않음"},
+			{Name: "start_at", Type: "string", Desc: "예약 시작: 'HH:MM'(오늘, 지났으면 내일) 또는 '+분'(예 '+10'). 비우면 바로"},
+			{Name: "stop_after", Type: "number", Desc: "몇 분 뒤 저절로 멈춤 (녹화 길이 정하기)"},
 			{Name: "record_fps", Type: "number", Desc: "녹화 초당 장면 (기본 30, 2배속 이상 60)"}, {Name: "record_width", Type: "number", Desc: "녹화 가로 최대 (기본 1920)"},
 			{Name: "video", Type: "string", Desc: "유튜브 영상 ID·주소 (비우면 지금 TubeDeck 에서 보는 것)"},
 			{Name: "window", Type: "string", Desc: "TubeDeck 대신 다른 프로그램 창 (제목·프로그램 이름 일부 또는 hwnd, screen_windows). 그 창 화면과 그 프로그램 소리만 봄"},
@@ -251,6 +254,16 @@ func init() {
 				}
 				if a.has("speed") {
 					body["speed"] = a.num("speed", 1)
+				}
+				if sa := strings.TrimSpace(a.str("start_at")); sa != "" {
+					t, err := parseStartAt(sa, time.Now())
+					if err != nil {
+						return nil, err
+					}
+					body["start_at"] = float64(t.Unix())
+				}
+				if a.has("stop_after") {
+					body["stop_after"] = a.num("stop_after", 0)
 				}
 				if a.has("at") {
 					t, okT := secOf(a.m["at"])
@@ -699,4 +712,24 @@ func init() {
 			}
 			return res, nil
 		}})
+}
+
+// 'HH:MM' (오늘, 지났으면 내일) 또는 '+분'
+func parseStartAt(s string, now time.Time) (time.Time, error) {
+	if strings.HasPrefix(s, "+") {
+		m, err := strconv.ParseFloat(strings.TrimSpace(s[1:]), 64)
+		if err != nil || m < 0 {
+			return now, fmt.Errorf("start_at 을 읽지 못했습니다: %s ('+10' 처럼)", s)
+		}
+		return now.Add(time.Duration(m * float64(time.Minute))), nil
+	}
+	t, err := time.ParseInLocation("15:04", s, time.Local)
+	if err != nil {
+		return now, fmt.Errorf("start_at 을 읽지 못했습니다: %s ('21:30' 처럼)", s)
+	}
+	at := time.Date(now.Year(), now.Month(), now.Day(), t.Hour(), t.Minute(), 0, 0, time.Local)
+	if at.Before(now) {
+		at = at.Add(24 * time.Hour)
+	}
+	return at, nil
 }

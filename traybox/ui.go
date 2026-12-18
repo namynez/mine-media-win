@@ -978,6 +978,9 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 				if wk.Queued {
 					col = t.text3
 				}
+				if wk.Warn {
+					col = t.bad
+				}
 				c.circle(x+dp(20), yy+dp(11), dp(3.5), col)
 				c.te.text(c, wk.Title, 12.5*sc, 600, t.text, rectf{x + dp(32), yy + dp(2), w - dp(100), dp(18)}, 0)
 				if wk.Percent >= 0 {
@@ -1246,7 +1249,7 @@ func (a *miniPanel) build(c *canvas) float64 {
 	}
 	h := dp(34)
 	if p.Rec != "" {
-		h += dp(22)
+		h += dp(26)
 	}
 	if len(work) == 0 && p.Rec == "" {
 		h += dp(26)
@@ -1280,9 +1283,15 @@ func (a *miniPanel) build(c *canvas) float64 {
 	a.hits = append(a.hits, hit{cr, "close"})
 	y := P.Y + dp(34)
 	if p.Rec != "" {
-		c.circle(P.X+dp(16), y+dp(9), dp(4.5), t.bad)
-		c.te.text(c, p.Rec, 12*sc, 600, t.bad, rectf{P.X + dp(28), y, P.W - dp(40), dp(18)}, 0)
-		y += dp(22)
+		c.circle(P.X+dp(16), y+dp(11), dp(4.5), t.bad)
+		c.te.text(c, p.Rec, 12*sc, 600, t.bad, rectf{P.X + dp(28), y + dp(2), P.W - dp(110), dp(18)}, 0)
+		if p.RecID != "" {
+			br := rectf{P.X + P.W - dp(80), y, dp(68), dp(22)}
+			hov, prs := a.on("recstop")
+			c.button(t, br, "■ 멈추기", false, hov, prs, sc*0.85)
+			a.hits = append(a.hits, hit{br, "recstop"})
+		}
+		y += dp(26)
 	}
 	if len(work) == 0 && p.Rec == "" {
 		c.te.text(c, "지금 하는 일 없음", 12*sc, 400, t.text2, rectf{P.X + dp(14), y, P.W - dp(28), dp(20)}, 0)
@@ -1291,6 +1300,9 @@ func (a *miniPanel) build(c *canvas) float64 {
 		col := t.accent
 		if wk.Queued {
 			col = t.text3
+		}
+		if wk.Warn {
+			col = t.bad
 		}
 		c.circle(P.X+dp(16), y+dp(10), dp(3.5), col)
 		c.te.text(c, wk.Title, 12*sc, 600, t.text, rectf{P.X + dp(28), y + dp(1), P.W - dp(86), dp(18)}, 0)
