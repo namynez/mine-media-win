@@ -1682,27 +1682,87 @@ func (c *canvas) setRect(r rectf, k col) {
 	}
 }
 
-// 영역 고르기 화면: 어둡게 덮고, 끈 네모만 밝게 + 테두리 + 크기
-func drawRegionPick(c *canvas, sel rectf, has bool, sc float64, accent col) {
+// 영역 고르기 화면 모양
+type regionView struct {
+	Sel       rectf
+	Has       bool
+	Detecting bool
+	How       string // 미리 찾은 방법 ("움직임"·"브라우저 영상 요소")
+	Hover     string
+	Sc        float64
+	Accent    col
+}
+
+// 영역 고르기 화면: 어둡게 덮고, 고른 네모만 밝게 + 테두리·모서리 손잡이·크기 + 아래 단추. 단추 자리를 돌려줌
+func drawRegionPick(c *canvas, v regionView) []hit {
+	sc := v.Sc
+	sel := v.Sel
 	c.setRect(rectf{0, 0, float64(c.W), float64(c.H)}, col{0, 0, 0, 110})
-	if has && sel.W > 0 && sel.H > 0 {
+	if v.Has && sel.W > 0 && sel.H > 0 {
 		c.setRect(sel, col{0, 0, 0, 1}) // 거의 투명 (알파 0 이면 마우스가 뚫고 지나감)
 		t := math.Max(2, math.Round(2*sc))
-		c.fill(rectf{sel.X - t, sel.Y - t, sel.W + 2*t, t}, accent)
-		c.fill(rectf{sel.X - t, sel.Y + sel.H, sel.W + 2*t, t}, accent)
-		c.fill(rectf{sel.X - t, sel.Y, t, sel.H}, accent)
-		c.fill(rectf{sel.X + sel.W, sel.Y, t, sel.H}, accent)
+		c.fill(rectf{sel.X - t, sel.Y - t, sel.W + 2*t, t}, v.Accent)
+		c.fill(rectf{sel.X - t, sel.Y + sel.H, sel.W + 2*t, t}, v.Accent)
+		c.fill(rectf{sel.X - t, sel.Y, t, sel.H}, v.Accent)
+		c.fill(rectf{sel.X + sel.W, sel.Y, t, sel.H}, v.Accent)
+		hs := 9 * sc
+		for _, p := range [][2]float64{{sel.X, sel.Y}, {sel.X + sel.W, sel.Y}, {sel.X, sel.Y + sel.H}, {sel.X + sel.W, sel.Y + sel.H},
+			{sel.X + sel.W/2, sel.Y}, {sel.X + sel.W/2, sel.Y + sel.H}, {sel.X, sel.Y + sel.H/2}, {sel.X + sel.W, sel.Y + sel.H/2}} {
+			r := rectf{p[0] - hs/2, p[1] - hs/2, hs, hs}
+			c.rr(r, 2*sc, rgb(0xffffff))
+			c.rrStroke(r, 2*sc, math.Max(1, sc), v.Accent)
+		}
 		lb := fmt.Sprintf("%d × %d", int(sel.W), int(sel.H))
-		lr := rectf{sel.X, sel.Y + sel.H + 6*sc, 110 * sc, 24 * sc}
-		if lr.Y+lr.H > float64(c.H) {
-			lr.Y = sel.Y - lr.H - 6*sc
+		if v.How != "" {
+			lb += " · 자동으로 찾음(" + v.How + ")"
+		}
+		lw := c.te.measure(lb, 12*sc, 600) + 20*sc
+		lr := rectf{sel.X, sel.Y - 30*sc, lw, 24 * sc}
+		if lr.Y < 64*sc {
+			lr.Y = sel.Y + 8*sc
+			lr.X = sel.X + 8*sc
 		}
 		c.rr(lr, 5*sc, col{0, 0, 0, 200})
 		c.te.text(c, lb, 12*sc, 600, rgb(0xffffff), lr, 1)
 	}
-	msg := "녹화할 부분을 끌어서 고르세요 · 놓으면 끝 · Esc 취소"
+	msg := "끌어서 새로 고르거나, 네모를 옮기고 모서리로 크기를 바꾸세요 · Enter 확인 · Esc 취소"
+	if v.Detecting && !v.Has {
+		msg = "영상이 나오는 자리를 찾는 중… (직접 끌어서 골라도 돼요)"
+	}
 	w := c.te.measure(msg, 14*sc, 600) + 40*sc
 	mr := rectf{(float64(c.W) - w) / 2, 18 * sc, w, 38 * sc}
 	c.rr(mr, 19*sc, col{20, 20, 20, 225})
 	c.te.text(c, msg, 14*sc, 600, rgb(0xffffff), mr, 1)
+	// 아래 단추
+	var hits []hit
+	type b struct {
+		act, label string
+		pri        bool
+	}
+	bs := []b{{"ok", "이 영역으로 녹화", true}, {"full", "창 전체", false}, {"cancel", "취소", false}}
+	tot := 0.0
+	ws := make([]float64, len(bs))
+	for i, x := range bs {
+		ws[i] = c.te.measure(x.label, 13*sc, 600) + 36*sc
+		tot += ws[i] + 10*sc
+	}
+	bx, by := (float64(c.W)-tot+10*sc)/2, float64(c.H)-64*sc
+	for i, x := range bs {
+		r := rectf{bx, by, ws[i], 40 * sc}
+		k := col{30, 30, 30, 235}
+		if x.pri {
+			k = v.Accent
+			if !v.Has {
+				k = col{90, 90, 90, 235}
+			}
+		}
+		if v.Hover == x.act {
+			k = k.to(rgb(0xffffff), 0.15)
+		}
+		c.rr(r, 20*sc, k)
+		c.te.text(c, x.label, 13*sc, 600, rgb(0xffffff), r, 1)
+		hits = append(hits, hit{r, x.act})
+		bx += ws[i] + 10*sc
+	}
+	return hits
 }

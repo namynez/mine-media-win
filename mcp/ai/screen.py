@@ -426,6 +426,130 @@ GET_ROUTES.update({"/screen/windows": screen_windows})
 # 소리는 그 프로그램 소리만 (48kHz 2채널), 빈 시간은 무음으로 채워 화면과 맞춤. 끝나면 합치고 배속을 되돌림(rec_finish).
 # 복사 방지 영상은 윈도우가 까맣게 줌 — 우회하지 않음.
 
+def heat_bbox(heat, n, lo=0.08, hi=0.85):
+    """칸마다 바뀐 횟수 → 늘 바뀌던 가장 큰 덩어리의 네모 (칸 좌표) — 너무 작거나 거의 전체면 None"""
+    import numpy as np
+    import cv2
+    m = (heat >= max(3, n * 0.08)).astype(np.uint8)
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    k, lab, st, _ = cv2.connectedComponentsWithStats(m, 8)
+    if k <= 1:
+        return None
+    i = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+    x, y, w, h = [int(v) for v in st[i, :4]]
+    fw, fh = m.shape[1], m.shape[0]
+    if w * h < fw * fh * lo or w * h > fw * fh * hi:
+        return None
+    return x, y, w, h
+
+
+def detect_video_rect(hwnd, secs=2.0):
+    """창에서 영상이 나오는 자리 찾기 (화면 좌표 [x0,y0,x1,y1]): 잠깐 화면을 받아 늘 바뀌는 네모 → 없으면 브라우저의 video 요소(UI 자동화)"""
+    import numpy as np
+    import cv2
+    st = {"heat": None, "prev": None, "n": 0, "wh": None, "last": 0.0}
+    done = threading.Event()
+
+    def feed(buf):
+        now = time.time()
+        if now - st["last"] < 0.06:
+            return
+        st["last"] = now
+        h, w = buf.shape[:2]
+        st["wh"] = (w, h)
+        g = cv2.cvtColor(cv2.resize(buf, (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGRA2GRAY)
+        if st["prev"] is not None:
+            d = cv2.absdiff(g, st["prev"]) > 10
+            if d.mean() > 0.005:
+                st["heat"] = d.astype(np.uint32) if st["heat"] is None else st["heat"] + d
+                st["n"] += 1
+        st["prev"] = g
+    how = ""
+    if FAKE and not IS_WIN:
+        for i in range(30):
+            f = np.full((720, 1280, 4), 50, np.uint8)
+            f[60:420, 80:720, :3] = np.random.randint(0, 255, (360, 640, 3), np.uint8)
+            feed(f)
+            st["last"] = 0
+    else:
+        from windows_capture import WindowsCapture
+        kw = dict(cursor_capture=False, minimum_update_interval=50, window_hwnd=int(hwnd))
+        try:
+            cap = WindowsCapture(draw_border=False, **kw)
+        except Exception:
+            cap = WindowsCapture(**kw)
+
+        @cap.event
+        def on_frame_arrived(frame, control):
+            if done.is_set():
+                control.stop()
+                return
+            try:
+                feed(frame.frame_buffer)
+            except Exception as e:
+                log("영상 자리 찾기", repr(e))
+
+        @cap.event
+        def on_closed():
+            done.set()
+        ctl = cap.start_free_threaded()
+        done.wait(secs)
+        done.set()
+        try:
+            ctl.stop()
+        except Exception:
+            pass
+    rect = None
+    if st["heat"] is not None and st["n"] >= 6 and st["wh"]:
+        bb = heat_bbox(st["heat"], st["n"], lo=0.03, hi=0.97)
+        if bb:
+            w, h = st["wh"]
+            L, T, R, B = window_frame_rect(hwnd) if IS_WIN else (0, 0, w, h)
+            kx, ky = (R - L) / 160.0, (B - T) / 90.0
+            x, y, bw, bh = bb
+            rect, how = [int(L + x * kx), int(T + y * ky), int(L + (x + bw) * kx), int(T + (y + bh) * ky)], "움직임"
+    if rect is None and IS_WIN:
+        try:
+            rect = _uia_video_rect(hwnd)
+            how = "브라우저 영상 요소" if rect else ""
+        except Exception as e:
+            log("영상 요소 찾기", repr(e))
+    return rect, how
+
+
+def _uia_video_rect(hwnd, budget=1.5):
+    import uiautomation as auto
+    with auto.UIAutomationInitializerInThread():
+        top = auto.ControlFromHandle(int(hwnd))
+        if not top:
+            return None
+        t0, q, best = time.time(), [top], None
+        while q and time.time() - t0 < budget:
+            c = q.pop(0)
+            try:
+                lt = (c.LocalizedControlType or "").lower()
+                cls = (c.ClassName or "").lower()
+                if lt in ("video", "동영상", "비디오") or "html5-video" in cls or cls == "video-stream":
+                    r = c.BoundingRectangle
+                    if r.width() > 160 and r.height() > 90 and (best is None or r.width() * r.height() > best[2] * best[3]):
+                        best = (r.left, r.top, r.width(), r.height())
+                q.extend(c.GetChildren())
+            except Exception:
+                continue
+        if best:
+            return [best[0], best[1], best[0] + best[2], best[1] + best[3]]
+    return None
+
+
+def screen_detect_video(q):
+    w = find_window(q.get("hwnd") or q.get("window"))
+    rect, how = detect_video_rect(w["hwnd"], float(q.get("secs") or 2.0))
+    return 200, {"rect": rect, "how": how, "window": w["title"]}
+
+
+GET_ROUTES.update({"/screen/detect_video": screen_detect_video})
+
+
 class ScreenRec:
     def __init__(self, o):
         self.dir = o["dir"]
@@ -504,16 +628,11 @@ class ScreenRec:
         if self.resized:  # 녹화 중에 창 크기가 바뀌면 영상 자리가 움직여 잘못 자를 수 있음 → 창 전체
             log("창 크기가 바뀌어 영상 부분만 남기기를 하지 않음")
             return None
-        m = (self._heat >= max(3, self._hn * 0.08)).astype(np.uint8)
-        m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
-        n, lab, st, _ = cv2.connectedComponentsWithStats(m, 8)
-        if n <= 1:
+        bb = heat_bbox(self._heat, self._hn)
+        if not bb:
             return None
-        i = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
-        x, y, w, h = [int(v) for v in st[i, :4]]
-        fw, fh = m.shape[1], m.shape[0]
-        if w * h < fw * fh * 0.08 or w * h > fw * fh * 0.85:
-            return None
+        x, y, w, h = bb
+        fw, fh = self._heat.shape[1], self._heat.shape[0]
         W, H = self.size
         sx, sy = W / float(fw), H / float(fh)
         x0, y0 = max(0, int((x - 0.5) * sx)), max(0, int((y - 0.5) * sy))

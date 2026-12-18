@@ -9,6 +9,8 @@ package main
 //   - 트레이 창은 아이콘 바로 위(작업 표시줄 쪽)에 뜨고, 다른 곳을 누르면 닫힘
 
 import (
+	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"math"
@@ -1376,14 +1378,25 @@ var (
 )
 
 var rgw struct {
-	lw         *lwin
-	tgt        rect32 // 고른 창의 화면 좌표
-	down, has  bool
-	ax, ay     float64
-	sel        rectf
-	sc         float64
-	keyGrabbed bool
+	lw        *lwin
+	hwnd      uintptr // 고른 창
+	tgt       rect32  // 고른 창의 화면 좌표
+	has       bool
+	mode      string // "" new move 또는 손잡이(n s e w nw ne sw se)
+	ax, ay    float64
+	sel, sel0 rectf
+	sc        float64
+	detecting bool
+	how       string
+	hover     string
+	press     string
+	hits      []hit
+	gen       int
+	det       []int // 미리 찾은 자리 (화면 좌표)
+	detHow    string
 }
+
+const wmRgDet = 0x8001 + 24
 
 var rgProcCB uintptr
 
@@ -1421,10 +1434,17 @@ func regionPickStart() {
 		rgw.lw = newLwin()
 		rgw.lw.hwnd = hw
 	}
-	rgw.tgt, rgw.down, rgw.has = r, false, false
+	rgw.hwnd, rgw.tgt, rgw.mode, rgw.hover, rgw.press = h, r, "", "", ""
+	rgw.has, rgw.how = false, ""
+	if s.Region != [4]int{} { // 전에 고른 영역이 있으면 그걸로 시작
+		rgw.sel = rectf{float64(s.Region[0] - int(r.L)), float64(s.Region[1] - int(r.T)), float64(s.Region[2] - s.Region[0]), float64(s.Region[3] - s.Region[1])}
+		rgw.has = true
+	}
 	hm, _ := monitorAt((r.L+r.R)/2, (r.T+r.B)/2)
 	rgw.sc = dpiOf(hm) / 96
 	rgw.lw.x, rgw.lw.y = int(r.L), int(r.T)
+	rgw.detecting = !rgw.has
+	rgw.gen++
 	rgRender()
 	pShowWnd.Call(rgw.lw.hwnd, 5)
 	pSetFg.Call(rgw.lw.hwnd)
@@ -1432,24 +1452,49 @@ func regionPickStart() {
 	if recw.lw != nil {
 		pShowWnd.Call(recw.lw.hwnd, 0) // 상자는 잠깐 숨김 (영역을 가리지 않게)
 	}
+	if rgw.detecting {
+		gen, hw := rgw.gen, h
+		go func() { // 영상이 나오는 자리를 미리 찾음 (AI 도우미)
+			var out struct {
+				Rect []int
+				How  string
+			}
+			if resp, err := aiLong.Get(fmt.Sprintf("http://127.0.0.1:37891/screen/detect_video?hwnd=%d&secs=2", hw)); err == nil {
+				json.NewDecoder(resp.Body).Decode(&out)
+				resp.Body.Close()
+			}
+			if len(out.Rect) == 4 {
+				rgw.det, rgw.detHow = out.Rect, out.How
+			} else {
+				rgw.det = nil
+			}
+			pPostMessage.Call(rgw.lw.hwnd, wmRgDet, uintptr(gen), 0)
+		}()
+	}
 }
 
 func rgRender() {
 	w, h := int(rgw.tgt.R-rgw.tgt.L), int(rgw.tgt.B-rgw.tgt.T)
 	c := rgw.lw.canvas(w, h)
-	drawRegionPick(c, rgw.sel, rgw.has, rgw.sc, sysTheme().accent)
+	rgw.hits = drawRegionPick(c, regionView{Sel: rgw.sel, Has: rgw.has, Detecting: rgw.detecting, How: rgw.how, Hover: rgw.hover, Sc: rgw.sc, Accent: sysTheme().accent})
 	rgw.lw.present()
 }
 
-func rgEnd(ok bool) {
+func rgEnd(act string) {
 	pRelCapture.Call()
 	pShowWnd.Call(rgw.lw.hwnd, 0)
-	if ok && rgw.has && rgw.sel.W >= 64 && rgw.sel.H >= 36 {
-		x0, y0 := int(rgw.tgt.L)+int(rgw.sel.X), int(rgw.tgt.T)+int(rgw.sel.Y)
-		reg := [4]int{x0, y0, x0 + int(rgw.sel.W), y0 + int(rgw.sel.H)}
-		recSet(func(s *recState) { s.Region, s.RegionWH = reg, [2]int{int(rgw.sel.W), int(rgw.sel.H)}; s.Msg = "" })
-	} else if ok {
-		recSet(func(s *recState) { s.Msg = "영역이 너무 작아요. 다시 끌어 주세요" })
+	rgw.gen++
+	switch act {
+	case "ok":
+		if rgw.has && rgw.sel.W >= 64 && rgw.sel.H >= 36 {
+			x0, y0 := int(rgw.tgt.L)+int(rgw.sel.X), int(rgw.tgt.T)+int(rgw.sel.Y)
+			reg := [4]int{x0, y0, x0 + int(rgw.sel.W), y0 + int(rgw.sel.H)}
+			recSet(func(s *recState) { s.Region, s.RegionWH = reg, [2]int{int(rgw.sel.W), int(rgw.sel.H)}; s.Msg = "" })
+		} else {
+			recSet(func(s *recState) { s.Msg = "영역이 너무 작아요. 다시 골라 주세요" })
+		}
+	case "full":
+		recSet(func(s *recState) { s.Region, s.RegionWH = [4]int{}, [2]int{} })
 	}
 	if recw.lw != nil {
 		recw.shown = false
@@ -1457,37 +1502,168 @@ func rgEnd(ok bool) {
 	}
 }
 
+// 누른 자리가 네모의 어느 손잡이·안쪽인지
+func rgGrip(x, y float64) string {
+	if !rgw.has {
+		return "new"
+	}
+	s := rgw.sel
+	d := 10 * rgw.sc
+	l, r := math.Abs(x-s.X) < d, math.Abs(x-(s.X+s.W)) < d
+	t, b := math.Abs(y-s.Y) < d, math.Abs(y-(s.Y+s.H)) < d
+	inX, inY := x > s.X-d && x < s.X+s.W+d, y > s.Y-d && y < s.Y+s.H+d
+	g := ""
+	if t && inX {
+		g += "n"
+	} else if b && inX {
+		g += "s"
+	}
+	if l && inY {
+		g += "w"
+	} else if r && inY {
+		g += "e"
+	}
+	if g != "" {
+		return g
+	}
+	if s.has(x, y) {
+		return "move"
+	}
+	return "new"
+}
+
+var pSetCursor = u32.NewProc("SetCursor")
+
+func rgCursor(g string) {
+	id := uintptr(32515) // 십자
+	switch g {
+	case "move":
+		id = 32646 // SIZEALL
+	case "n", "s":
+		id = 32645
+	case "e", "w":
+		id = 32644
+	case "nw", "se":
+		id = 32642
+	case "ne", "sw":
+		id = 32643
+	}
+	if g == "btn" {
+		id = 32649 // HAND
+	}
+	cur, _, _ := pLoadCursor.Call(0, id)
+	pSetCursor.Call(cur)
+}
+
 func rgProc(hwnd, msg, wp, lp uintptr) uintptr {
+	W, H := float64(rgw.tgt.R-rgw.tgt.L), float64(rgw.tgt.B-rgw.tgt.T)
+	clampX := func(v float64) float64 { return math.Max(0, math.Min(W, v)) }
+	clampY := func(v float64) float64 { return math.Max(0, math.Min(H, v)) }
 	switch uint32(msg) {
+	case wmRgDet:
+		if int(wp) == rgw.gen {
+			rgw.detecting = false
+			if !rgw.has && len(rgw.det) == 4 {
+				d := rgw.det
+				x0, y0 := clampX(float64(d[0]-int(rgw.tgt.L))), clampY(float64(d[1]-int(rgw.tgt.T)))
+				x1, y1 := clampX(float64(d[2]-int(rgw.tgt.L))), clampY(float64(d[3]-int(rgw.tgt.T)))
+				if x1-x0 > 64 && y1-y0 > 36 {
+					rgw.sel, rgw.has, rgw.how = rectf{x0, y0, x1 - x0, y1 - y0}, true, rgw.detHow
+				}
+			}
+			rgRender()
+		}
+		return 0
+	case 0x0020: // WM_SETCURSOR
+		var pt struct{ X, Y int32 }
+		pCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+		x, y := float64(pt.X-rgw.tgt.L), float64(pt.Y-rgw.tgt.T)
+		if hitAt(rgw.hits, x, y) != "" {
+			rgCursor("btn")
+		} else if rgw.mode != "" {
+			rgCursor(rgw.mode)
+		} else {
+			rgCursor(rgGrip(x, y))
+		}
+		return 1
 	case wmKeyDown:
-		if wp == 0x1B {
-			rgEnd(false)
+		switch wp {
+		case 0x1B:
+			rgEnd("cancel")
+		case 0x0D:
+			rgEnd("ok")
 		}
 		return 0
 	case wmLDown:
 		x, y := lpXY(lp)
-		rgw.down, rgw.has, rgw.ax, rgw.ay = true, true, x, y
-		rgw.sel = rectf{x, y, 0, 0}
+		if hh := hitAt(rgw.hits, x, y); hh != "" {
+			rgw.press = hh
+			return 0
+		}
+		rgw.mode, rgw.ax, rgw.ay, rgw.sel0 = rgGrip(x, y), x, y, rgw.sel
+		if rgw.mode == "new" {
+			rgw.has, rgw.how = true, ""
+			rgw.sel = rectf{x, y, 0, 0}
+		}
 		pSetCapture.Call(hwnd)
 		rgRender()
 		return 0
 	case wmMouseMove:
-		if rgw.down {
-			x, y := lpXY(lp)
-			w, h := float64(rgw.tgt.R-rgw.tgt.L), float64(rgw.tgt.B-rgw.tgt.T)
-			x, y = math.Max(0, math.Min(w, x)), math.Max(0, math.Min(h, y))
-			rgw.sel = rectf{math.Min(rgw.ax, x), math.Min(rgw.ay, y), math.Abs(x - rgw.ax), math.Abs(y - rgw.ay)}
-			rgRender()
+		x, y := lpXY(lp)
+		if rgw.mode == "" {
+			if hh := hitAt(rgw.hits, x, y); hh != rgw.hover {
+				rgw.hover = hh
+				rgRender()
+			}
+			return 0
 		}
+		x, y = clampX(x), clampY(y)
+		s0 := rgw.sel0
+		switch rgw.mode {
+		case "new":
+			rgw.sel = rectf{math.Min(rgw.ax, x), math.Min(rgw.ay, y), math.Abs(x - rgw.ax), math.Abs(y - rgw.ay)}
+		case "move":
+			nx := math.Max(0, math.Min(W-s0.W, s0.X+x-rgw.ax))
+			ny := math.Max(0, math.Min(H-s0.H, s0.Y+y-rgw.ay))
+			rgw.sel = rectf{nx, ny, s0.W, s0.H}
+		default:
+			x0, y0, x1, y1 := s0.X, s0.Y, s0.X+s0.W, s0.Y+s0.H
+			if strings.Contains(rgw.mode, "w") {
+				x0 = math.Min(x, x1-20)
+			}
+			if strings.Contains(rgw.mode, "e") {
+				x1 = math.Max(x, x0+20)
+			}
+			if strings.Contains(rgw.mode, "n") {
+				y0 = math.Min(y, y1-20)
+			}
+			if strings.Contains(rgw.mode, "s") {
+				y1 = math.Max(y, y0+20)
+			}
+			rgw.sel = rectf{x0, y0, x1 - x0, y1 - y0}
+		}
+		rgw.how = ""
+		rgRender()
 		return 0
 	case wmLUp:
-		if rgw.down {
-			rgw.down = false
-			rgEnd(true)
+		x, y := lpXY(lp)
+		if rgw.press != "" {
+			p := rgw.press
+			rgw.press = ""
+			if hitAt(rgw.hits, x, y) == p {
+				rgEnd(p)
+			}
+			return 0
 		}
+		if rgw.mode == "new" && (rgw.sel.W < 10 || rgw.sel.H < 10) {
+			rgw.has = false
+		}
+		rgw.mode = ""
+		pRelCapture.Call()
+		rgRender()
 		return 0
 	case 0x0205: // 오른쪽 단추: 취소
-		rgEnd(false)
+		rgEnd("cancel")
 		return 0
 	}
 	r, _, _ := pDefWndProc.Call(hwnd, msg, wp, lp)
