@@ -1460,7 +1460,8 @@ def qwen_text_embeds(prompt, negative, image):
     with torch.no_grad():
         pe, pm = pipe.encode_prompt(prompt=[prompt], image=cond, device=dev)
         ne, nm = pipe.encode_prompt(prompt=[negative], image=cond, device=dev)
-    out = tuple(x.to("cpu") for x in (pe, pm, ne, nm))
+    # diffusers 0.43+: 글자가 모두 유효하면 mask 를 None 으로 돌려줌 → 그대로 None 으로 넘김
+    out = tuple(x.to("cpu") if x is not None else None for x in (pe, pm, ne, nm))
     del pipe, te
     import gc
     gc.collect()
@@ -1514,7 +1515,10 @@ def task_genedit(j, a):
             prog(j, 0.2 + 0.78 * (i + 1) / steps, "그리는 중 %d / %d" % (i + 1, steps))
             return kw
 
-        r = pipe(image=[im], prompt_embeds=pe.to(dev), prompt_embeds_mask=pm.to(dev), negative_prompt_embeds=ne.to(dev), negative_prompt_embeds_mask=nm.to(dev),
+        def on(x):
+            return x.to(dev) if x is not None else None
+
+        r = pipe(image=[im], prompt_embeds=on(pe), prompt_embeds_mask=on(pm), negative_prompt_embeds=on(ne), negative_prompt_embeds_mask=on(nm),
                  num_inference_steps=steps, true_cfg_scale=float(a.get("cfg") or 4.0), generator=g, callback_on_step_end=cb)
         out = r.images[0]
     if a.get("keep_size", True) and out.size != (W, H):
