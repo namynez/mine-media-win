@@ -1016,9 +1016,10 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 			c.te.text(c, p.Rec, 12*sc, 600, t.bad, rectf{rr.X + dp(14), rr.Y, rr.W - dp(14), rr.H}, 0)
 		}
 	}
+	// 나중에 넣은 것이 먼저 잡힘(hitAt) → 카드 전체를 먼저, 안쪽 단추를 뒤에
+	f.addHit(card, "aiprog", true)
 	f.addHit(rectf{x + dp(14), recBY, w - dp(28), dp(34)}, "recbox", true)
 	f.addHit(rectf{x + dp(8), miniY, w - dp(16), dp(34)}, "aimini", true)
-	f.addHit(card, "aiprog", true)
 	return y + headH
 }
 

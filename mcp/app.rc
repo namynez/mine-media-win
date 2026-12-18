@@ -1,7 +1,7 @@
 1 ICON "app.ico"
 1 VERSIONINFO
-FILEVERSION 2,1,67,0
-PRODUCTVERSION 2,1,67,0
+FILEVERSION 2,1,68,0
+PRODUCTVERSION 2,1,68,0
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
@@ -10,8 +10,8 @@ BEGIN
       VALUE "CompanyName", "octopusy"
       VALUE "FileDescription", "MineMedia MCP - Claude 연결"
       VALUE "ProductName", "MineMediaMCP"
-      VALUE "FileVersion", "2.1.67"
-      VALUE "ProductVersion", "2.1.67"
+      VALUE "FileVersion", "2.1.68"
+      VALUE "ProductVersion", "2.1.68"
       VALUE "OriginalFilename", "MineMediaMCP.exe"
       VALUE "InternalName", "MineMediaMCP"
       VALUE "LegalCopyright", "© octopusy"
