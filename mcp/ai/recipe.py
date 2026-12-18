@@ -366,7 +366,16 @@ def op_sheet(j, ctx, st, p0, p1):
     return {"sheet": p}, "%d장 모아 보기" % len(fr)
 
 
-OPS = {"frames": op_frames, "ocr": op_ocr, "track_text": op_track_text, "transcribe": op_transcribe, "sounds": op_sounds,
+def op_track(j, ctx, st, p0, p1):
+    s, e = step_range(st, ctx["dur"])
+    r = task_track(j, {"src": ctx["src"], "prompts": st.get("prompts") or [], "start": s, "end": e, "fps": st.get("fps") or 6})
+    sh = r.pop("sheet", None)
+    if sh:
+        ctx["sheets"].append(sh)
+    return {"track": r}, "대상 %d개" % r.get("count", 0)
+
+
+OPS = {"track": op_track, "frames": op_frames, "ocr": op_ocr, "track_text": op_track_text, "transcribe": op_transcribe, "sounds": op_sounds,
        "find": op_find, "faces": op_faces, "ask": op_ask, "sheet": op_sheet}
 
 
@@ -393,8 +402,8 @@ def summarize(op, data, limit=2500):
         return txt[:limit] + (" … (recipe_result)" if len(txt) > limit else "")
     if op == "sounds":
         return data["sounds"]
-    if op == "find":
-        return data["find"]
+    if op in ("find", "track"):
+        return data[op]
     if op == "faces":
         return [{"n": x["n"], "t": fmt_t(x["t"]), "faces": x["faces"]} for x in data["faces"][:60]]
     if op == "ask":

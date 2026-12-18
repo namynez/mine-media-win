@@ -22,7 +22,8 @@ const recipeOpsDoc = `steps = [{id, op, ...}] 차례로 실행. 시각은 초 �
 - sounds: 소리 찾기 labels=[AudioSet 이름: Applause·Cheering·Siren·Laughter·Music…] 또는 queries=[영어 문장].
 - find: 말로 장면 찾기 queries=[영어 묘사] (영상 전체 색인, 처음 한 번 영상 10분당 약 1분).
 - faces: from=frames → 장면마다 얼굴 수·위치.  ask: from=frames, question=영어 예/아니오 질문(또는 describe=true 로 설명) — AI 모델이라 느림(max 기본 40).
-- sheet: from=frames 의 장면들을 번호 붙인 한 장으로 (pick=[번호…], max 24) → 결과에 그림으로 옴.`
+- sheet: from=frames 의 장면들을 번호 붙인 한 장으로 (pick=[번호…], max 24) → 결과에 그림으로 옴.
+- track: prompts=[영어 대상] 을 찾아 같은 번호로 따라감(SAM 3, fps 기본 6) → 대상마다 나온 시간 + 상자 그린 모아 보기 (TubeDeck 표시는 video_track).`
 
 type savedRecipe struct {
 	Name  string           `json:"name"`

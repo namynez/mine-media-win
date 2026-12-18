@@ -149,6 +149,7 @@ class ScreenFeed:
         im = im.resize((max(1, int(im.width * s)), max(1, int(im.height * s))))
         canvas = Image.new("RGB", (w, h))
         canvas.paste(im, ((w - im.width) // 2, (h - im.height) // 2))
+        self.inner = ((w - im.width) // 2, (h - im.height) // 2, im.width, im.height)  # 창 화면이 들어간 자리 (추적 표시를 창에 맞출 때)
         with self.lock:
             self.frame, self.frame_t = canvas, time.time()
             self.frame_n += 1
@@ -302,8 +303,53 @@ def make_feed(src, live, video=True, audio=True, fps=1.0, size=(1280, 720), ring
 
 # ---------------- 화면 위 자막 창 (tkinter, 항상 위, 끌어서 옮김, 오른쪽 클릭 메뉴) ----------------
 
+BROWSERS = ("chrome.exe", "msedge.exe", "brave.exe", "whale.exe", "opera.exe", "firefox.exe", "vivaldi.exe")
+URL_RE = re.compile(r"^(https?://)?([\w-]+\.)+[a-z]{2,}(:\d+)?(/\S*)?$", re.I)
+
+
+def browser_url(hwnd, budget=1.5):
+    """브라우저 창 주소창의 주소 (UI 자동화로 읽음, 웹 페이지 안은 뒤지지 않음). 못 읽으면 None"""
+    if FAKE and not IS_WIN:
+        return "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    if not IS_WIN:
+        return None
+    try:
+        import uiautomation as auto
+    except Exception:
+        return None
+    t0 = time.time()
+    with auto.UIAutomationInitializerInThread():
+        top = auto.ControlFromHandle(int(hwnd))
+        if not top:
+            return None
+        q = [top]
+        while q and time.time() - t0 < budget:
+            c = q.pop(0)
+            try:
+                tn = c.ControlTypeName
+                if tn == "EditControl":
+                    v = (c.GetValuePattern().Value or "").strip()
+                    if v and " " not in v and URL_RE.match(v):
+                        return v if v.lower().startswith("http") else "https://" + v
+                if tn == "DocumentControl":  # 웹 페이지 내용은 건너뜀
+                    continue
+                q.extend(c.GetChildren())
+            except Exception:
+                continue
+    return None
+
+
 def screen_windows(q):
-    return 200, {"windows": list_windows()}
+    ws = list_windows()
+    for w in ws:
+        if w.get("process", "").lower() in BROWSERS and not w.get("minimized"):
+            try:
+                u = browser_url(w["hwnd"])
+                if u:
+                    w["url"] = u
+            except Exception as e:
+                log("주소 못 읽음", w.get("title"), repr(e))
+    return 200, {"windows": ws}
 
 
 GET_ROUTES.update({"/screen/windows": screen_windows})

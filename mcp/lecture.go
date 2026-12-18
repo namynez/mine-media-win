@@ -63,7 +63,7 @@ func ytCaptionSegs(id, lang string) []map[string]any {
 
 func init() {
 	reg(&tool{Name: "screen_windows", Title: "다른 프로그램 창 목록", ReadOnly: true,
-		Desc: "이 PC 화면에 열린 프로그램 창들 (제목·프로그램·hwnd·크기·최소화 여부). live_watch(window) 로 고를 창을 찾을 때.",
+		Desc: "이 PC 화면에 열린 프로그램 창들 (제목·프로그램·hwnd·크기·최소화 여부, 브라우저는 주소창의 url 도). live_watch·window_track 의 window 로 고를 창을 찾을 때. 유튜브 url 이면 video 로 바로 쓸 수 있음.",
 		run: func(a argMap) ([]any, error) {
 			var r map[string]any
 			if err := aiCall("GET", "/screen/windows", nil, &r); err != nil {

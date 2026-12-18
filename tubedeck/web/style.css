@@ -333,6 +333,7 @@ body.watching #side{background:var(--bg2)}
 /* ---------- 플레이어 ---------- */
 .pl{position:relative;width:100%;height:100%;background:#000;overflow:hidden;user-select:none;outline:0;container-type:size}
 .pl video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.pl canvas.trk{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
 .pl.fit-cover video{object-fit:cover}
 .pl .poster{position:absolute;inset:0;background:#000 center/cover no-repeat;transition:opacity .4s;pointer-events:none}
 .pl .poster.off{opacity:0}

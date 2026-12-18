@@ -62,7 +62,9 @@ var guideTopics = map[string]string{
 	"meeting": `[회의·온라인 수업(줌·팀즈·구글 미트)]
 - live_watch(window, meeting=true) → 끝나면 stop → lecture_prepare(watch=번호) → 회의록 notes_save(kind=meeting). 참석자에게 알리고 쓰도록 사용자에게 말함.`,
 	"window": `[다른 브라우저·프로그램에서 보는 영상]
-- 유튜브 주소를 알면 주소로 td_* 도구 (화면에 띄울 필요 없음).
+- screen_windows 가 브라우저 창의 주소(url)도 읽어 줌 → 유튜브면 그 주소를 video 로 써서 td_*·lecture_prepare·video_survey·video_recipe (녹화 영상처럼 빠르게, 화면에 띄울 필요 없음).
+- 유튜브가 아닌 사이트(유료 강의·LMS 등)는 영상 파일을 받지 않음 → live_watch(window, lecture=true) 로 틀어 놓고 받기(영상 길이만큼, 브라우저 1.5배속 가능) → lecture_prepare(watch=번호).
+- 대상 추적 표시: window_track(start, window, prompts) — 그 창 위에 투명한 표시 창. 녹화 유튜브는 video_track(show) 로 TubeDeck 위에.
 - 그 밖의 사이트·플레이어: screen_windows 로 창 → live_watch(window=hwnd, action=start) → 10~60초 뒤 frame(지금 화면)·transcript(말) → 다 보면 stop.
 - 창이 최소화돼 있으면 못 봄(가려진 건 됨). 복제 방지 영상(넷플릭스 등)은 까맣게 보일 수 있음.`,
 	"photos": `[사진]

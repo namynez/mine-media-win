@@ -111,6 +111,12 @@
   Object.assign(window.MCPOPS, {
     state, player, deck,
     nav(x) { if (!String(x.hash || '').startsWith('#/')) throw new Error("hash 는 '#/' 로 시작해야 합니다"); window.focus(); go(x.hash); return new Promise(r => setTimeout(() => r({ done: '이동: ' + x.hash }), 500)); },
+    // 추적 표시: 도우미가 계산한 상자·윤곽을 재생 위치에 맞춰 (video_track show)
+    async track(x) {
+      if (!window.AITrack) throw new Error('이 판에는 추적 표시가 없습니다');
+      if (x.action === 'off') return AITrack.off();
+      return AITrack.on(x);
+    },
     // 해설: [{at, text}] 을 정한 시각에 읽어 줌
     async narrate(x) {
       if (!window.AITrans) throw new Error('이 판에는 해설 기능이 없습니다');

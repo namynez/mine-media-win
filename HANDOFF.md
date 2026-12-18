@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.54 (영상 훑어보기·처리 순서표) · PC 리모컨 1.2.4 · 트레이 1.1.0
+- PC 묶음 2.1.55 (사물·인물 추적 표시, 브라우저 주소 읽기) · PC 리모컨 1.2.4 · 트레이 1.1.0
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,20 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-18 오후 사물·인물 추적 표시 + 브라우저 주소 읽기 (PC 2.1.55) — 사용자: "특정 사물·인물을 추적하면 마킹이 따라다니게", "다른 브라우저 위에도", "다른 브라우저의 녹화 영상은?"
+- 모델: SAM 3 (Meta, 2025-11, transformers Sam3VideoModel: 글로 말한 대상을 찾아 윤곽·같은 번호로 계속 따라감). facebook/sam3 는 승인제 →
+  사용자 결정: 이 PC 에서 개인 시험으로 복사본 사용(SAM License 는 재배포 허용). track.py sam3_repo(): 공식이 받아지면 공식, 아니면 MIUProject/sam3 를 쓰되
+  HF API 의 model.safetensors 지문(sha256)이 공식과 다르면 쓰지 않음(공식 지문을 못 읽으면 로그 남기고 씀). MINEMEDIA_SAM3_REPO 로 직접 지정 가능.
+- 도우미 track.py: task_track(src, prompts, start/end, fps 기본 6, 854×480 로 풀어 한 장씩(스트리밍) → 240장마다 새 세션, 겹침(IoU)으로 번호 이어 붙임) → cache/track_<key>.json
+  [시각, [번호, 말 번호, 점수, 상자(0~1), 윤곽 점들]], 대상마다 가장 잘 보이는 장면에 상자 그린 모아 보기, render_to(PC 파일: 표시 그린 새 mp4, NVENC/x264, 소리 그대로), GET /track/data.
+  LiveTrack(window): ScreenFeed(창 화면, 안쪽 자리 inner 로 좌표 맞춤) → SAM 3 → TrackOverlay(tkinter 투명 창, 색 키 #010203, 클릭 통과 WS_EX_TRANSPARENT, 대상 창의 딸린 창이라 그 창 바로 위, DWM 창 테두리 따라감). 한 번에 하나.
+  recipe 에 op=track.
+- TubeDeck: web/aitrack.js (재생 위치에 맞춰 앞뒤 두 장 사이를 이어 그림, object-fit 여백 맞춤, ids 로 고른 번호만), mcp-td 'track' 동작, .pl canvas.trk.
+- MCP: video_track(video|path, prompts, start, end, fps, show, ids, render, hide), window_track(start·status·stop). screen_windows 가 브라우저 창 주소(url)도 읽음(uiautomation, 웹 페이지 안은 안 뒤짐) →
+  다른 브라우저의 유튜브도 video 로 빠르게. 유튜브 아닌 사이트는 live_watch(window, lecture) 로 틀어 놓고 받기(영상 파일은 받지 않음). requirements: comtypes·uiautomation.
+- 시험: 작은 무작위 SAM 3(1층, 112M)로 실제 코드 경로(세션·글 두 개·240장 대신 3장마다 새 세션) CPU 에서 통과, 윤곽 좌표 확인, 표시 그린 영상(30초·소리) 확인, 브라우저에서 표시 정렬 확인.
+  실제 PC 에서: 복사본 지문 대조 로그, 속도(초당 몇 장), 투명 창 위치·DPI 확인할 것.
 
 ## 2026-12-18 오후 영상 훑어보기·처리 순서표 (PC 2.1.54) — 사용자: "영상마다 요구·분석 방식이 다른데 정해 둔 방식만으로는 제약이 너무 크다. 못 하면 할 수 있는 방법을 찾아야지"
 - 조사: 긴 영상 이해는 '대충 훑기 → 필요한 곳만 확대'를 판단하는 에이전트 방식이 좋음(VideoZoomer·VideoDeepResearch·Adaptive Video Understanding Agent). 종류별 기법은 기본 동작의 조합(스포츠=점수판 영역 OCR+함성, 뉴스=자막 띠 OCR+장면 전환).

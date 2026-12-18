@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const appVersion = "2.1.54"
+const appVersion = "2.1.55"
 
 var (
 	logger *log.Logger
