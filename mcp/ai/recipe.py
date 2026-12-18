@@ -433,9 +433,23 @@ def run_python(j, code, extra):
     ns.update(j=j, need=need, result=None)
     buf = io.StringIO()
     t0 = time.time()
-    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-        exec(compile(code, "<claude>", "exec"), ns)
-    res = ns.get("result")
+    try:
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            exec(compile(code, "<claude>", "exec"), ns)
+        res = ns.get("result")
+    except BaseException as e:
+        # 실패·취소 때 오류가 코드의 변수(모델·그래픽카드 메모리)를 붙잡고 있지 않게
+        ns.clear()
+        e.__traceback__ = None
+        import gc
+        gc.collect()
+        try:
+            import torch
+            torch.cuda.empty_cache()
+        except Exception:
+            pass
+        raise
+    ns.clear()
     out = {"output": buf.getvalue()[-8000:], "seconds": round(time.time() - t0, 1)}
     if isinstance(res, Image.Image):  # 그림이면 Claude 에게 그림으로
         sp = os.path.join(CACHE, "sheet_%s.jpg" % uuid.uuid4().hex[:8])

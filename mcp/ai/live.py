@@ -264,6 +264,35 @@ def load_tts():
     return {"m": m, "dev": dev, "lat": {}}
 
 
+def voice_model(name):
+    """학습시킨 목소리면 그 모델 파일 ({checkpoint, ...}), 아니면 None — VOICES/<이름>.json"""
+    p = os.path.join(VOICES, safe_name(name or "") + ".json") if name else ""
+    if p and os.path.exists(p):
+        try:
+            d = json.load(open(p, encoding="utf-8"))
+            if os.path.exists(d.get("checkpoint", "")):
+                return d
+        except Exception as e:
+            log("학습 목소리 정보 오류", name, repr(e))
+    return None
+
+
+def load_tts_ft(ckpt):
+    """학습시킨 XTTS (GPT 부분을 다시 학습한 체크포인트) — 나머지는 기본 모델 파일"""
+    patch_xtts()
+    from TTS.tts.configs.xtts_config import XttsConfig
+    from TTS.tts.models.xtts import Xtts
+    d = xtts_dir()
+    cfg = XttsConfig()
+    cfg.load_json(os.path.join(d, "config.json"))
+    m = Xtts.init_from_config(cfg)
+    m.load_checkpoint(cfg, checkpoint_path=ckpt, vocab_path=os.path.join(d, "vocab.json"),
+                      speaker_file_path=os.path.join(d, "speakers_xtts.pth"), eval=True)
+    dev = pick_dev()
+    m.to(dev)
+    return {"m": m, "dev": dev, "lat": {}}
+
+
 def builtin_voices(T):
     sm = getattr(T["m"], "speaker_manager", None)
     return list(getattr(sm, "speakers", {}) or {})
@@ -278,7 +307,8 @@ def voice_list():
         return {"mine": mine, "builtin": DEFAULT_VOICES, "default": DEFAULT_VOICES[0]}
     T = get_model("tts", load_tts, heavy=False)
     b = builtin_voices(T)
-    return {"mine": mine, "builtin": b, "default": next((v for v in DEFAULT_VOICES if v in b), b[0] if b else "")}
+    trained = sorted(f[:-5] for f in os.listdir(VOICES) if f.endswith(".json"))
+    return {"mine": mine, "trained": trained, "builtin": b, "default": next((v for v in DEFAULT_VOICES if v in b), b[0] if b else "")}
 
 
 def voice_latents(T, name):
@@ -310,7 +340,8 @@ def tts_say(text, voice=None, lang="ko", speed=1.0):
     lang = {"zh": "zh-cn"}.get(lang, lang or "ko")
     if lang not in XTTS_LANGS:
         raise RuntimeError("이 언어는 음성으로 읽을 수 없습니다: %s" % lang)
-    key = hashlib.sha1(("%s|%s|%s|%.2f" % (text, voice, lang, speed)).encode("utf-8")).hexdigest()[:20]
+    vm = voice_model(voice)
+    key = hashlib.sha1(("%s|%s|%s|%.2f|%s" % (text, voice, lang, speed, vm and os.path.getmtime(vm["checkpoint"]))).encode("utf-8")).hexdigest()[:20]
     out = os.path.join(TTS_DIR, key + ".wav")
     if os.path.exists(out):
         return out
@@ -320,7 +351,10 @@ def tts_say(text, voice=None, lang="ko", speed=1.0):
         wav = (0.1 * np.sin(np.arange(n) * 2 * np.pi * 220 / 24000)).astype(np.float32)
     else:
         import torch
-        T = get_model("tts", load_tts, heavy=False)
+        if vm:  # 학습시킨 목소리: 그 모델로
+            T = get_model("tts@" + safe_name(voice), lambda: load_tts_ft(vm["checkpoint"]), heavy=False)
+        else:
+            T = get_model("tts", load_tts, heavy=False)
         parts = []
         with use_lock("tts"):
             gl, se = voice_latents(T, voice)
@@ -1830,6 +1864,9 @@ def task_voice(j, a):
         return r
     if act == "remove":
         p = os.path.join(VOICES, safe_name(a.get("name")) + ".wav")
+        pj = p[:-4] + ".json"
+        if os.path.exists(pj):  # 학습시킨 목소리는 연결만 지움 (모델 파일은 그대로)
+            os.remove(pj)
         if os.path.exists(p):
             os.remove(p)
             return {"removed": a.get("name")}
