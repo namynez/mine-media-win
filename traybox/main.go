@@ -28,7 +28,7 @@ import (
 
 const (
 	appName    = "MineMediaTray"
-	appVersion = "1.1.1"
+	appVersion = "1.1.2"
 	hostAddr   = "127.0.0.1:37890"
 	trayHeader = "X-MineMedia-Tray"
 )
@@ -90,7 +90,21 @@ func logf(f string, a ...any) {
 
 var cfg struct {
 	sync.Mutex
-	Stay bool `json:"stay"` // 모두 꺼도 트레이에 남기기 (Windows 시작할 때 켜기)
+	Stay   bool  `json:"stay"`              // 모두 꺼도 트레이에 남기기 (Windows 시작할 때 켜기)
+	AIMini *bool `json:"ai_mini,omitempty"` // AI 가 일할 때 작은 창(항상 위)으로 보이기 (기본 켬)
+}
+
+func aiMiniOn() bool {
+	cfg.Lock()
+	defer cfg.Unlock()
+	return cfg.AIMini == nil || *cfg.AIMini
+}
+
+func setAIMini(on bool) {
+	cfg.Lock()
+	cfg.AIMini = &on
+	cfg.Unlock()
+	saveCfg()
 }
 
 func cfgPath() string { return filepath.Join(dataDir, "settings.json") }
@@ -325,6 +339,20 @@ func refreshTip() {
 	}
 	if p := aiCur(); p.Phase == "setup" || p.Phase == "models" {
 		lines = append(lines, p.Short)
+	}
+	if p := aiCur(); p.Rec != "" {
+		lines = append([]string{"● " + p.Rec}, lines...)
+	}
+	if p := aiCur(); len(p.Work) > 0 && p.Phase != "models" {
+		w := p.Work[0]
+		l := "AI: " + w.Title
+		if w.Percent >= 0 {
+			l += fmt.Sprintf(" %.0f%%", w.Percent)
+		}
+		if len(p.Work) > 1 {
+			l += fmt.Sprintf(" 외 %d", len(p.Work)-1)
+		}
+		lines = append(lines, l)
 	}
 	tip := "MineMedia"
 	switch {

@@ -1004,6 +1004,14 @@ class Watch:
         self.lecture = bool(a.get("lecture"))  # 강의: 판서·슬라이드가 바뀔 때마다 캡처 (강의노트 재료)
         self.clip_sec = max(0.0, min(120.0, float(a.get("clip") or 0)))  # 순간 영상: 조건이 맞은 때 앞뒤 합쳐 몇 초
         self.record = bool(a.get("record"))  # 회의·강의 소리를 통째로 녹음 (나중에 더 정확히 받아 적기)
+        # 빠르게 틀어 놓고 보기: speed(배속)·at(시작할 때 영상 위치 초) → 모든 시각을 원래 영상 기준으로
+        self.speed = max(0.25, min(16.0, float(a.get("speed") or 1.0)))
+        self.at0 = float(a.get("at") or 0.0)
+        self.record_video = bool(a.get("record_video"))  # 창 화면·소리를 mp4 로 녹화 (끝나면 배속을 되돌림)
+        self.record_to = a.get("record_to") or ""
+        self.rec_fps = float(a.get("record_fps") or (60 if self.speed >= 2 else 30))
+        self.rec_width = int(a.get("record_width") or 1920)
+        self.video_path, self.rec_vt0, self.rec_err = None, None, ""
         self.recorder = None
         self.rec_path, self.rec_start = None, None
         self.slides = []
@@ -1013,11 +1021,28 @@ class Watch:
         self.hits = {c["id"]: 0 for c in self.conds}
         self.last_fire = {c["id"]: 0.0 for c in self.conds}
         self.state, self.err, self.started = "준비 중", "", time.time()
+        self.spd = [(self.started, self.at0, self.speed)]  # (벽시계, 그때 영상 위치, 배속) — 배속을 바꿀 때마다 덧붙음
         self.stop_ev = threading.Event()
         self.feed = None
         self.ocr_text, self.ocr_t, self.ocr_n = "", 0.0, -1
         self.vis_n = 0
         threading.Thread(target=self.run, daemon=True).start()
+
+    def vt(self, wall):
+        """벽시계 → 원래 영상의 위치(초)"""
+        seg = self.spd[0]
+        for x in self.spd:
+            if x[0] <= wall:
+                seg = x
+        return seg[1] + (wall - seg[0]) * seg[2]
+
+    def timed(self):
+        return len(self.spd) > 1 or self.spd[0][1] != 0 or self.spd[0][2] != 1
+
+    def set_speed(self, speed, at=None):
+        now = time.time()
+        self.spd.append((now, float(at) if at is not None else self.vt(now), max(0.25, min(16.0, float(speed)))))
+        self.speed = self.spd[-1][2]
 
     # 준비: 필요한 모델 올리고 기준(얼굴·글)을 숫자로
     def prepare(self):
@@ -1078,8 +1103,12 @@ class Watch:
             need_v = any(c["type"] in VISION for c in self.conds) or True  # 지금 화면 보기용으로 늘 받음
             need_a = any(c["type"] in AUDIO for c in self.conds) or self.transcript
             need_a = need_a or self.record
+            rec = None
+            if self.record_video:
+                need_a = True
+                rec = {"dir": os.path.join(CACHE, "screenrec_" + self.id), "fps": self.rec_fps, "width": self.rec_width}
             self.feed = make_feed(self.src, self.live, video=need_v, audio=need_a, fps=max(0.5, min(2.0, 1.0 / self.interval * 1.5)),
-                                  ring=(self.clip_sec + 10) if self.clip_sec else 0)
+                                  ring=(self.clip_sec + 10) if self.clip_sec else 0, rec=rec)
             if self.clip_sec and not hasattr(self.feed, "ring"):
                 self.recorder = SegRecorder(self.src, self.live, os.path.join(CACHE, "rec_" + self.id))
             if self.record:
@@ -1109,16 +1138,32 @@ class Watch:
             log("watch 오류", repr(e), traceback.format_exc())
         finally:
             self.stop_ev.set()
+            last = self.state
+            rec = getattr(self.feed, "rec", None) if self.feed else None
+            if rec:
+                self.state = "녹화 파일 마무리 중"
             if self.feed:
                 self.feed.close()
             if self.recorder:
                 self.recorder.close()
-            if self.state == "지켜보는 중":
+            if rec:
+                try:
+                    if rec.t0:
+                        self.rec_vt0 = self.vt(rec.t0)
+                    segs = [(w0 - (rec.t0 or self.started), sp) for w0, _, sp in self.spd]
+                    out = self.record_to or os.path.join(self.out_dir, "녹화.mp4")
+                    self.video_path = rec_finish(rec, out, segs)
+                except Exception as e:
+                    self.rec_err = friendly(e)
+                    log("녹화 마무리 실패", repr(e), traceback.format_exc())
+                self.state = last if last not in ("지켜보는 중", "멈춤") else "멈춤"
+            if self.state in ("지켜보는 중", "녹화 파일 마무리 중"):
                 self.state = "멈춤"
 
     def stop(self):
         self.stop_ev.set()
-        self.state = "멈춤"
+        if not getattr(getattr(self, "feed", None), "rec", None):
+            self.state = "멈춤"
 
     # ---- 그림 ----
     def vision_loop(self):
@@ -1208,7 +1253,7 @@ class Watch:
         n = len(self.slides) + 1
         p = os.path.join(d, "%03d_%s.jpg" % (n, time.strftime("%H%M%S", time.localtime(self.started + t))))
         im.save(p, quality=88)
-        self.slides.append({"n": n, "t": round(t, 1), "path": p, "ocr": None})
+        self.slides.append({"n": n, "t": round(self.vt(self.started + t), 1), "path": p, "ocr": None})
 
     # ---- 소리 ----
     def audio_loop(self):
@@ -1318,7 +1363,9 @@ class Watch:
                     sf.write(wav_path, a, 48000)
             except Exception as e:
                 log("소리 저장 실패", e)
-        ev = {"i": len(self.events), "time": time.strftime("%Y-%m-%d %H:%M:%S"), "cond": c["id"], "type": c["type"], "label": c["label"],
+        at = self.vt(time.time() - (audio_sec / 2.0 if audio_sec else 0))
+        ev = {"i": len(self.events), "time": time.strftime("%Y-%m-%d %H:%M:%S"), "at": round(at, 1), "at_text": "%d:%02d:%02d" % (at // 3600, at // 60 % 60, at % 60),
+              "cond": c["id"], "type": c["type"], "label": c["label"],
               "score": round(float(score), 3), "image": img_path, "audio": wav_path, "info": extra}
         self.events.append(ev)
         if self.clip_sec and self.feed:
@@ -1347,6 +1394,9 @@ class Watch:
                 "last_event": self.events[-1] if self.events else None, "folder": self.out_dir, "transcript_lines": len(self.lines),
                 "frames_checked": self.vis_n, "lecture_captures": len(self.slides) if self.lecture else None,
                 "clip_seconds": self.clip_sec or None, "recording": self.rec_path,
+                "speed": self.speed, "video_now": round(self.vt(time.time()), 1) if not self.stop_ev.is_set() else None,
+                "video_file": self.video_path, "video_starts_at": self.rec_vt0, "video_error": self.rec_err or None,
+                "video_recording": round(self.feed.rec.seconds()) if self.feed is not None and getattr(self.feed, "rec", None) and not self.stop_ev.is_set() else None,
                 "conditions": [{"id": c["id"], "type": c["type"], "label": c["label"], "threshold": c.get("threshold"), "now": c.get("_score"),
                                 "best": round(self.best.get(c["id"], 0.0), 3), "warn": c.get("warn"), "error": c.get("error")} for c in self.conds]}
 
@@ -1411,7 +1461,19 @@ def watch_transcript(q):
     mins = float(q.get("minutes") or 10)
     t0 = time.time() - mins * 60
     lines = [(t, s) for t, s in w.lines if t >= t0]
-    return 200, {"id": w.id, "name": w.name, "minutes": mins, "lines": ["[%s] %s" % (time.strftime("%H:%M:%S", time.localtime(t)), s) for t, s in lines]}
+
+    def stamp(t):
+        if w.timed():  # 빠르게 틀었거나 중간부터: 원래 영상 위치
+            v = w.vt(t)
+            return "영상 %d:%02d:%02d" % (v // 3600, v // 60 % 60, v % 60)
+        return time.strftime("%H:%M:%S", time.localtime(t))
+    return 200, {"id": w.id, "name": w.name, "minutes": mins, "lines": ["[%s] %s" % (stamp(t), s) for t, s in lines]}
+
+
+def watch_speed(q, b):
+    w = watch_get({"id": b.get("id") or q.get("id", "")})
+    w.set_speed(float(b.get("speed") or 1), b.get("at"))
+    return 200, {"id": w.id, "speed": w.speed, "video_now": round(w.vt(time.time()), 1)}
 
 
 def watch_frame(q):
@@ -1767,7 +1829,7 @@ def task_look(j, a):
 TASKS.update({"live_tail": task_live_tail, "tts": task_tts, "voice": task_voice, "look": task_look})
 GET_ROUTES.update({"/watch/list": watch_list, "/watch/events": watch_events, "/watch/transcript": watch_transcript, "/watch/frame": watch_frame,
                    "/live/pull": live_pull, "/live/list": live_list})
-POST_ROUTES.update({"/watch/start": watch_start, "/watch/stop": watch_stop, "/live/start": live_start, "/live/stop": live_stop})
+POST_ROUTES.update({"/watch/start": watch_start, "/watch/stop": watch_stop, "/watch/speed": watch_speed, "/live/start": live_start, "/live/stop": live_stop})
 RAW_ROUTES.update({"/live/push": live_push, "/tts": tts_file})
 
 

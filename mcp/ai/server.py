@@ -1621,7 +1621,9 @@ class H(BaseHTTPRequestHandler):
             with MLOCK:
                 loaded = list(LOADED)
             jobs = [{k: v for k, v in jj.items() if k not in ("args", "result", "procs", "peek")} for jj in list(JOBS.values())[-10:]]
-            return self.send(200, {"version": VERSION, "fake": FAKE, "gpu": gpu_info() if not FAKE else {"device": "fake"}, "loaded": loaded, "jobs": jobs, "root": ROOT})
+            return self.send(200, {"version": VERSION, "fake": FAKE, "gpu": gpu_info() if not FAKE else {"device": "fake"}, "loaded": loaded, "jobs": jobs, "root": ROOT,
+                                   "recording": globals()["rec_list"]() if "rec_list" in globals() else [],
+                                   "watching": globals()["watch_brief"]() if "watch_brief" in globals() else []})
         if path == "/experience":
             code, obj = experience_list(q)
             return self.send(code, obj)

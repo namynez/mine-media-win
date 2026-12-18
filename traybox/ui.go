@@ -488,11 +488,12 @@ func hitAt(hs []hit, x, y float64) string {
 }
 
 type flyModel struct {
-	apps  []appState
-	stay  bool
-	ai    aiProg
-	aiHas bool // MineMediaMCP 가 깔려 있음
-	aiUp  bool // AI 도우미 켜짐
+	apps   []appState
+	stay   bool
+	ai     aiProg
+	aiHas  bool // MineMediaMCP 가 깔려 있음
+	aiUp   bool // AI 도우미 켜짐
+	aiMini bool // 일할 때 작은 창
 }
 
 type flyout struct {
@@ -899,6 +900,34 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 	if busy {
 		headH = dp(70)
 	}
+	recY := y + headH - dp(6)
+	if p.Rec != "" {
+		headH += dp(24)
+	}
+	work := p.Work
+	if p.Phase == "models" { // 모델 받기는 위 막대로 이미 보임
+		var ww []aiWork
+		for _, x := range work {
+			if x.Title != aiKindName["warmup"] {
+				ww = append(ww, x)
+			}
+		}
+		work = ww
+	}
+	more := 0
+	if len(work) > 4 {
+		more, work = len(work)-4, work[:4]
+	}
+	miniY := y + headH
+	headH += dp(36)
+	workY := y + headH
+	if len(work) > 0 {
+		headH += dp(6) + float64(len(work))*dp(44)
+		if more > 0 {
+			headH += dp(20)
+		}
+		headH += dp(6)
+	}
 	card := rectf{x, y, w, headH}
 	if c != nil {
 		f.cardBase(c, card, card, "aiprog")
@@ -931,7 +960,49 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 			c.te.text(c, s+" · 눌러서 받기", 12*sc, 400, t.text2, st, 0)
 		}
 		c.chevron(x+w-dp(26), y+dp(30), 2, t.text2, sc)
+		{
+			mr := rectf{x + dp(8), miniY, w - dp(16), dp(34)}
+			hov, prs := f.on("aimini")
+			if prs {
+				c.rr(mr, dp(5), t.press)
+			}
+			sw := rectf{x + dp(14), miniY + (dp(34)-dp(20))/2, dp(40), dp(20)}
+			c.toggle(t, sw, f.m.aiMini, hov, sc)
+			c.te.text(c, "일할 때 작은 창으로 보기", 12.5*sc, 400, t.text, rectf{sw.X + sw.W + dp(10), miniY, w - dp(80), dp(34)}, 0)
+		}
+		if len(work) > 0 {
+			yy := workY + dp(6)
+			c.rr(rectf{x + dp(14), workY, w - dp(28), dp(1)}, 0, t.text3.a(0.35))
+			for _, wk := range work {
+				col := t.accent
+				if wk.Queued {
+					col = t.text3
+				}
+				c.circle(x+dp(20), yy+dp(11), dp(3.5), col)
+				c.te.text(c, wk.Title, 12.5*sc, 600, t.text, rectf{x + dp(32), yy + dp(2), w - dp(100), dp(18)}, 0)
+				if wk.Percent >= 0 {
+					c.te.text(c, fmt.Sprintf("%.0f%%", wk.Percent), 12*sc, 600, t.text2, rectf{x + w - dp(66), yy + dp(2), dp(50), dp(18)}, 2)
+				}
+				c.te.text(c, wk.Msg, 11.5*sc, 400, t.text2, rectf{x + dp(32), yy + dp(20), w - dp(48), dp(16)}, 0)
+				if wk.Percent >= 0 {
+					bar := rectf{x + dp(32), yy + dp(38), w - dp(48), dp(3)}
+					c.rr(bar, bar.H/2, t.track)
+					fw := math.Max(bar.H, bar.W*math.Min(100, wk.Percent)/100)
+					c.rr(rectf{bar.X, bar.Y, fw, bar.H}, bar.H/2, col)
+				}
+				yy += dp(44)
+			}
+			if more > 0 {
+				c.te.text(c, fmt.Sprintf("외 %d개", more), 11.5*sc, 400, t.text2, rectf{x + dp(32), yy, w - dp(48), dp(18)}, 0)
+			}
+		}
+		if p.Rec != "" {
+			rr := rectf{x + dp(58), recY, w - dp(100), dp(18)}
+			c.circle(rr.X+dp(4), rr.Y+rr.H/2, dp(4.5), t.bad)
+			c.te.text(c, p.Rec, 12*sc, 600, t.bad, rectf{rr.X + dp(14), rr.Y, rr.W - dp(14), rr.H}, 0)
+		}
 	}
+	f.addHit(rectf{x + dp(8), miniY, w - dp(16), dp(34)}, "aimini", true)
 	f.addHit(card, "aiprog", true)
 	return y + headH
 }
@@ -1132,4 +1203,112 @@ func sampleModel() flyModel {
 		ai:    aiProg{Phase: "models", Title: "AI 모델 받는 중 (2/2)", Detail: "Qwen3-VL-8B-Instruct 받는 중 · 이번에 받은 양 12.4GB", Percent: 37, Short: "AI 모델 받는 중 37%"},
 		aiHas: true, aiUp: true,
 	}
+}
+
+// ---------- AI 작은 창 (MineMusic 미니 플레이어처럼 항상 위, 반투명, 끌어서 옮김) ----------
+
+const miniWdp = 300.0
+
+type miniPanel struct {
+	sc           float64
+	th           theme
+	te           textEng
+	p            aiProg
+	hover, press string
+	hits         []hit
+	W, H         int
+	panel        rectf
+}
+
+func (a *miniPanel) dp(v float64) float64 { return v * a.sc }
+
+func (a *miniPanel) layout() {
+	m := math.Round(a.dp(14))
+	pw := math.Round(a.dp(miniWdp))
+	a.panel = rectf{m, m, pw, 1e5}
+	a.panel.H = math.Round(a.build(nil))
+	a.W, a.H = int(pw+2*m), int(a.panel.H+2*m)
+}
+
+func (a *miniPanel) on(act string) (bool, bool) {
+	return a.hover == act && (a.press == "" || a.press == act), a.press == act && a.hover == act
+}
+
+func (a *miniPanel) build(c *canvas) float64 {
+	t, dp, sc := a.th, a.dp, a.sc
+	P := a.panel
+	a.hits = a.hits[:0]
+	p := a.p
+	work := p.Work
+	more := 0
+	if len(work) > 3 {
+		more, work = len(work)-3, work[:3]
+	}
+	h := dp(34)
+	if p.Rec != "" {
+		h += dp(22)
+	}
+	if len(work) == 0 && p.Rec == "" {
+		h += dp(26)
+	}
+	h += float64(len(work)) * dp(42)
+	if more > 0 {
+		h += dp(18)
+	}
+	h += dp(8)
+	if c == nil {
+		return h
+	}
+	P.H = h
+	c.noClip()
+	c.fill(c.full(), t.bg)
+	c.badge(rectf{P.X + dp(10), P.Y + dp(8), dp(20), dp(20)}, rgb(0x8b5cf6), rgb(0x3b82f6), "AI", sc*0.62)
+	c.te.text(c, "MineMedia AI", 12*sc, 600, t.text, rectf{P.X + dp(38), P.Y, dp(160), dp(34)}, 0)
+	cr := rectf{P.X + P.W - dp(34), P.Y + dp(4), dp(28), dp(26)}
+	hov, prs := a.on("close")
+	xk := t.text2
+	if hov || prs {
+		k := rgb(0xc42b1c)
+		if prs {
+			k = k.a(0.8)
+		}
+		c.rr(cr, dp(5), k)
+		xk = rgb(0xffffff)
+	}
+	cx, cy, d := cr.X+cr.W/2, cr.Y+cr.H/2, 4.0*sc
+	c.segs([][4]float64{{cx - d, cy - d, cx + d, cy + d}, {cx - d, cy + d, cx + d, cy - d}}, 1.1*sc, xk)
+	a.hits = append(a.hits, hit{cr, "close"})
+	y := P.Y + dp(34)
+	if p.Rec != "" {
+		c.circle(P.X+dp(16), y+dp(9), dp(4.5), t.bad)
+		c.te.text(c, p.Rec, 12*sc, 600, t.bad, rectf{P.X + dp(28), y, P.W - dp(40), dp(18)}, 0)
+		y += dp(22)
+	}
+	if len(work) == 0 && p.Rec == "" {
+		c.te.text(c, "지금 하는 일 없음", 12*sc, 400, t.text2, rectf{P.X + dp(14), y, P.W - dp(28), dp(20)}, 0)
+	}
+	for _, wk := range work {
+		col := t.accent
+		if wk.Queued {
+			col = t.text3
+		}
+		c.circle(P.X+dp(16), y+dp(10), dp(3.5), col)
+		c.te.text(c, wk.Title, 12*sc, 600, t.text, rectf{P.X + dp(28), y + dp(1), P.W - dp(86), dp(18)}, 0)
+		if wk.Percent >= 0 {
+			c.te.text(c, fmt.Sprintf("%.0f%%", wk.Percent), 11.5*sc, 600, t.text2, rectf{P.X + P.W - dp(62), y + dp(1), dp(50), dp(18)}, 2)
+		}
+		c.te.text(c, wk.Msg, 11*sc, 400, t.text2, rectf{P.X + dp(28), y + dp(18), P.W - dp(40), dp(16)}, 0)
+		if wk.Percent >= 0 {
+			bar := rectf{P.X + dp(28), y + dp(36), P.W - dp(40), dp(3)}
+			c.rr(bar, bar.H/2, t.track)
+			fw := math.Max(bar.H, bar.W*math.Min(100, wk.Percent)/100)
+			c.rr(rectf{bar.X, bar.Y, fw, bar.H}, bar.H/2, col)
+		}
+		y += dp(42)
+	}
+	if more > 0 {
+		c.te.text(c, fmt.Sprintf("외 %d개 · 트레이에서 모두 보기", more), 11*sc, 400, t.text2, rectf{P.X + dp(28), y, P.W - dp(40), dp(16)}, 0)
+	}
+	c.rrStroke(P, dp(flyRadDp), math.Max(1, math.Round(dp(1))), t.border)
+	return h
 }

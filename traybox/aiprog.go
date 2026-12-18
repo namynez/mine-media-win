@@ -14,11 +14,28 @@ import (
 )
 
 type aiProg struct {
-	Phase   string  // setup | models | done | error | idle | none
-	Title   string  // 큰 글
-	Detail  string  // 작은 글
-	Percent float64 // 0~100, <0 = 모름
-	Short   string  // 툴팁·메뉴용
+	Phase   string   // setup | models | done | error | idle | none
+	Title   string   // 큰 글
+	Detail  string   // 작은 글
+	Percent float64  // 0~100, <0 = 모름
+	Short   string   // 툴팁·메뉴용
+	Rec     string   // 화면 녹화 중이면 "녹화 중 · 이름 12:34" (늘 보이게)
+	Work    []aiWork // 지금 AI 가 하는 일 (트레이 창에 보임)
+}
+
+type aiWork struct {
+	Title, Msg string
+	Percent    float64 // <0 = 모름
+	Queued     bool
+}
+
+var aiKindName = map[string]string{
+	"lecture": "강의 정리", "lecture_watch": "강의 정리(지켜본 것)", "notes": "강의노트", "recipe": "처리 순서 실행", "survey": "영상 훑어보기",
+	"python": "AI 코드 실행", "python_light": "AI 코드 실행", "track": "대상 추적", "transcribe": "받아 적기", "sounds": "소리 찾기", "scenes": "장면 고르기",
+	"photos": "사진 살펴보기", "cutout": "배경 지우기", "erase": "지우기", "faces": "얼굴 찾기", "genedit": "사진 고치기", "warmup": "AI 모델 받기",
+	"render": "영상 만들기", "frames": "장면 뽑기", "probe": "영상 정보", "live_tail": "생방송 받아 적기", "tts": "음성 만들기", "voice": "목소리 등록",
+	"look": "화면 보기", "upscale": "사진 키우기", "restore": "사진 복원", "organize": "사진 정리", "organize_name": "사진 정리", "organize_apply": "사진 정리",
+	"organize_undo": "사진 정리 되돌리기",
 }
 
 var aiP struct {
@@ -97,8 +114,10 @@ func aiNow() aiProg {
 
 // 3초마다 보고, 받기가 시작되면 창을 한 번 띄우고, 끝나면 알림
 func aiWatch() {
+	lastRec := ""
 	for {
 		p := aiNow()
+		p.Rec, p.Work = aiLiveNow()
 		aiP.Lock()
 		prev := aiP.lastPhase
 		aiP.cur, aiP.lastPhase = p, p.Phase
@@ -117,7 +136,14 @@ func aiWatch() {
 			aiNotify("MineMedia AI 받기가 멈췄어요", p.Detail)
 		}
 		guiAIUpdate()
-		if p.Phase == "setup" || p.Phase == "models" {
+		if p.Rec != lastRec {
+			if lastRec == "" && p.Rec != "" {
+				aiNotify("MineMedia 화면 녹화 시작", p.Rec)
+			}
+			lastRec = p.Rec
+		}
+		refreshTip() // 바뀐 것이 있을 때만 실제로 고침
+		if p.Phase == "setup" || p.Phase == "models" || p.Rec != "" || len(p.Work) > 0 {
 			time.Sleep(2 * time.Second)
 		} else {
 			time.Sleep(6 * time.Second)
@@ -157,4 +183,66 @@ func clipR(s string, n int) string {
 		return string(r[:n]) + "…"
 	}
 	return s
+}
+
+// AI 도우미가 지금 하는 일 (녹화 설명, 일감·지켜보기 목록)
+func aiLiveNow() (string, []aiWork) {
+	resp, err := aiClient.Get("http://127.0.0.1:37891/status")
+	if err != nil {
+		return "", nil
+	}
+	defer resp.Body.Close()
+	var s struct {
+		Recording []struct {
+			Name    string
+			Seconds float64
+		}
+		Watching []struct {
+			Name, State     string
+			Events, Seconds int
+		}
+		Jobs []struct {
+			Kind, State, Msg string
+			Progress         float64
+		}
+	}
+	json.NewDecoder(resp.Body).Decode(&s)
+	var work []aiWork
+	for _, j := range s.Jobs {
+		if j.State != "running" && j.State != "queued" {
+			continue
+		}
+		t := aiKindName[j.Kind]
+		if t == "" {
+			t = j.Kind
+		}
+		w := aiWork{Title: t, Msg: j.Msg, Percent: j.Progress * 100, Queued: j.State == "queued"}
+		if w.Queued {
+			w.Percent, w.Msg = -1, "차례를 기다리는 중"
+		}
+		work = append(work, w)
+	}
+	for _, w := range s.Watching {
+		m := w.State
+		if w.Events > 0 {
+			m += fmt.Sprintf(" · 잡힌 것 %d", w.Events)
+		}
+		work = append(work, aiWork{Title: "지켜보기 · " + clipR(w.Name, 20), Msg: m + " · " + hms(w.Seconds), Percent: -1})
+	}
+	if len(s.Recording) == 0 {
+		return "", work
+	}
+	r := s.Recording[0]
+	out := fmt.Sprintf("녹화 중 · %s %s", clipR(r.Name, 24), hms(int(r.Seconds)))
+	if len(s.Recording) > 1 {
+		out += fmt.Sprintf(" 외 %d", len(s.Recording)-1)
+	}
+	return out, work
+}
+
+func hms(d int) string {
+	if d >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", d/3600, d/60%60, d%60)
+	}
+	return fmt.Sprintf("%d:%02d", d/60, d%60)
 }

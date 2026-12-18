@@ -642,22 +642,34 @@ def task_lecture_watch(j, a):
             k["ocr"] = old[k["n"]]["ocr"]
             k["ocr_by"] = old[k["n"]].get("ocr_by")
     ocr_all(j, kfs, 0.1, 0.6)
-    segs = [{"start": round(t - w.started, 1), "end": round(t - w.started + 5, 1), "text": s} for t, s in w.lines]
+    vt = getattr(w, "vt", lambda t: t - w.started)
+    sp = getattr(w, "speed", 1.0)
+    segs = [{"start": round(vt(t), 1), "end": round(vt(t) + 5 * sp, 1), "text": s} for t, s in w.lines]
     acc = "실시간 받아 적기"
-    if w.rec_path and os.path.exists(w.rec_path) and a.get("accurate", True) is not False:
+    vfile = getattr(w, "video_path", None)
+    if vfile and os.path.exists(vfile) and w.stop_ev.is_set() and a.get("accurate", True) is not False:
+        try:  # 녹화본은 원래 배속으로 되돌려져 있어 받아 적기가 정확함
+            prog(j, 0.62, "녹화본을 처음부터 다시 받아 적는 중 (원래 빠르기)")
+            res = task_transcribe(j, {"src": vfile, "lang": a.get("lang") or w.lang})
+            off = w.rec_vt0 or 0.0
+            segs = [{"start": round(x["start"] + off, 1), "end": round(x["end"] + off, 1), "text": x["text"]} for x in res["segments"]]
+            acc = "녹화본을 다시 받아 적음"
+        except Exception as e:
+            log("녹화본 다시 받아 적기 실패", repr(e))
+    elif w.rec_path and os.path.exists(w.rec_path) and a.get("accurate", True) is not False:
         if not w.stop_ev.is_set():
             acc = "실시간 받아 적기 (녹음은 지켜보기를 멈춘 뒤 다시 하면 더 정확히 받아 적음)"
         else:
             try:
                 prog(j, 0.62, "녹음을 처음부터 다시 받아 적는 중 (더 정확하게)")
                 res = task_transcribe(j, {"src": w.rec_path, "lang": a.get("lang") or w.lang})
-                off = (w.rec_start or w.started) - w.started
-                segs = [{"start": round(x["start"] + off, 1), "end": round(x["end"] + off, 1), "text": x["text"]} for x in res["segments"]]
+                r0 = w.rec_start or w.started
+                segs = [{"start": round(vt(r0 + x["start"]), 1), "end": round(vt(r0 + x["end"]), 1), "text": x["text"]} for x in res["segments"]]
                 acc = "녹음을 다시 받아 적음"
             except Exception as e:
                 log("녹음 다시 받아 적기 실패", repr(e))
-    m = {"title": a.get("title") or w.title or w.name, "source": "지켜보기 " + w.name, "duration": time.time() - w.started, "segments": segs, "keyframes": kfs,
-         "made": time.time(), "live": True, "transcript_from": acc, "recording": w.rec_path,
+    m = {"title": a.get("title") or w.title or w.name, "source": "지켜보기 " + w.name, "duration": vt(time.time()) - vt(w.started), "segments": segs, "keyframes": kfs,
+         "made": time.time(), "live": True, "transcript_from": acc, "recording": w.rec_path, "video_file": vfile,
          "started": time.strftime("%Y-%m-%d %H:%M", time.localtime(w.started))}
     save_material(key, m)
     return summary(key, m)

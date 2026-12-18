@@ -179,7 +179,11 @@ func init() {
 			"Claude 를 꺼도 계속 돎. action: start(video 를 비우면 TubeDeck 에서 지금 보는 영상) · list · events(잡힌 것과 그 화면) · frame(지금 화면) · transcript(받아 적은 말, minutes) · stop. " +
 			"조건 없이 시작하면 말만 계속 받아 적음(나중에 '지난 30분 요약' 용). 얼굴 조건은 사용자가 준 사진의 공인·동의한 사람만 (거리 생중계의 일반인 추적 금지). " +
 			"잡힌 화면은 events 로 직접 보고 맞는지 확인해서 사용자에게 알려 줄 것. 점수가 기준 근처면 threshold 를 조정해 다시 시작.",
-		Props: []prop{{Name: "action", Type: "string", Enum: []string{"start", "list", "events", "frame", "transcript", "stop"}},
+		Props: []prop{{Name: "action", Type: "string", Enum: []string{"start", "list", "events", "frame", "transcript", "speed", "stop"}},
+			{Name: "speed", Type: "number", Desc: "창에서 영상을 몇 배속으로 틀고 있는지 (start 때, 또는 action=speed 로 중간에 바꿈). 모든 시각을 원래 영상 기준으로 바꾸고, 녹화본은 원래 빠르기로 되돌림. 말 받아 적기는 2배속까지 권장"},
+			{Name: "at", Type: "string", Desc: "지켜보기를 시작할 때(또는 speed 를 바꿀 때) 영상의 위치 (초 또는 m:ss, 기본 0)"},
+			{Name: "record_video", Type: "boolean", Desc: "window 의 화면·소리를 mp4 로 녹화 (사용자가 원할 때만; 동영상\\MineMedia 녹화). 멈추면 배속을 되돌린 파일이 생기고 그 파일로 분석·하이라이트·추적. 녹화 중엔 트레이에 늘 표시. 복사 방지 영상은 까맣게 나오고 우회하지 않음, 불법 스트리밍 사이트는 녹화하지 않음"},
+			{Name: "record_fps", Type: "number", Desc: "녹화 초당 장면 (기본 30, 2배속 이상 60)"}, {Name: "record_width", Type: "number", Desc: "녹화 가로 최대 (기본 1920)"},
 			{Name: "video", Type: "string", Desc: "유튜브 영상 ID·주소 (비우면 지금 TubeDeck 에서 보는 것)"},
 			{Name: "window", Type: "string", Desc: "TubeDeck 대신 다른 프로그램 창 (제목·프로그램 이름 일부 또는 hwnd, screen_windows). 그 창 화면과 그 프로그램 소리만 봄"},
 			{Name: "lecture", Type: "boolean", Desc: "강의: 판서·슬라이드가 바뀔 때마다 캡처하고 말을 받아 적음 → 끝나면 lecture_prepare(watch=번호)로 강의노트"},
@@ -245,6 +249,42 @@ func init() {
 				if l := a.str("lang"); l != "" {
 					body["lang"] = l
 				}
+				if a.has("speed") {
+					body["speed"] = a.num("speed", 1)
+				}
+				if a.has("at") {
+					t, okT := secOf(a.m["at"])
+					if !okT {
+						return nil, fmt.Errorf("at 을 읽지 못했습니다: %v", a.m["at"])
+					}
+					body["at"] = t
+				}
+				if a.bool("record_video") {
+					if a.str("window") == "" {
+						return nil, errors.New("녹화는 다른 프로그램 창(window)을 지켜볼 때만 됩니다 (유튜브는 video_download)")
+					}
+					nm := name
+					if nm == "" {
+						nm = title
+					}
+					nm = strings.Map(func(r rune) rune {
+						if strings.ContainsRune(`\/:*?"<>|`, r) {
+							return ' '
+						}
+						return r
+					}, nm)
+					if len([]rune(nm)) > 40 {
+						nm = string([]rune(nm)[:40])
+					}
+					body["record_video"] = true
+					body["record_to"] = filepath.Join(userDir("동영상"), "MineMedia 녹화", fmt.Sprintf("%s_%s.mp4", strings.TrimSpace(nm), time.Now().Format("0102_150405")))
+					if a.has("record_fps") {
+						body["record_fps"] = a.num("record_fps", 30)
+					}
+					if a.has("record_width") {
+						body["record_width"] = a.num("record_width", 1920)
+					}
+				}
 				var r map[string]any
 				if err := aiCall("POST", "/watch/start", body, &r); err != nil {
 					return nil, err
@@ -297,6 +337,20 @@ func init() {
 					return nil, err
 				}
 				return ok(r)
+			case "speed":
+				body := map[string]any{"id": a.str("id"), "speed": a.num("speed", 1)}
+				if a.has("at") {
+					t, okT := secOf(a.m["at"])
+					if !okT {
+						return nil, fmt.Errorf("at 을 읽지 못했습니다: %v", a.m["at"])
+					}
+					body["at"] = t
+				}
+				var r map[string]any
+				if err := aiCall("POST", "/watch/speed", body, &r); err != nil {
+					return nil, err
+				}
+				return ok(r)
 			case "stop":
 				var r map[string]any
 				id := a.str("id")
@@ -306,9 +360,48 @@ func init() {
 				if err := aiCall("POST", "/watch/stop", map[string]any{"id": id}, &r); err != nil {
 					return nil, err
 				}
+				// 녹화하던 지켜보기는 파일 마무리(합치기·배속 되돌리기)를 기다림
+				c := curCtx()
+				limit := time.Now().Add(15 * time.Minute)
+				if c != nil && c.long {
+					limit = time.Now().Add(3 * time.Hour)
+				}
+				var vids []map[string]any
+				for {
+					var wl struct {
+						Watches []map[string]any
+					}
+					if aiCall("GET", "/watch/list", nil, &wl) != nil {
+						break
+					}
+					busy := false
+					vids = nil
+					for _, w := range wl.Watches {
+						if id != "all" && w["id"] != id {
+							continue
+						}
+						if w["state"] == "녹화 파일 마무리 중" {
+							busy = true
+						}
+						if w["video_file"] != nil || w["video_error"] != nil {
+							vids = append(vids, map[string]any{"id": w["id"], "name": w["name"], "video_file": w["video_file"], "video_starts_at": w["video_starts_at"], "video_error": w["video_error"]})
+						}
+					}
+					if !busy || time.Now().After(limit) {
+						break
+					}
+					if c != nil && c.report != nil {
+						c.report("녹화 파일 마무리 중 (배속 되돌리기·합치기)", -1)
+					}
+					time.Sleep(2 * time.Second)
+				}
+				if len(vids) > 0 {
+					r["recordings"] = vids
+					r["note"] = "녹화 파일은 PC 영상처럼 video_survey·video_recipe(path)·video_edit·video_track 으로. video_starts_at = 녹화가 시작된 원래 영상 위치(초)"
+				}
 				return ok(r)
 			}
-			return nil, errors.New("action: start·list·events·frame·transcript·stop")
+			return nil, errors.New("action: start·list·events·frame·transcript·speed·stop")
 		}})
 
 	reg(&tool{Name: "live_tail", Title: "생방송 최근 몇 분 받아 적기", ReadOnly: true,

@@ -1,7 +1,7 @@
 1 ICON "tray.ico"
 1 VERSIONINFO
-FILEVERSION 1,1,1,0
-PRODUCTVERSION 1,1,1,0
+FILEVERSION 1,1,2,0
+PRODUCTVERSION 1,1,2,0
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
@@ -10,8 +10,8 @@ BEGIN
       VALUE "CompanyName", "octopusy"
       VALUE "FileDescription", "MineMedia 트레이 - 프로그램 아이콘을 하나로"
       VALUE "ProductName", "MineMediaTray"
-      VALUE "FileVersion", "1.1.1"
-      VALUE "ProductVersion", "1.1.1"
+      VALUE "FileVersion", "1.1.2"
+      VALUE "ProductVersion", "1.1.2"
       VALUE "OriginalFilename", "MineMediaTray.exe"
       VALUE "InternalName", "MineMediaTray"
       VALUE "LegalCopyright", "© octopusy"

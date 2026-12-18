@@ -121,8 +121,9 @@ def proc_tree(pid):
 class ScreenFeed:
     """Feed 와 같은 쓰임새 (latest·audio_from·last_audio·ended·close). video: 창 화면, audio: 그 프로그램(과 자식) 소리"""
 
-    def __init__(self, hwnd, pid, video=True, audio=True, fps=1.0, size=(1280, 720), ring=0):
+    def __init__(self, hwnd, pid, video=True, audio=True, fps=1.0, size=(1280, 720), ring=0, rec=None):
         self.hwnd, self.pid, self.fps, self.size = hwnd, pid, fps, size
+        self.rec = ScreenRec(rec) if rec else None  # 창 화면·소리 녹화 (사용자가 켰을 때만)
         self.ring_sec = ring
         self.ring = collections.deque()  # 순간 영상용 (시각, JPEG) — ring 초 동안 초당 10장
         self._last_ring = 0.0
@@ -172,16 +173,20 @@ class ScreenFeed:
         if FAKE and not IS_WIN:
             def fake():
                 import numpy as np
-                while not self.stop_ev.wait(0.1 if self.ring_sec else 1.0 / self.fps):
+                while not self.stop_ev.wait(1.0 / self.rec.fps if self.rec else (0.1 if self.ring_sec else 1.0 / self.fps)):
                     a = np.zeros((360, 640, 3), dtype=np.uint8)
                     a[:, :, int(time.time()) % 3] = 200
+                    a[100:140, (int(time.time() * 100) % 600):(int(time.time() * 100) % 600) + 40] = 255
+                    if self.rec:
+                        self.rec.put(np.dstack([a[:, :, ::-1], np.full(a.shape[:2], 255, np.uint8)]))
                     if self.ring_sec:
                         self._push_ring(a)
                     self._put_frame(a)
             threading.Thread(target=fake, daemon=True).start()
             return
         from windows_capture import WindowsCapture
-        kw = dict(cursor_capture=False, minimum_update_interval=int(1000 / (10 if self.ring_sec else max(0.2, self.fps))), window_hwnd=int(self.hwnd))
+        rate = self.rec.fps if self.rec else (10 if self.ring_sec else max(0.2, self.fps))
+        kw = dict(cursor_capture=False, minimum_update_interval=max(1, int(1000 / rate)), window_hwnd=int(self.hwnd))
         try:
             cap = WindowsCapture(draw_border=False, **kw)
         except Exception:
@@ -194,6 +199,8 @@ class ScreenFeed:
                 return
             now = time.time()
             try:
+                if self.rec:
+                    self.rec.put(frame.frame_buffer)
                 if self.ring_sec and now - self._last_ring >= 0.095:
                     self._last_ring = now
                     self._push_ring(frame.frame_buffer[:, :, 2::-1])
@@ -217,6 +224,8 @@ class ScreenFeed:
             while not self.stop_ev.wait(0.25):
                 t = np.arange(12000) / 48000.0
                 a = (0.2 * np.sin(2 * np.pi * 300 * t) * (int(time.time() / 1.7) % 2)).astype(np.float32)
+                if self.rec:
+                    self.rec.audio(np.stack([a, a], 1))
                 with self.lock:
                     self.audio.append((time.time(), a))
                     self.audio_n += 1
@@ -243,7 +252,10 @@ class ScreenFeed:
                 continue
             if not b:
                 continue
-            x = np.frombuffer(b[: len(b) - len(b) % 8], dtype=np.float32).reshape(-1, 2).mean(1)
+            x2 = np.frombuffer(b[: len(b) - len(b) % 8], dtype=np.float32).reshape(-1, 2)
+            if self.rec:
+                self.rec.audio(x2)
+            x = x2.mean(1)
             pend = np.concatenate([pend, x])
             while len(pend) >= 12000:
                 with self.lock:
@@ -265,6 +277,8 @@ class ScreenFeed:
 
     def close(self):
         self.stop_ev.set()
+        if self.rec:
+            self.rec.close()
         try:
             if self._cap_ctrl:
                 self._cap_ctrl.stop()
@@ -294,10 +308,12 @@ def parse_screen_src(src):
 _orig_feed = Feed
 
 
-def make_feed(src, live, video=True, audio=True, fps=1.0, size=(1280, 720), ring=0):
+def make_feed(src, live, video=True, audio=True, fps=1.0, size=(1280, 720), ring=0, rec=None):
     hp = parse_screen_src(src)
     if hp:
-        return ScreenFeed(hp[0], hp[1], video, audio, fps, size, ring)
+        return ScreenFeed(hp[0], hp[1], video, audio, fps, size, ring, rec)
+    if rec:
+        raise RuntimeError("녹화는 다른 프로그램 창(window)을 지켜볼 때만 됩니다")
     return _orig_feed(src, live, video=video, audio=audio, fps=fps, size=size)
 
 
@@ -353,3 +369,394 @@ def screen_windows(q):
 
 
 GET_ROUTES.update({"/screen/windows": screen_windows})
+
+
+# ---------------- 창 화면·소리 녹화 (지켜보기 record_video) ----------------
+# 일정한 빠르기(fps)로 가장 최근 화면을 ffmpeg 에 넣어 벽시계와 맞춤 (화면이 안 바뀌어도 같은 장면을 반복해 넣음).
+# 소리는 그 프로그램 소리만 (48kHz 2채널), 빈 시간은 무음으로 채워 화면과 맞춤. 끝나면 합치고 배속을 되돌림(rec_finish).
+# 복사 방지 영상은 윈도우가 까맣게 줌 — 우회하지 않음.
+
+class ScreenRec:
+    def __init__(self, o):
+        self.dir = o["dir"]
+        os.makedirs(self.dir, exist_ok=True)
+        self.fps = max(5.0, min(60.0, float(o.get("fps") or 30)))
+        self.maxw = int(o.get("width") or 1920)
+        self.vpath = os.path.join(self.dir, "_화면.mp4")
+        self.apath = os.path.join(self.dir, "_소리.wav")
+        self.lock, self.alock = threading.Lock(), threading.Lock()
+        self.latest, self.size = None, None
+        self.t0, self.frames, self.proc, self.err = None, 0, None, ""
+        self.closed = False
+        self.done = threading.Event()
+        self.wav, self.asamp = None, 0
+        threading.Thread(target=self._writer, daemon=True).start()
+
+    def put(self, bgra):
+        import numpy as np
+        import cv2
+        h, w = bgra.shape[:2]
+        if self.size is None:
+            s = min(1.0, self.maxw / float(w))
+            self.size = (max(2, int(w * s) // 2 * 2), max(2, int(h * s) // 2 * 2))
+        W, H = self.size
+        if (w, h) != (W, H):
+            fr = cv2.resize(bgra, (W, H), interpolation=cv2.INTER_AREA)
+        else:
+            fr = np.array(bgra, copy=True, order="C")
+        with self.lock:
+            self.latest = fr
+
+    def _open(self, enc):
+        W, H = self.size
+        cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "%dx%d" % (W, H),
+               "-framerate", "%g" % self.fps, "-i", "-"] + enc + ["-pix_fmt", "yuv420p", self.vpath]
+        self._elog = open(os.path.join(self.dir, "_ffmpeg.log"), "ab")
+        return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self._elog, creationflags=NOWIN)
+
+    def _writer(self):
+        try:
+            while not self.closed and self.latest is None:
+                time.sleep(0.02)
+            if self.latest is None:
+                return
+            enc = video_encoder()
+            self.proc = self._open(enc)
+            self.t0 = time.time()
+            while True:
+                due = int((time.time() - self.t0) * self.fps) + 1
+                with self.lock:
+                    fr = self.latest
+                try:
+                    while self.frames < due:
+                        self.proc.stdin.write(fr.data)
+                        self.frames += 1
+                except Exception as e:
+                    if self.frames < self.fps * 3 and "nvenc" in " ".join(enc):  # 그래픽카드 인코더가 안 되면 x264 로 다시
+                        log("녹화 NVENC 실패 → x264", repr(e))
+                        enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
+                        self.proc = self._open(enc)
+                        self.t0, self.frames = time.time(), 0
+                        with self.alock:
+                            self.asamp = 0
+                            if self.wav:
+                                self.wav.close()
+                                self.wav = None
+                        continue
+                    self.err = "녹화 화면 저장 오류: %s" % e
+                    log("녹화 오류", repr(e))
+                    break
+                if self.closed:
+                    break
+                time.sleep(max(0.002, self.t0 + self.frames / self.fps - time.time()))
+        finally:
+            try:
+                if self.proc:
+                    self.proc.stdin.close()
+                    self.proc.wait(timeout=180)
+            except Exception as e:
+                log("녹화 마무리", repr(e))
+            self.done.set()
+
+    def audio(self, x2):
+        if self.t0 is None or self.closed:
+            return
+        import numpy as np
+        import soundfile as sf
+        with self.alock:
+            if self.wav is None:
+                self.wav = sf.SoundFile(self.apath, "w", samplerate=48000, channels=2, subtype="PCM_16")
+            end = time.time()
+            want = int((end - len(x2) / 48000.0 - self.t0) * 48000)
+            if want - self.asamp > 2400:  # 소리가 끊겼던 시간은 무음으로
+                self.wav.write(np.zeros((want - self.asamp, 2), dtype=np.float32))
+                self.asamp = want
+            elif want < 0:
+                x2 = x2[-want:]
+            if len(x2):
+                self.wav.write(np.clip(x2, -1, 1))
+                self.asamp += len(x2)
+
+    def seconds(self):
+        return (time.time() - self.t0) if self.t0 else 0.0
+
+    def close(self):
+        self.closed = True
+        self.done.wait(240)
+        with self.alock:
+            if self.wav:
+                self.wav.close()
+                self.wav = None
+
+
+def _atempo(t):
+    out = []
+    while t < 0.5:
+        out.append("atempo=0.5")
+        t /= 0.5
+    while t > 2.0:
+        out.append("atempo=2.0")
+        t /= 2.0
+    out.append("atempo=%.5f" % t)
+    return ",".join(out)
+
+
+def rec_finish(rec, out, segs):
+    """녹화 조각 → 결과 mp4. segs: [(녹화 시작부터 초, 그때 배속)] — 배속을 1 로 되돌림"""
+    if not rec or not rec.frames or not os.path.exists(rec.vpath):
+        raise RuntimeError(rec.err if rec and rec.err else "녹화된 화면이 없습니다 (창이 최소화돼 있었거나 복사 방지 영상)")
+    dur = rec.frames / rec.fps
+    has_a = os.path.exists(rec.apath) and os.path.getsize(rec.apath) > 1000
+    segs = [(max(0.0, s), float(sp)) for s, sp in segs if s < dur] or [(0.0, 1.0)]
+    segs = [x for i, x in enumerate(segs) if i == len(segs) - 1 or segs[i + 1][0] > x[0]]
+    if segs[0][0] > 0:
+        segs.insert(0, (0.0, 1.0))
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", rec.vpath]
+    if has_a:
+        cmd += ["-i", rec.apath]
+    if all(abs(sp - 1) < 1e-3 for _, sp in segs):
+        cmd += ["-map", "0:v"] + (["-map", "1:a", "-c:a", "aac", "-b:a", "192k"] if has_a else []) + ["-c:v", "copy", "-movflags", "+faststart", out]
+    else:
+        fc, ins = [], ""
+        for i, (s, sp) in enumerate(segs):
+            e = segs[i + 1][0] if i + 1 < len(segs) else dur + 1
+            fc.append("[0:v]trim=start=%.3f:end=%.3f,setpts=(PTS-STARTPTS)*%.5f[v%d]" % (s, e, sp, i))
+            ins += "[v%d]" % i
+            if has_a:
+                fc.append("[1:a]atrim=start=%.3f:end=%.3f,asetpts=PTS-STARTPTS,%s[a%d]" % (s, e, _atempo(1.0 / sp), i))
+                ins += "[a%d]" % i
+        fc.append("%sconcat=n=%d:v=1:a=%d[v]%s" % (ins, len(segs), 1 if has_a else 0, "[a]" if has_a else ""))
+        cmd += ["-filter_complex", ";".join(fc), "-map", "[v]"] + (["-map", "[a]", "-c:a", "aac", "-b:a", "192k"] if has_a else [])
+        cmd += video_encoder() + ["-r", "30", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out]
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=6 * 3600, creationflags=NOWIN)
+    if p.returncode != 0 and "nvenc" in " ".join(cmd):
+        cmd = [c if c != "h264_nvenc" else "libx264" for c in cmd]
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=6 * 3600, creationflags=NOWIN)
+    if p.returncode != 0:
+        raise RuntimeError("녹화 파일 만들기 실패: " + p.stderr[-400:])
+    for f in (rec.vpath, rec.apath, os.path.join(rec.dir, "_ffmpeg.log")):
+        try:
+            os.remove(f)
+        except Exception:
+            pass
+    try:
+        os.rmdir(rec.dir)
+    except Exception:
+        pass
+    return out
+
+
+def watch_brief():
+    """트레이에 보일 지켜보기 목록"""
+    out = []
+    for w in list(globals().get("WATCHES", {}).values()):
+        if not w.stop_ev.is_set() or w.state == "녹화 파일 마무리 중":
+            out.append({"name": w.name, "state": w.state, "events": len(w.events), "seconds": round(time.time() - w.started)})
+    return out
+
+
+def rec_list():
+    out = []
+    for w in list(globals().get("WATCHES", {}).values()):
+        r = getattr(getattr(w, "feed", None), "rec", None)
+        if r and not w.stop_ev.is_set() and r.t0:
+            out.append({"id": w.id, "name": w.name, "seconds": round(r.seconds(), 1)})
+    return out
+
+
+# ---------------- 브라우저 창의 영상 플레이어 다루기 (그 자리로 옮기기·재생·멈춤·하이라이트 이어 틀기) ----------------
+# UI 자동화로 페이지의 재생 위치 막대(slider)와 재생 단추를 찾음. 사이트마다 달라서 되는 만큼 (결과에 쓴 방법을 적음).
+
+PLAY_RE = re.compile(r"(^|\W)(재생|play)(\W|$)", re.I)
+PAUSE_RE = re.compile(r"(일시\s*정지|일시중지|정지|pause)", re.I)
+SEEK_RE = re.compile(r"(seek|progress|time|탐색|진행|재생 위치|타임라인|timeline|position)", re.I)
+FAKE_PLAYER = {"pos": 0.0, "playing": False}
+
+
+def _activate(hwnd):
+    u = _u32()
+    if u.IsIconic(ctypes.c_void_p(hwnd)):
+        u.ShowWindow(ctypes.c_void_p(hwnd), 9)
+    u.SetForegroundWindow(ctypes.c_void_p(hwnd))
+
+
+def _player_scan(hwnd, budget=4.0):
+    import uiautomation as auto
+    top = auto.ControlFromHandle(int(hwnd))
+    sliders, buttons = [], []
+    if not top:
+        return sliders, buttons
+    t0 = time.time()
+    q = [top]
+    while q and time.time() - t0 < budget:
+        c = q.pop(0)
+        try:
+            tn = c.ControlTypeName
+            if tn == "SliderControl":
+                r = c.BoundingRectangle
+                if r.width() > 80:
+                    sliders.append((c, r))
+            elif tn == "ButtonControl":
+                nm = c.Name or ""
+                if PLAY_RE.search(nm) or PAUSE_RE.search(nm):
+                    buttons.append(c)
+            q.extend(c.GetChildren())
+        except Exception:
+            continue
+    return sliders, buttons
+
+
+def _pick_slider(sliders):
+    if not sliders:
+        return None
+    named = [x for x in sliders if SEEK_RE.search(x[0].Name or "")]
+    return max(named or sliders, key=lambda x: x[1].width())
+
+
+def _hover(hwnd):
+    import uiautomation as auto
+    r = window_rect(hwnd)
+    if r:
+        auto.MoveTo((r[0] + r[2]) // 2, (r[1] + r[3]) // 2 + 40, moveSpeed=0)
+        time.sleep(0.4)
+        auto.MoveTo((r[0] + r[2]) // 2, r[3] - 90, moveSpeed=0)
+        time.sleep(0.3)
+
+
+def player_seek(hwnd, sec, duration=None):
+    if FAKE and not IS_WIN:
+        FAKE_PLAYER["pos"] = float(sec)
+        return {"ok": True, "method": "fake", "now": sec}
+    import uiautomation as auto
+    with auto.UIAutomationInitializerInThread():
+        _activate(hwnd)
+        _hover(hwnd)
+        sl = _pick_slider(_player_scan(hwnd)[0])
+        if not sl:
+            return {"ok": False, "error": "이 페이지에서 재생 위치 막대를 찾지 못했습니다 (전체 화면이면 풀어 주세요)"}
+        c, r = sl
+        try:
+            rv = c.GetRangeValuePattern()
+            mn, mx = float(rv.Minimum), float(rv.Maximum)
+        except Exception:
+            rv, mn, mx = None, 0.0, 0.0
+        if mx <= mn:
+            if not duration:
+                return {"ok": False, "error": "막대의 길이를 알 수 없습니다. duration(영상 길이 초)을 주세요"}
+            frac = max(0.0, min(1.0, sec / float(duration)))
+            val = None
+        else:
+            percent = duration and mx <= 100.5 and abs(mx - float(duration)) > max(5.0, float(duration) * 0.05)
+            val = mn + (mx - mn) * sec / float(duration) if percent else max(mn, min(mx, float(sec)))
+            frac = (val - mn) / (mx - mn)
+            if rv and not rv.IsReadOnly:
+                try:
+                    rv.SetValue(val)
+                    time.sleep(0.5)
+                    now = float(c.GetRangeValuePattern().Value)
+                    if abs(now - val) <= max(2.0, (mx - mn) * 0.01):
+                        return {"ok": True, "method": "range", "now": now, "max": mx}
+                except Exception as e:
+                    log("막대 값 바꾸기 실패", repr(e))
+        x = int(r.left + frac * r.width())
+        y = int((r.top + r.bottom) / 2)
+        auto.Click(x, y, waitTime=0.3)
+        out = {"ok": True, "method": "click", "x": x, "y": y}
+        try:
+            out["now"] = float(c.GetRangeValuePattern().Value)
+            out["max"] = mx
+        except Exception:
+            pass
+        return out
+
+
+def player_play(hwnd, play=True):
+    if FAKE and not IS_WIN:
+        FAKE_PLAYER["playing"] = play
+        return {"ok": True, "method": "fake"}
+    import uiautomation as auto
+    with auto.UIAutomationInitializerInThread():
+        _activate(hwnd)
+        _hover(hwnd)
+        btns = _player_scan(hwnd)[1]
+        pb = [b for b in btns if PLAY_RE.search(b.Name or "") and not PAUSE_RE.search(b.Name or "")]
+        ub = [b for b in btns if PAUSE_RE.search(b.Name or "")]
+        if play and ub and not pb:
+            return {"ok": True, "method": "already", "note": "이미 재생 중"}
+        if not play and pb and not ub:
+            return {"ok": True, "method": "already", "note": "이미 멈춤"}
+        b = (pb if play else ub)
+        if b:
+            try:
+                b[0].GetInvokePattern().Invoke()
+            except Exception:
+                b[0].Click(waitTime=0.2)
+            return {"ok": True, "method": "button", "button": b[0].Name}
+        r = window_rect(hwnd)
+        auto.Click((r[0] + r[2]) // 2, (r[1] + r[3]) // 2, waitTime=0.2)  # 대부분의 플레이어는 화면을 누르면 재생/멈춤
+        return {"ok": True, "method": "click-video", "note": "재생 단추를 못 찾아 영상 가운데를 눌렀습니다 (재생·멈춤이 반대로 됐을 수 있음)"}
+
+
+class HighlightPlay:
+    def __init__(self, hwnd, clips, duration=None):
+        self.hwnd, self.clips, self.duration = hwnd, clips, duration
+        self.i, self.state, self.log = -1, "준비", []
+        self.stop_ev = threading.Event()
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def run(self):
+        try:
+            for i, c in enumerate(self.clips):
+                if self.stop_ev.is_set():
+                    break
+                self.i = i
+                s, e = float(c["start"]), float(c["end"])
+                self.state = "%d/%d %s" % (i + 1, len(self.clips), c.get("label") or "")
+                r = player_seek(self.hwnd, s, self.duration)
+                if not r.get("ok"):
+                    self.state = "오류: " + r.get("error", "")
+                    return
+                if i == 0:
+                    player_play(self.hwnd, True)
+                self.log.append({"clip": i + 1, "seek": r})
+                if self.stop_ev.wait(max(1.0, e - s)):
+                    break
+            player_play(self.hwnd, False)
+            self.state = "끝" if not self.stop_ev.is_set() else "멈춤"
+        except Exception as e:
+            self.state = "오류: %s" % friendly(e)
+            log("하이라이트 틀기 오류", repr(e), traceback.format_exc())
+
+
+PLAYS = {}
+
+
+def screen_player(q, b):
+    w = find_window(b.get("window"))
+    h = w["hwnd"]
+    act = b.get("action") or "status"
+    dur = float(b["duration"]) if b.get("duration") else None
+    if act == "seek":
+        return 200, dict(player_seek(h, float(b["sec"]), dur), window=w["title"])
+    if act in ("play", "pause"):
+        return 200, dict(player_play(h, act == "play"), window=w["title"])
+    if act == "highlights":
+        old = PLAYS.get(h)
+        if old:
+            old.stop_ev.set()
+        clips = [c for c in (b.get("clips") or []) if float(c["end"]) > float(c["start"])]
+        if not clips:
+            raise RuntimeError("clips 가 비었습니다 ([{start, end, label}] 초)")
+        PLAYS[h] = HighlightPlay(h, clips, dur)
+        return 200, {"started": len(clips), "seconds": round(sum(float(c["end"]) - float(c["start"]) for c in clips)), "window": w["title"]}
+    p = PLAYS.get(h)
+    if act == "stop":
+        if p:
+            p.stop_ev.set()
+        return 200, {"stopped": bool(p)}
+    return 200, {"window": w["title"], "highlights": {"state": p.state, "clip": p.i + 1, "of": len(p.clips), "log": p.log[-3:]} if p else None,
+                 "fake": FAKE_PLAYER if (FAKE and not IS_WIN) else None}
+
+
+POST_ROUTES.update({"/screen/player": screen_player})

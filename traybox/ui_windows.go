@@ -418,7 +418,7 @@ func flyCached() flyModel {
 			ss = append(ss, appState{Key: a.Key, Name: a.Name, Installed: isInstalled(a), def: a})
 		}
 	}
-	m := flyModel{apps: ss, stay: stayOn(), ai: aiCur(), aiHas: aiMCPExe() != ""}
+	m := flyModel{apps: ss, stay: stayOn(), ai: aiCur(), aiHas: aiMCPExe() != "", aiMini: aiMiniOn()}
 	fly.mu.Lock()
 	if fly.last != nil {
 		m.aiUp = fly.last.aiUp
@@ -429,7 +429,7 @@ func flyCached() flyModel {
 
 func flyRefresh(gen int, hwnd uintptr) {
 	for {
-		m := flyModel{apps: collect(), stay: stayOn(), ai: aiCur()}
+		m := flyModel{apps: collect(), stay: stayOn(), ai: aiCur(), aiMini: aiMiniOn()}
 		if aiMCPExe() != "" {
 			m.aiHas = true
 			m.aiUp = aiHelperUp()
@@ -594,6 +594,13 @@ func flyAct(act string) {
 		} else {
 			go menuPick(idQuitMe)
 		}
+	case "aimini":
+		f.m.aiMini = !f.m.aiMini
+		v := f.m.aiMini
+		setAIMini(v)
+		miniw.dismissed = false
+		miniUpdate()
+		flyRender()
 	case "aiprog":
 		flyHide()
 		aiShowNow()
@@ -856,6 +863,7 @@ func aiWndMsg(msg uint32) bool {
 		aiShowNow()
 		return true
 	case wmAIUpd:
+		miniUpdate()
 		if aiw.shown && aiw.lw != nil {
 			if r, _, _ := pIsIconic.Call(aiw.lw.hwnd); r == 0 {
 				aiw.p.p = aiCur()
@@ -865,6 +873,183 @@ func aiWndMsg(msg uint32) bool {
 		return true
 	}
 	return false
+}
+
+// ---------- AI 작은 창 ----------
+
+var miniw struct {
+	lw        *lwin
+	p         miniPanel
+	shown     bool
+	dismissed bool // 사용자가 닫음: 이번 일이 다 끝날 때까지 다시 안 띄움
+	placed    bool
+	idleSince time.Time
+	tracking  bool
+}
+
+var miniProcCB uintptr
+
+func miniCreate() {
+	miniProcCB = syscall.NewCallback(miniProc)
+	tray.Lock()
+	ic := tray.iconBig
+	tray.Unlock()
+	cls := regClass("MineMediaAIMini", miniProcCB, ic)
+	hInst, _, _ := pGetModule.Call(0)
+	title, _ := syscall.UTF16PtrFromString("MineMedia AI")
+	h, _, _ := pCreateWnd.Call(0x80000|0x8|0x80|0x08000000 /*LAYERED|TOPMOST|TOOLWINDOW|NOACTIVATE*/, uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(title)),
+		0x80000000 /*POPUP*/, 0, 0, 10, 10, 0, 0, hInst, 0)
+	miniw.lw = newLwin()
+	miniw.lw.hwnd = h
+	miniw.lw.alpha = 235
+}
+
+func miniRender() {
+	a := &miniw.p
+	a.layout()
+	if miniw.shown {
+		var r rect32
+		pGetWinRect.Call(miniw.lw.hwnd, uintptr(unsafe.Pointer(&r)))
+		// 아래쪽을 기준으로 늘고 줄게 (작업 표시줄 위에 붙어 있도록)
+		bottom := int(r.B)
+		miniw.lw.x, miniw.lw.y = int(r.L), bottom-a.H
+	}
+	c := miniw.lw.canvas(a.W, a.H)
+	a.build(c)
+	compose(c, a.panel, a.dp(flyRadDp), a.sc, a.th.dark)
+	miniw.lw.present()
+}
+
+// GUI 스레드에서 (AI 상태가 바뀔 때마다)
+func miniUpdate() {
+	p := aiCur()
+	active := len(p.Work) > 0 || p.Rec != ""
+	if !active {
+		miniw.dismissed = false
+	}
+	if !aiMiniOn() {
+		miniHide()
+		return
+	}
+	if active {
+		miniw.idleSince = time.Time{}
+	} else if miniw.shown {
+		if miniw.idleSince.IsZero() {
+			miniw.idleSince = time.Now()
+		}
+		if time.Since(miniw.idleSince) > 8*time.Second {
+			miniHide()
+			return
+		}
+	}
+	if !active && !miniw.shown || miniw.dismissed {
+		return
+	}
+	if miniw.lw == nil {
+		miniCreate()
+	}
+	if miniw.lw.hwnd == 0 {
+		return
+	}
+	a := &miniw.p
+	a.p, a.th, a.te = p, sysTheme(), miniw.lw.te
+	if !miniw.shown {
+		if !miniw.placed {
+			hm, mi := monitorAt(0, 0)
+			a.sc = dpiOf(hm) / 96
+			a.layout()
+			w := mi.Work
+			miniw.lw.x, miniw.lw.y = int(w.R)-a.W-int(8*a.sc), int(w.B)-a.H-int(8*a.sc)
+			miniw.placed = true
+		} else {
+			a.layout()
+		}
+		c := miniw.lw.canvas(a.W, a.H)
+		a.build(c)
+		compose(c, a.panel, a.dp(flyRadDp), a.sc, a.th.dark)
+		miniw.lw.present()
+		pShowWnd.Call(miniw.lw.hwnd, 4) // SW_SHOWNOACTIVATE
+		miniw.shown = true
+		return
+	}
+	miniRender()
+}
+
+func miniHide() {
+	if miniw.lw != nil && miniw.shown {
+		var r rect32
+		pGetWinRect.Call(miniw.lw.hwnd, uintptr(unsafe.Pointer(&r)))
+		miniw.lw.x, miniw.lw.y = int(r.L), int(r.T)
+		pShowWnd.Call(miniw.lw.hwnd, 0)
+	}
+	miniw.shown, miniw.tracking = false, false
+}
+
+func miniProc(hwnd, msg, wp, lp uintptr) uintptr {
+	a := &miniw.p
+	switch uint32(msg) {
+	case 0x0084: // WM_NCHITTEST: 어디든 끌어 옮기기 (닫기 단추 빼고)
+		sx, sy := lpXY(lp)
+		var r rect32
+		pGetWinRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+		x, y := sx-float64(r.L), sy-float64(r.T)
+		if !a.panel.has(x, y) {
+			return ^uintptr(0)
+		}
+		if hitAt(a.hits, x, y) == "" {
+			return 2
+		}
+		return 1
+	case 0x0021: // WM_MOUSEACTIVATE: 눌러도 다른 창의 초점을 뺏지 않음
+		return 3 // MA_NOACTIVATE
+	case 0x02E0: // WM_DPICHANGED
+		r := (*rect32)(unsafe.Pointer(lp))
+		a.sc = float64(wp&0xFFFF) / 96
+		miniw.lw.x, miniw.lw.y = int(r.L), int(r.T)
+		miniRender()
+		return 0
+	case 0x00A3: // WM_NCLBUTTONDBLCLK: 두 번 누르면 트레이 창
+		flyShow()
+		return 0
+	case wmMouseMove:
+		if !miniw.tracking {
+			trackLeave(hwnd)
+			miniw.tracking = true
+		}
+		x, y := lpXY(lp)
+		if h := hitAt(a.hits, x, y); h != a.hover {
+			a.hover = h
+			miniRender()
+		}
+		return 0
+	case wmLeave:
+		miniw.tracking = false
+		if a.hover != "" {
+			a.hover = ""
+			miniRender()
+		}
+		return 0
+	case wmLDown:
+		x, y := lpXY(lp)
+		a.press = hitAt(a.hits, x, y)
+		pSetCapture.Call(hwnd)
+		miniRender()
+		return 0
+	case wmLUp:
+		pRelCapture.Call()
+		x, y := lpXY(lp)
+		h, p := hitAt(a.hits, x, y), a.press
+		a.press = ""
+		if h == "close" && p == "close" {
+			miniw.dismissed = true
+			miniHide()
+			return 0
+		}
+		miniRender()
+		return 0
+	}
+	r, _, _ := pDefWndProc.Call(hwnd, msg, wp, lp)
+	return r
 }
 
 // ---------- 시험: 화면을 그림 파일로 (MINEMEDIA_UI_DUMP=폴더) ----------
