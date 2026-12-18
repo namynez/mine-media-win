@@ -1540,13 +1540,23 @@ func (a *recPanel) build(c *canvas) float64 {
 			a.hits = append(a.hits, hit{r, "waitplay"})
 			y += dp(34)
 		}
-		{
+		text("녹화할 부분", 12, 600, t.text2, rectf{x0, y, dp(90), dp(30)}, 0)
+		if s.Region != [4]int{} {
+			text(fmt.Sprintf("%d×%d", s.RegionWH[0], s.RegionWH[1]), 12.5, 600, t.accent, rectf{x0 + dp(92), y, w0 - dp(250), dp(30)}, 0)
+			btn(rectf{x0 + w0 - dp(150), y + dp(2), dp(82), dp(26)}, "다시 고르기", "region", false)
+			btn(rectf{x0 + w0 - dp(62), y + dp(2), dp(62), dp(26)}, "창 전체", "regionclear", false)
+			y += dp(36)
+		} else {
+			if s.Sel >= 0 {
+				btn(rectf{x0 + w0 - dp(110), y + dp(2), dp(110), dp(26)}, "영역 고르기…", "region", false)
+			}
+			y += dp(34)
 			r := rectf{x0, y, w0, dp(30)}
 			hov, _ := a.on("crop")
 			if draw {
 				c.toggle(t, rectf{x0, y + dp(5), dp(40), dp(20)}, !s.NoCrop, hov, sc)
 			}
-			text("영상 부분만 남기기 (나머지는 잘라 냄)", 12.5, 400, t.text, rectf{x0 + dp(50), y, w0 - dp(50), dp(30)}, 0)
+			text("영상 부분만 자동으로 남기기", 12.5, 400, t.text, rectf{x0 + dp(50), y, w0 - dp(50), dp(30)}, 0)
 			a.hits = append(a.hits, hit{r, "crop"})
 			y += dp(36)
 		}
@@ -1653,4 +1663,46 @@ func (a *recPanel) build(c *canvas) float64 {
 		c.rrStroke(P, dp(flyRadDp), math.Max(1, math.Round(dp(1))), t.border)
 	}
 	return h
+}
+
+// 사각형을 그 색으로 덮어씀 (섞지 않음, 미리 곱한 알파) — 영역 고르기 화면에서 고른 곳을 비울 때
+func (c *canvas) setRect(r rectf, k col) {
+	x0, y0, x1, y1 := c.span(r)
+	a := uint16(k.A)
+	b, g, rr := uint8(uint16(k.B)*a/255), uint8(uint16(k.G)*a/255), uint8(uint16(k.R)*a/255)
+	if x1 <= x0 {
+		return
+	}
+	row := make([]byte, (x1-x0)*4)
+	for i := 0; i < len(row); i += 4 {
+		row[i], row[i+1], row[i+2], row[i+3] = b, g, rr, k.A
+	}
+	for y := y0; y < y1; y++ {
+		copy(c.Pix[(y*c.W+x0)*4:], row)
+	}
+}
+
+// 영역 고르기 화면: 어둡게 덮고, 끈 네모만 밝게 + 테두리 + 크기
+func drawRegionPick(c *canvas, sel rectf, has bool, sc float64, accent col) {
+	c.setRect(rectf{0, 0, float64(c.W), float64(c.H)}, col{0, 0, 0, 110})
+	if has && sel.W > 0 && sel.H > 0 {
+		c.setRect(sel, col{0, 0, 0, 1}) // 거의 투명 (알파 0 이면 마우스가 뚫고 지나감)
+		t := math.Max(2, math.Round(2*sc))
+		c.fill(rectf{sel.X - t, sel.Y - t, sel.W + 2*t, t}, accent)
+		c.fill(rectf{sel.X - t, sel.Y + sel.H, sel.W + 2*t, t}, accent)
+		c.fill(rectf{sel.X - t, sel.Y, t, sel.H}, accent)
+		c.fill(rectf{sel.X + sel.W, sel.Y, t, sel.H}, accent)
+		lb := fmt.Sprintf("%d × %d", int(sel.W), int(sel.H))
+		lr := rectf{sel.X, sel.Y + sel.H + 6*sc, 110 * sc, 24 * sc}
+		if lr.Y+lr.H > float64(c.H) {
+			lr.Y = sel.Y - lr.H - 6*sc
+		}
+		c.rr(lr, 5*sc, col{0, 0, 0, 200})
+		c.te.text(c, lb, 12*sc, 600, rgb(0xffffff), lr, 1)
+	}
+	msg := "녹화할 부분을 끌어서 고르세요 · 놓으면 끝 · Esc 취소"
+	w := c.te.measure(msg, 14*sc, 600) + 40*sc
+	mr := rectf{(float64(c.W) - w) / 2, 18 * sc, w, 38 * sc}
+	c.rr(mr, 19*sc, col{20, 20, 20, 225})
+	c.te.text(c, msg, 14*sc, 600, rgb(0xffffff), mr, 1)
 }

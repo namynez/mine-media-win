@@ -25,24 +25,26 @@ type recWin struct {
 }
 
 type recState struct {
-	Phase   string // load·pick·starting·rec·finishing·done·error
-	Wins    []recWin
-	Sel     int
-	Speed   float64
-	Want    string // Claude 가 정해 준 창 (제목 일부·hwnd)
-	ID      string
-	Title   string
-	Secs    int
-	Warn    string
-	File    string
-	Msg     string
-	Started time.Time
-	Picking bool // "창 눌러서 고르기" 중
-	NoWait  bool // true 면 재생과 상관없이 바로·끝까지 녹화 (기본: 재생에 맞춰)
-	NoCrop  bool // true 면 창 전체 (기본: 영상 부분만 남김)
-	Waiting bool // 재생을 기다리는 중
-	Paused  bool // 일시정지라 쉬는 중
-	Note    string
+	Phase    string // load·pick·starting·rec·finishing·done·error
+	Wins     []recWin
+	Sel      int
+	Speed    float64
+	Want     string // Claude 가 정해 준 창 (제목 일부·hwnd)
+	ID       string
+	Title    string
+	Secs     int
+	Warn     string
+	File     string
+	Msg      string
+	Started  time.Time
+	Picking  bool   // "창 눌러서 고르기" 중
+	NoWait   bool   // true 면 재생과 상관없이 바로·끝까지 녹화 (기본: 재생에 맞춰)
+	NoCrop   bool   // true 면 창 전체 (기본: 영상 부분만 남김)
+	Waiting  bool   // 재생을 기다리는 중
+	Paused   bool   // 일시정지라 쉬는 중
+	Region   [4]int // 끌어서 고른 녹화 영역 (화면 좌표 x0,y0,x1,y1), 비면 창 전체
+	RegionWH [2]int
+	Note     string
 }
 
 var recB struct {
@@ -193,7 +195,10 @@ func recStart() {
 	body := map[string]any{"window": fmt.Sprint(w.Hwnd), "name": strings.TrimSpace(nm), "conditions": []any{}, "record_video": true,
 		"record_to": filepath.Join(home, "Videos", "MineMedia 녹화", fmt.Sprintf("%s_%s.mp4", strings.TrimSpace(nm), time.Now().Format("0102_150405"))),
 		"out_dir":   filepath.Join(home, "Pictures", "MineMedia 지켜보기"), "speed": s.Speed, "notify": false, "wait_play": !s.NoWait,
-		"follow_play": !s.NoWait, "end_after": map[bool]float64{true: 0, false: 120}[s.NoWait], "crop_auto": !s.NoCrop}
+		"follow_play": !s.NoWait, "end_after": map[bool]float64{true: 0, false: 120}[s.NoWait], "crop_auto": !s.NoCrop && s.Region == [4]int{}}
+	if s.Region != [4]int{} {
+		body["region_screen"] = s.Region
+	}
 	var r struct{ ID string }
 	if err := aiPost("/watch/start", body, &r); err != nil || r.ID == "" {
 		msg := "녹화를 시작하지 못했습니다"
@@ -295,6 +300,10 @@ func recAct(act string) {
 		recStop()
 	case act == "waitplay":
 		recSet(func(s *recState) { s.NoWait = !s.NoWait })
+	case act == "region":
+		regionPickStart()
+	case act == "regionclear":
+		recSet(func(s *recState) { s.Region, s.RegionWH = [4]int{}, [2]int{} })
 	case act == "crop":
 		recSet(func(s *recState) { s.NoCrop = !s.NoCrop })
 	case act == "refresh":
@@ -323,7 +332,12 @@ func recAct(act string) {
 	case strings.HasPrefix(act, "win:"):
 		var i int
 		fmt.Sscan(act[4:], &i)
-		recSet(func(s *recState) { s.Sel, s.Msg = i, "" })
+		recSet(func(s *recState) {
+			if s.Sel != i {
+				s.Region, s.RegionWH = [4]int{}, [2]int{} // 다른 창이면 영역은 다시
+			}
+			s.Sel, s.Msg = i, ""
+		})
 	case strings.HasPrefix(act, "speed:"):
 		var v float64
 		fmt.Sscan(act[6:], &v)

@@ -20,3 +20,4 @@ func guiRecShow()              {}
 func guiRecUpdate()            {}
 func foregroundRoot() uintptr  { return 0 }
 func isOurWindow(uintptr) bool { return false }
+func regionPickStart()         {}

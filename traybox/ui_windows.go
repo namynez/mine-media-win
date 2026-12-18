@@ -1366,3 +1366,130 @@ func recWndMsg(msg uint32) bool {
 	}
 	return false
 }
+
+// ---------- 녹화 영역 고르기 (고른 창 위에 덮어 끌어서 네모) ----------
+
+var (
+	dwm        = syscall.NewLazyDLL("dwmapi.dll")
+	pDwmGetAtt = dwm.NewProc("DwmGetWindowAttribute")
+	pSetFocus  = u32.NewProc("SetFocus")
+)
+
+var rgw struct {
+	lw         *lwin
+	tgt        rect32 // 고른 창의 화면 좌표
+	down, has  bool
+	ax, ay     float64
+	sel        rectf
+	sc         float64
+	keyGrabbed bool
+}
+
+var rgProcCB uintptr
+
+func winFrameRect(h uintptr) (rect32, bool) {
+	var r rect32
+	if ret, _, _ := pDwmGetAtt.Call(h, 9, uintptr(unsafe.Pointer(&r)), 16); ret == 0 && r.R > r.L {
+		return r, true
+	}
+	ok, _, _ := pGetWinRect.Call(h, uintptr(unsafe.Pointer(&r)))
+	return r, ok != 0
+}
+
+// GUI 스레드에서
+func regionPickStart() {
+	s := recGet()
+	if s.Sel < 0 || s.Sel >= len(s.Wins) {
+		return
+	}
+	h := uintptr(s.Wins[s.Sel].Hwnd)
+	if r, _, _ := pIsIconic.Call(h); r != 0 {
+		pShowWnd.Call(h, 9)
+	}
+	pSetFg.Call(h)
+	r, ok := winFrameRect(h)
+	if !ok {
+		return
+	}
+	if rgw.lw == nil {
+		rgProcCB = syscall.NewCallback(rgProc)
+		cls := regClass("MineMediaRegionPick", rgProcCB, 0)
+		hInst, _, _ := pGetModule.Call(0)
+		title, _ := syscall.UTF16PtrFromString("녹화 영역 고르기")
+		hw, _, _ := pCreateWnd.Call(0x80000|0x8|0x80 /*LAYERED|TOPMOST|TOOLWINDOW*/, uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(title)),
+			0x80000000, 0, 0, 10, 10, 0, 0, hInst, 0)
+		rgw.lw = newLwin()
+		rgw.lw.hwnd = hw
+	}
+	rgw.tgt, rgw.down, rgw.has = r, false, false
+	hm, _ := monitorAt((r.L+r.R)/2, (r.T+r.B)/2)
+	rgw.sc = dpiOf(hm) / 96
+	rgw.lw.x, rgw.lw.y = int(r.L), int(r.T)
+	rgRender()
+	pShowWnd.Call(rgw.lw.hwnd, 5)
+	pSetFg.Call(rgw.lw.hwnd)
+	pSetFocus.Call(rgw.lw.hwnd)
+	if recw.lw != nil {
+		pShowWnd.Call(recw.lw.hwnd, 0) // 상자는 잠깐 숨김 (영역을 가리지 않게)
+	}
+}
+
+func rgRender() {
+	w, h := int(rgw.tgt.R-rgw.tgt.L), int(rgw.tgt.B-rgw.tgt.T)
+	c := rgw.lw.canvas(w, h)
+	drawRegionPick(c, rgw.sel, rgw.has, rgw.sc, sysTheme().accent)
+	rgw.lw.present()
+}
+
+func rgEnd(ok bool) {
+	pRelCapture.Call()
+	pShowWnd.Call(rgw.lw.hwnd, 0)
+	if ok && rgw.has && rgw.sel.W >= 64 && rgw.sel.H >= 36 {
+		x0, y0 := int(rgw.tgt.L)+int(rgw.sel.X), int(rgw.tgt.T)+int(rgw.sel.Y)
+		reg := [4]int{x0, y0, x0 + int(rgw.sel.W), y0 + int(rgw.sel.H)}
+		recSet(func(s *recState) { s.Region, s.RegionWH = reg, [2]int{int(rgw.sel.W), int(rgw.sel.H)}; s.Msg = "" })
+	} else if ok {
+		recSet(func(s *recState) { s.Msg = "영역이 너무 작아요. 다시 끌어 주세요" })
+	}
+	if recw.lw != nil {
+		recw.shown = false
+		recShowNow()
+	}
+}
+
+func rgProc(hwnd, msg, wp, lp uintptr) uintptr {
+	switch uint32(msg) {
+	case wmKeyDown:
+		if wp == 0x1B {
+			rgEnd(false)
+		}
+		return 0
+	case wmLDown:
+		x, y := lpXY(lp)
+		rgw.down, rgw.has, rgw.ax, rgw.ay = true, true, x, y
+		rgw.sel = rectf{x, y, 0, 0}
+		pSetCapture.Call(hwnd)
+		rgRender()
+		return 0
+	case wmMouseMove:
+		if rgw.down {
+			x, y := lpXY(lp)
+			w, h := float64(rgw.tgt.R-rgw.tgt.L), float64(rgw.tgt.B-rgw.tgt.T)
+			x, y = math.Max(0, math.Min(w, x)), math.Max(0, math.Min(h, y))
+			rgw.sel = rectf{math.Min(rgw.ax, x), math.Min(rgw.ay, y), math.Abs(x - rgw.ax), math.Abs(y - rgw.ay)}
+			rgRender()
+		}
+		return 0
+	case wmLUp:
+		if rgw.down {
+			rgw.down = false
+			rgEnd(true)
+		}
+		return 0
+	case 0x0205: // 오른쪽 단추: 취소
+		rgEnd(false)
+		return 0
+	}
+	r, _, _ := pDefWndProc.Call(hwnd, msg, wp, lp)
+	return r
+}

@@ -28,6 +28,18 @@ def window_rect(hwnd):
     return r.left, r.top, r.right, r.bottom
 
 
+def window_frame_rect(hwnd):
+    """창의 보이는 테두리(그림자 뺀) 화면 좌표 — 창 화면 녹화(WGC) 그림과 같은 범위, 실제 픽셀"""
+    from ctypes import wintypes
+    r = wintypes.RECT()
+    try:
+        if ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(r), ctypes.sizeof(r)) == 0:  # DWMWA_EXTENDED_FRAME_BOUNDS
+            return r.left, r.top, r.right, r.bottom
+    except Exception:
+        pass
+    return window_rect(hwnd)
+
+
 def window_alive(hwnd):
     if not IS_WIN:
         return True
@@ -440,8 +452,14 @@ class ScreenRec:
         self.last_motion = 0.0
         # 영상 부분만 남기기: 녹화하는 동안 작은 칸마다 바뀐 횟수를 세어, 끝날 때 늘 바뀌던 네모만 잘라 냄
         self.autocrop = bool(o.get("crop_auto"))
+        # 사용자가 고른 영역(화면 좌표 [x0,y0,x1,y1]) → 처음 장면에서 창 안 좌표로 바꿔 그 부분만 담음 (자동 자르기 대신)
+        self.region_screen = o.get("region_screen")
+        self.region, self._rbase = None, None
+        if self.region_screen:
+            self.autocrop = False
         self._heat, self._hprev, self._hn, self._hlast = None, None, 0, 0.0
         self._lastwh, self._scale, self.resized = None, None, False
+        self.region_lost = False
         self.last_put, self.last_loud = time.time(), 0.0
         self.created = time.time()
         threading.Thread(target=self._writer, daemon=True).start()
@@ -556,6 +574,29 @@ class ScreenRec:
         import cv2
         self.last_put = time.time()
         h, w = bgra.shape[:2]
+        if self.region_screen and self._rbase is None:
+            self._rbase = (w, h)
+            fr_ = window_frame_rect(self.hwnd) if (self.hwnd and IS_WIN) else (0, 0, w, h)
+            if fr_:
+                L, T, R, B = fr_
+                kx, ky = w / float(max(1, R - L)), h / float(max(1, B - T))
+                x0, y0, x1, y1 = [float(v) for v in self.region_screen]
+                rx0, ry0 = max(0, int((x0 - L) * kx)), max(0, int((y0 - T) * ky))
+                rx1, ry1 = min(w, int((x1 - L) * kx)), min(h, int((y1 - T) * ky))
+                if rx1 - rx0 >= 64 and ry1 - ry0 >= 36:
+                    self.region = (rx0, ry0, (rx1 - rx0) // 2 * 2, (ry1 - ry0) // 2 * 2)
+                    log("고른 영역만 녹화: %dx%d+%d+%d (창 %dx%d)" % (self.region[2], self.region[3], rx0, ry0, w, h))
+                else:
+                    log("고른 영역이 창 밖이거나 너무 작아 창 전체를 녹화")
+        if self.region:
+            if (w, h) != self._rbase:  # 창 크기가 바뀌면 영역이 어긋남 → 창 전체로
+                self.region, self.resized = None, True
+                self.region_lost = True
+                log("창 크기가 바뀌어 고른 영역 대신 창 전체를 녹화")
+            else:
+                x, y, rw, rh = self.region
+                bgra = bgra[y:y + rh, x:x + rw]
+                h, w = rh, rw
         if self.size is None:
             s = min(1.0, self.maxw / float(w))
             self.size = (max(2, int(w * s) // 2 * 2), max(2, int(h * s) // 2 * 2))

@@ -1017,6 +1017,7 @@ class Watch:
         self.follow_play = bool(a.get("follow_play"))  # 일시정지하면 녹화도 쉼
         self.end_after = float(a.get("end_after") or 0)  # 재생이 이만큼(초) 멈춰 있으면 끝
         self.crop_auto = bool(a.get("crop_auto"))  # 영상 부분만 남기기 (끝날 때 잘라 냄)
+        self.region_screen = a.get("region_screen")  # 사용자가 끌어서 고른 영역 (화면 좌표)
         self.stop_after = float(a.get("stop_after") or 0) * 60 or None  # 몇 분 뒤 저절로 멈춤
         self.recorder = None
         self.rec_path, self.rec_start = None, None
@@ -1119,7 +1120,8 @@ class Watch:
             if self.record_video:  # 녹화는 모델을 올리기 전에 바로 시작 (시작한 순간부터 담기게)
                 need_a = True
                 rec = {"dir": os.path.join(CACHE, "screenrec_" + self.id), "fps": self.rec_fps, "width": self.rec_width, "wait_play": self.wait_play,
-                       "follow_play": self.follow_play, "end_after": self.end_after, "crop_auto": self.crop_auto}
+                       "follow_play": self.follow_play, "end_after": self.end_after, "crop_auto": self.crop_auto,
+                       "region_screen": self.region_screen}
                 self.state = "녹화 중 · 준비 중"
                 self.feed = make_feed(self.src, self.live, video=need_v, audio=need_a, fps=max(0.5, min(2.0, 1.0 / self.interval * 1.5)),
                                       ring=(self.clip_sec + 10) if self.clip_sec else 0, rec=rec)
@@ -1178,7 +1180,9 @@ class Watch:
                     segs = [(rec.rec_time(w0), sp) for w0, _, sp in self.spd]
                     out = self.record_to or os.path.join(self.out_dir, "녹화.mp4")
                     self.video_path = rec_finish(rec, out, segs)
-                    if rec.resized and rec.autocrop:
+                    if rec.region_lost:
+                        self.rec_note = ((getattr(self, "rec_note", None) or "") + " · 창 크기가 바뀌어 고른 영역 대신 창 전체").strip(" ·")
+                    elif rec.resized and rec.autocrop:
                         self.rec_note = ((getattr(self, "rec_note", None) or "") + " · 창 크기가 바뀌어 창 전체를 남김").strip(" ·")
                 except Exception as e:
                     self.rec_err = friendly(e)
