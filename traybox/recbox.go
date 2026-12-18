@@ -38,8 +38,11 @@ type recState struct {
 	Msg     string
 	Started time.Time
 	Picking bool // "창 눌러서 고르기" 중
-	NoWait  bool // true 면 바로 녹화 (기본: 재생이 시작되면 녹화)
+	NoWait  bool // true 면 재생과 상관없이 바로·끝까지 녹화 (기본: 재생에 맞춰)
+	NoCrop  bool // true 면 창 전체 (기본: 영상 부분만 남김)
 	Waiting bool // 재생을 기다리는 중
+	Paused  bool // 일시정지라 쉬는 중
+	Note    string
 }
 
 var recB struct {
@@ -114,8 +117,8 @@ func recOpen(want string) {
 		if sp == 0 {
 			sp = 1
 		}
-		nw := recB.s.NoWait
-		recB.s = recState{Phase: "load", Speed: sp, Want: want, Sel: -1, NoWait: nw}
+		nw, nc := recB.s.NoWait, recB.s.NoCrop
+		recB.s = recState{Phase: "load", Speed: sp, Want: want, Sel: -1, NoWait: nw, NoCrop: nc}
 	}
 	recB.Unlock()
 	guiRecShow()
@@ -189,7 +192,8 @@ func recStart() {
 	}
 	body := map[string]any{"window": fmt.Sprint(w.Hwnd), "name": strings.TrimSpace(nm), "conditions": []any{}, "record_video": true,
 		"record_to": filepath.Join(home, "Videos", "MineMedia 녹화", fmt.Sprintf("%s_%s.mp4", strings.TrimSpace(nm), time.Now().Format("0102_150405"))),
-		"out_dir":   filepath.Join(home, "Pictures", "MineMedia 지켜보기"), "speed": s.Speed, "notify": false, "wait_play": !s.NoWait}
+		"out_dir":   filepath.Join(home, "Pictures", "MineMedia 지켜보기"), "speed": s.Speed, "notify": false, "wait_play": !s.NoWait,
+		"follow_play": !s.NoWait, "end_after": map[bool]float64{true: 0, false: 120}[s.NoWait], "crop_auto": !s.NoCrop}
 	var r struct{ ID string }
 	if err := aiPost("/watch/start", body, &r); err != nil || r.ID == "" {
 		msg := "녹화를 시작하지 못했습니다"
@@ -231,6 +235,8 @@ func recPoll(id string) {
 		warn, _ := w["video_warning"].(string)
 		secs, _ := w["video_recording"].(float64)
 		waiting, _ := w["video_waiting"].(bool)
+		paused, _ := w["video_paused"].(bool)
+		note, _ := w["video_note"].(string)
 		werr, _ := w["error"].(string)
 		done := false
 		recSet(func(s *recState) {
@@ -240,7 +246,7 @@ func recPoll(id string) {
 			}
 			switch {
 			case file != "":
-				s.Phase, s.File, done = "done", file, true
+				s.Phase, s.File, s.Note, done = "done", file, note, true
 			case verr != "":
 				s.Phase, s.Msg, done = "error", verr, true
 			case st == "오류":
@@ -253,7 +259,7 @@ func recPoll(id string) {
 				if s.Phase != "finishing" {
 					s.Phase = "rec"
 				}
-				s.Secs, s.Warn, s.Waiting = int(secs), warn, waiting
+				s.Secs, s.Warn, s.Waiting, s.Paused = int(secs), warn, waiting, paused
 			}
 		})
 		if done {
@@ -289,13 +295,15 @@ func recAct(act string) {
 		recStop()
 	case act == "waitplay":
 		recSet(func(s *recState) { s.NoWait = !s.NoWait })
+	case act == "crop":
+		recSet(func(s *recState) { s.NoCrop = !s.NoCrop })
 	case act == "refresh":
 		recSet(func(s *recState) { s.Msg = "" })
 		go recLoadWins()
 	case act == "again":
 		recB.Lock()
-		sp, nw := recB.s.Speed, recB.s.NoWait
-		recB.s = recState{Phase: "load", Speed: sp, Sel: -1, NoWait: nw}
+		sp, nw, nc := recB.s.Speed, recB.s.NoWait, recB.s.NoCrop
+		recB.s = recState{Phase: "load", Speed: sp, Sel: -1, NoWait: nw, NoCrop: nc}
 		recB.Unlock()
 		guiRecUpdate()
 		go recLoadWins()
@@ -346,3 +354,8 @@ func recPickByClick() {
 	}
 	recSet(func(s *recState) { s.Picking = false })
 }
+
+// PC 에 있는 파일을 트는 플레이어 (녹화보다 파일을 바로 쓰는 게 나음)
+var localPlayers = map[string]bool{"microsoft.media.player.exe": true, "video.ui.exe": true, "wmplayer.exe": true, "vlc.exe": true,
+	"potplayermini64.exe": true, "potplayermini.exe": true, "potplayer64.exe": true, "mpc-hc64.exe": true, "mpc-be64.exe": true,
+	"kmplayer64x.exe": true, "kmplayer.exe": true, "gom.exe": true, "daumpotplayer.exe": true, "minemusicplayer.exe": true}

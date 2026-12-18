@@ -921,6 +921,8 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 	}
 	miniY := y + headH
 	headH += dp(36)
+	recBY := y + headH
+	headH += dp(42)
 	workY := y + headH
 	if len(work) > 0 {
 		headH += dp(6) + float64(len(work))*dp(44)
@@ -969,11 +971,15 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 			}
 			sw := rectf{x + dp(14), miniY + (dp(34)-dp(20))/2, dp(40), dp(20)}
 			c.toggle(t, sw, f.m.aiMini, hov, sc)
-			c.te.text(c, "일할 때 작은 창으로 보기", 12.5*sc, 400, t.text, rectf{sw.X + sw.W + dp(10), miniY, w - dp(180), dp(34)}, 0)
+			c.te.text(c, "일할 때 작은 창으로 보기", 12.5*sc, 400, t.text, rectf{sw.X + sw.W + dp(10), miniY, w - dp(80), dp(34)}, 0)
 		}
 		{
 			hov, prs := f.on("recbox")
-			c.button(t, rectf{x + w - dp(110), miniY + dp(4), dp(96), dp(26)}, "● 화면 녹화", false, hov, prs, sc*0.9)
+			br := rectf{x + dp(14), recBY, w - dp(28), dp(34)}
+			c.button(t, br, "", false, hov, prs, sc)
+			c.circle(br.X+dp(18), br.Y+br.H/2, dp(5.5), rgb(0xe5383b))
+			c.te.text(c, "화면 녹화…", 13*sc, 600, t.text, rectf{br.X + dp(32), br.Y, br.W - dp(40), br.H}, 0)
+			c.te.text(c, "창을 골라 녹화 · 재생에 맞춰", 11.5*sc, 400, t.text2, rectf{br.X, br.Y, br.W - dp(12), br.H}, 2)
 		}
 		if len(work) > 0 {
 			yy := workY + dp(6)
@@ -1010,8 +1016,8 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 			c.te.text(c, p.Rec, 12*sc, 600, t.bad, rectf{rr.X + dp(14), rr.Y, rr.W - dp(14), rr.H}, 0)
 		}
 	}
-	f.addHit(rectf{x + w - dp(110), miniY + dp(4), dp(96), dp(26)}, "recbox", true)
-	f.addHit(rectf{x + dp(8), miniY, w - dp(130), dp(34)}, "aimini", true)
+	f.addHit(rectf{x + dp(14), recBY, w - dp(28), dp(34)}, "recbox", true)
+	f.addHit(rectf{x + dp(8), miniY, w - dp(16), dp(34)}, "aimini", true)
 	f.addHit(card, "aiprog", true)
 	return y + headH
 }
@@ -1529,11 +1535,29 @@ func (a *recPanel) build(c *canvas) float64 {
 			if draw {
 				c.toggle(t, rectf{x0, y + dp(5), dp(40), dp(20)}, !s.NoWait, hov, sc)
 			}
-			text("영상이 재생되기 시작하면 녹화 (이미 재생 중이면 바로)", 12.5, 400, t.text, rectf{x0 + dp(50), y, w0 - dp(50), dp(30)}, 0)
+			text("재생에 맞춰 녹화 (멈추면 쉬고, 끝나면 저장)", 12.5, 400, t.text, rectf{x0 + dp(50), y, w0 - dp(50), dp(30)}, 0)
 			a.hits = append(a.hits, hit{r, "waitplay"})
+			y += dp(34)
+		}
+		{
+			r := rectf{x0, y, w0, dp(30)}
+			hov, _ := a.on("crop")
+			if draw {
+				c.toggle(t, rectf{x0, y + dp(5), dp(40), dp(20)}, !s.NoCrop, hov, sc)
+			}
+			text("영상 부분만 남기기 (나머지는 잘라 냄)", 12.5, 400, t.text, rectf{x0 + dp(50), y, w0 - dp(50), dp(30)}, 0)
+			a.hits = append(a.hits, hit{r, "crop"})
 			y += dp(36)
 		}
-		text("그 프로그램 소리만 담깁니다 · 창을 최소화하거나 완전히 가리지 마세요", 11, 400, t.text3, rectf{x0, y, w0, dp(16)}, 0)
+		if s.Sel >= 0 && s.Sel < len(s.Wins) && localPlayers[strings.ToLower(s.Wins[s.Sel].Process)] {
+			wh := a.te.wrap(nil, "PC 에 있는 파일을 틀고 있다면 녹화 대신 그 파일을 바로 쓰는 게 화질·속도 모두 좋아요 (Claude 에게 파일 경로를 알려 주세요)", 12*sc, 400, t.text, rectf{x0 + dp(10), 0, w0 - dp(20), 0})
+			if draw {
+				c.rr(rectf{x0, y, w0, wh + dp(14)}, dp(6), t.accent.a(0.12))
+				a.te.wrap(c, "PC 에 있는 파일을 틀고 있다면 녹화 대신 그 파일을 바로 쓰는 게 화질·속도 모두 좋아요 (Claude 에게 파일 경로를 알려 주세요)", 12*sc, 400, t.text, rectf{x0 + dp(10), y + dp(7), w0 - dp(20), 0})
+			}
+			y += wh + dp(22)
+		}
+		text("그 프로그램 소리만 · 창을 가리거나 최소화하지 말기 · 마우스는 영상 밖에", 11, 400, t.text3, rectf{x0, y, w0, dp(16)}, 0)
 		y += dp(22)
 		if s.Msg != "" {
 			text(s.Msg, 12, 600, t.bad, rectf{x0, y, w0, dp(18)}, 0)
@@ -1552,24 +1576,29 @@ func (a *recPanel) build(c *canvas) float64 {
 		k := t.text
 		if s.Phase == "rec" && s.Waiting {
 			big, k = "재생을 기다리는 중", t.accent
+		} else if s.Phase == "rec" && s.Paused {
+			big, k = recClock(s.Secs)+" · 일시정지", t.text2
 		} else if s.Phase == "rec" {
 			big, k = recClock(s.Secs), red
 		} else if s.Phase == "finishing" {
 			big = "파일 마무리 중…"
 		}
 		bs := 26.0
-		if s.Phase == "rec" && !s.Waiting && draw {
+		if s.Phase == "rec" && !s.Waiting && !s.Paused && draw {
 			c.circle(x0+dp(10), y+dp(22), dp(8), red)
 		}
-		if s.Waiting || s.Phase != "rec" {
+		if s.Waiting || s.Paused || s.Phase != "rec" {
 			bs = 20
 		}
-		text(big, bs, 600, k, rectf{x0 + map[bool]float64{true: dp(28), false: 0}[s.Phase == "rec" && !s.Waiting], y, w0 - dp(28), dp(44)}, 0)
+		text(big, bs, 600, k, rectf{x0 + map[bool]float64{true: dp(28), false: 0}[s.Phase == "rec" && !s.Waiting && !s.Paused], y, w0 - dp(28), dp(44)}, 0)
 		y += dp(46)
 		text(s.Title, 12.5, 400, t.text2, rectf{x0, y, w0, dp(18)}, 0)
 		y += dp(24)
 		if s.Phase == "rec" && s.Waiting {
 			text("그 창에서 영상을 재생하면 바로 녹화가 시작돼요", 12, 400, t.text2, rectf{x0, y, w0, dp(18)}, 0)
+			y += dp(26)
+		} else if s.Phase == "rec" && s.Paused {
+			text("재생이 멈춰 녹화도 쉬는 중 — 다시 재생하면 이어 붙여요 (2분 넘으면 저장)", 12, 400, t.text2, rectf{x0, y, w0, dp(18)}, 0)
 			y += dp(26)
 		}
 		if s.Speed != 1 {
@@ -1598,6 +1627,9 @@ func (a *recPanel) build(c *canvas) float64 {
 		}
 	case "done":
 		text("저장했어요", 16, 600, t.ok, rectf{x0, y, w0, dp(26)}, 0)
+		if s.Note != "" {
+			text(s.Note, 11.5, 400, t.text2, rectf{x0 + dp(100), y, w0 - dp(100), dp(26)}, 2)
+		}
 		y += dp(30)
 		text(filepath.Base(s.File), 12.5, 400, t.text, rectf{x0, y, w0, dp(18)}, 0)
 		y += dp(20)

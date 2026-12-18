@@ -81,12 +81,41 @@ def list_windows():
             mini = bool(u.IsIconic(h))
             if (w < 200 or hh < 120) and not mini:
                 return True
-            out.append({"hwnd": hv, "title": title, "pid": pid.value, "process": proc_name(pid.value), "w": w, "h": hh, "minimized": mini})
+            pv, pn = pid.value, proc_name(pid.value)
+            if pn.lower() == "applicationframehost.exe":  # 스토어 앱: 창 주인은 틀(frame)이고 소리는 안쪽 앱이 냄
+                pv2 = uwp_app_pid(hv, pv)
+                if pv2:
+                    pv, pn = pv2, proc_name(pv2)
+            out.append({"hwnd": hv, "title": title, "pid": pv, "process": pn, "w": w, "h": hh, "minimized": mini})
         except Exception as e:
             log("창 목록 오류", e)
         return True
     u.EnumWindows(PROC(cb), 0)
     return out
+
+
+def uwp_app_pid(hwnd, frame_pid):
+    """스토어(UWP) 앱 창(ApplicationFrameHost) 안의 실제 앱 pid — 자식 창(Windows.UI.Core.CoreWindow) 중 pid 가 다른 것.
+    (최소화돼 있으면 자식이 떨어져 있어 못 찾을 수 있음 → None)"""
+    from ctypes import wintypes
+    u = _u32()
+    found = []
+    PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def cb(h, _):
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        if pid.value and pid.value != frame_pid:
+            cls = ctypes.create_unicode_buffer(128)
+            u.GetClassNameW(h, cls, 128)
+            found.append((cls.value == "Windows.UI.Core.CoreWindow", pid.value))
+        return True
+    try:
+        u.EnumChildWindows(ctypes.c_void_p(hwnd), PROC(cb), 0)
+    except Exception as e:
+        log("스토어 앱 pid 못 찾음", repr(e))
+    found.sort(reverse=True)
+    return found[0][1] if found else None
 
 
 def find_window(want):
@@ -233,6 +262,15 @@ class ScreenFeed:
                         self.audio.popleft()
             return
         try:
+            if proc_name(self.pid).lower() == "applicationframehost.exe":  # 스토어 앱: 안쪽 앱의 소리를 잡음
+                for _ in range(20):
+                    p2 = uwp_app_pid(self.hwnd, self.pid)
+                    if p2:
+                        log("스토어 앱 소리:", proc_name(p2))
+                        self.pid = p2
+                        break
+                    if self.stop_ev.wait(0.5):
+                        return
             from proctap import ProcessAudioCapture
             self._tap = ProcessAudioCapture(self.pid)
             self._tap.start()
@@ -394,6 +432,15 @@ class ScreenRec:
         # 재생을 기다렸다가 시작: 그 프로그램 소리가 나거나 화면이 영상처럼 계속 바뀌면 그때부터 담음
         self.armed = bool(o.get("wait_play"))
         self._mprev, self._mhits = None, []
+        # 재생에 맞춰: 일시정지(소리·움직임이 4초 넘게 없음)하면 녹화도 쉼, 다시 재생하면 이어 붙임. end_after 초 넘게 멈춰 있으면 끝(저장)
+        self.follow = bool(o.get("follow_play"))
+        self.end_after = float(o.get("end_after") or 0)
+        self.paused, self.pause_t, self.pauses, self.t0_orig, self.ended = False, 0.0, [], None, False
+        self.cuts = []  # 잘라 낼 구간 (파일 안의 초)
+        self.last_motion = 0.0
+        # 영상 부분만 남기기: 녹화하는 동안 작은 칸마다 바뀐 횟수를 세어, 끝날 때 늘 바뀌던 네모만 잘라 냄
+        self.autocrop = bool(o.get("crop_auto"))
+        self._heat, self._hprev, self._hn, self._hlast = None, None, 0, 0.0
         self.last_put, self.last_loud = time.time(), 0.0
         self.created = time.time()
         threading.Thread(target=self._writer, daemon=True).start()
@@ -402,6 +449,76 @@ class ScreenRec:
         if self.armed:
             self.armed = False
             log("녹화 시작 신호:", why)
+
+    def active_at(self):
+        return max(self.last_loud, self.last_motion)
+
+    def tick(self):
+        """일시정지·끝 판단 (writer 가 자주 부름)"""
+        if not self.t0 or self.closed:
+            return
+        now = time.time()
+        idle = now - self.active_at()
+        if self.follow and not self.paused and idle > 4:
+            self.paused, self.pause_t = True, now
+            self._cut_idle()
+            log("녹화 쉼 (재생이 멈춘 듯)")
+        elif self.paused and idle < 0.5:
+            d = now - self.pause_t
+            self.pauses.append((self.pause_t, now))
+            self.paused = False
+            with self.alock:
+                self.t0 += d  # 쉰 시간만큼 뒤로 → 화면·소리가 이어 붙음
+            log("녹화 이어 감 (%.0f초 쉼)" % d)
+        if self.end_after and idle > self.end_after and not self.ended:
+            self.ended = True
+            if not self.paused:
+                self._cut_idle()
+            log("녹화 끝 (재생이 %.0f초 넘게 멈춤)" % idle)
+
+    def crop_rect(self):
+        """늘 바뀌던 가장 큰 네모 (녹화 화면 좌표, 짝수) — 창 전체에 가까우면 None"""
+        import numpy as np
+        import cv2
+        if not self.autocrop or self._heat is None or self._hn < 15 or not self.size:
+            return None
+        m = (self._heat >= max(3, self._hn * 0.08)).astype(np.uint8)
+        m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+        n, lab, st, _ = cv2.connectedComponentsWithStats(m, 8)
+        if n <= 1:
+            return None
+        i = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+        x, y, w, h = [int(v) for v in st[i, :4]]
+        fw, fh = m.shape[1], m.shape[0]
+        if w * h < fw * fh * 0.08 or w * h > fw * fh * 0.85:
+            return None
+        W, H = self.size
+        sx, sy = W / float(fw), H / float(fh)
+        x0, y0 = max(0, int((x - 0.5) * sx)), max(0, int((y - 0.5) * sy))
+        x1, y1 = min(W, int((x + w + 0.5) * sx)), min(H, int((y + h + 0.5) * sy))
+        cw, ch = (x1 - x0) // 2 * 2, (y1 - y0) // 2 * 2
+        if cw < 160 or ch < 90:
+            return None
+        return x0 // 2 * 2, y0 // 2 * 2, cw, ch
+
+    def _cut_idle(self):
+        """멈춘 걸 알아채기까지 이미 써 버린 멈춘 화면(약 4초)을 끝날 때 잘라 내도록 적어 둠 (파일 안의 초)"""
+        a = max(0.0, self.active_at() - self.t0 + 0.5)
+        b = self.frames / self.fps
+        if b - a > 0.3:
+            self.cuts.append((a, b))
+
+    def rec_time(self, wall):
+        """벽시계 → 녹화 파일 안의 시각 (쉰 시간을 뺌)"""
+        if not self.t0_orig:
+            return 0.0
+        t = wall - self.t0_orig
+        for a, b in self.pauses + ([(self.pause_t, time.time())] if self.paused else []):
+            if b <= wall:
+                t -= b - a
+            elif a < wall:
+                t -= wall - a
+        return max(0.0, t)
 
     def _motion(self, fr):
         """작게 줄여 앞 장면과 비교 — 화면의 넓은 부분이 1초에 6번 넘게 바뀌면 재생 중"""
@@ -413,13 +530,15 @@ class ScreenRec:
             now = time.time()
             if ch > 0.03:
                 self._mhits = [x for x in self._mhits if now - x < 1.0] + [now]
+                if len(self._mhits) >= 3:
+                    self.last_motion = now
                 if len(self._mhits) >= 6:
                     self.trigger("화면이 계속 바뀜")
         self._mprev = g
 
     def warn(self):
         """녹화 화면이 멈췄는지: 최소화됐거나, 소리는 나는데 화면이 오래 안 바뀜(완전히 가려져 브라우저가 안 그림 등)"""
-        if self.closed or not self.t0:
+        if self.closed or not self.t0 or self.paused:
             return ""
         if self.hwnd and window_minimized(self.hwnd):
             return "창이 최소화돼 화면이 멈춤 — 창을 다시 띄워 주세요"
@@ -441,8 +560,17 @@ class ScreenRec:
             fr = cv2.resize(bgra, (W, H), interpolation=cv2.INTER_AREA)
         else:
             fr = np.array(bgra, copy=True, order="C")
-        if self.armed:
+        if self.armed or self.follow or self.end_after:
             self._motion(fr)
+        if self.autocrop and self.t0 and not self.paused and time.time() - self._hlast > 0.2:
+            self._hlast = time.time()
+            g = cv2.cvtColor(cv2.resize(fr, (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGRA2GRAY)
+            if self._hprev is not None:
+                d = cv2.absdiff(g, self._hprev) > 10
+                if d.mean() > 0.01:
+                    self._heat = d.astype(np.uint32) if self._heat is None else self._heat + d
+                    self._hn += 1
+            self._hprev = g
         with self.lock:
             self.latest = fr
 
@@ -461,8 +589,15 @@ class ScreenRec:
                 return
             enc = video_encoder()
             self.proc = self._open(enc)
-            self.t0 = time.time()
+            self.t0 = self.t0_orig = time.time()
+            self.last_loud = max(self.last_loud, self.t0)
             while True:
+                self.tick()
+                if self.paused:
+                    if self.closed:
+                        break
+                    time.sleep(0.05)
+                    continue
                 due = int((time.time() - self.t0) * self.fps) + 1
                 with self.lock:
                     fr = self.latest
@@ -499,9 +634,12 @@ class ScreenRec:
 
     def audio(self, x2):
         import numpy as np
-        if self.armed and len(x2) and float(np.abs(x2).mean()) > 0.004:
-            self.trigger("소리가 남")
-        if self.t0 is None or self.closed:
+        loud = len(x2) and float(np.abs(x2).mean()) > 0.004
+        if loud:
+            self.last_loud = time.time()
+            if self.armed:
+                self.trigger("소리가 남")
+        if self.t0 is None or self.closed or self.paused:
             return
         import soundfile as sf
         with self.alock:
@@ -515,13 +653,11 @@ class ScreenRec:
             elif want < 0:
                 x2 = x2[-want:]
             if len(x2):
-                if float(np.abs(x2).mean()) > 0.003:
-                    self.last_loud = time.time()
                 self.wav.write(np.clip(x2, -1, 1))
                 self.asamp += len(x2)
 
     def seconds(self):
-        return (time.time() - self.t0) if self.t0 else 0.0
+        return self.frames / self.fps if self.t0 else 0.0
 
     def close(self):
         self.closed = True
@@ -561,13 +697,32 @@ def rec_finish(rec, out, segs):
     if has_a:
         cmd += ["-i", rec.apath]
     enc_i = 0
-    if all(abs(sp - 1) < 1e-3 for _, sp in segs):
+    crop = rec.crop_rect() if hasattr(rec, "crop_rect") else None
+    if crop:
+        log("영상 부분만 남김: %dx%d+%d+%d (창 %dx%d)" % (crop[2], crop[3], crop[0], crop[1], rec.size[0], rec.size[1]))
+    cf = "crop=%d:%d:%d:%d," % (crop[2], crop[3], crop[0], crop[1]) if crop else ""
+    cuts = sorted(getattr(rec, "cuts", []))
+    if all(abs(sp - 1) < 1e-3 for _, sp in segs) and not crop and not cuts:
         cmd += ["-map", "0:v"] + (["-map", "1:a", "-c:a", "aac", "-b:a", "192k"] if has_a else []) + ["-c:v", "copy", "-movflags", "+faststart", out]
     else:
+        pieces = []  # (시작, 끝, 배속) — 배속 구간을 잘라 낼 구간으로 나눔
+        for i, (s0, sp) in enumerate(segs):
+            e0 = segs[i + 1][0] if i + 1 < len(segs) else dur + 1
+            cur = s0
+            for a, b in cuts:
+                if b <= cur or a >= e0:
+                    continue
+                if a > cur:
+                    pieces.append((cur, a, sp))
+                cur = max(cur, b)
+            if e0 - cur > 0.05:
+                pieces.append((cur, e0, sp))
+        if not pieces:
+            raise RuntimeError("녹화된 영상 부분이 없습니다 (재생이 거의 안 됨)")
+        segs = pieces
         fc, ins = [], ""
-        for i, (s, sp) in enumerate(segs):
-            e = segs[i + 1][0] if i + 1 < len(segs) else dur + 1
-            fc.append("[0:v]trim=start=%.3f:end=%.3f,setpts=(PTS-STARTPTS)*%.5f[v%d]" % (s, e, sp, i))
+        for i, (s, e, sp) in enumerate(segs):
+            fc.append("[0:v]%strim=start=%.3f:end=%.3f,setpts=(PTS-STARTPTS)*%.5f[v%d]" % (cf, s, e, sp, i))
             ins += "[v%d]" % i
             if has_a:
                 fc.append("[1:a]atrim=start=%.3f:end=%.3f,asetpts=PTS-STARTPTS,%s[a%d]" % (s, e, _atempo(1.0 / sp), i))
@@ -609,7 +764,7 @@ def rec_list():
     for w in list(globals().get("WATCHES", {}).values()):
         r = getattr(getattr(w, "feed", None), "rec", None)
         if r and not w.stop_ev.is_set() and r.t0:
-            out.append({"id": w.id, "name": w.name, "seconds": round(r.seconds(), 1), "warn": r.warn()})
+            out.append({"id": w.id, "name": w.name, "seconds": round(r.seconds(), 1), "warn": r.warn(), "paused": r.paused})
         elif r and not w.stop_ev.is_set() and r.armed:
             out.append({"id": w.id, "name": w.name, "seconds": 0, "warn": "", "waiting": True})
     return out
