@@ -1,0 +1,216 @@
+package main
+
+// 어느 대화창에서든 같은 방식으로 일하게:
+//   media_guide  — 영상 종류별 처리법 (무엇부터, 무엇은 쓰지 말고, 얼마나 걸리는지)
+//   media_rules  — 사용자가 정한 규칙을 PC 에 저장해 두고 다른 대화도 따름
+//   ai_cancel    — 하는 중·기다리는 AI 일감 취소
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+const guideCommon = `[공통 원칙 — 모든 영상]
+1. 싼 것부터: 유튜브는 td_transcript(자막, 몇 초) → td_scenes(장면 한 장) → 필요한 시점만 td_frame. 이 PC의 AI 일감(media_*·lecture_prepare 등)은 그걸로 안 될 때만.
+2. 영상 길이보다 오래 걸릴 처리는 하지 않음. AI 일감은 시작하기 전에 예상 시간을 사용자에게 말하고, 질문에 필요한 범위만(start·end 로 구간 지정).
+3. 1분 넘게 걸리는 일은 id 를 받아 두고 ai_job 으로 결과를 받음. 사용자가 그만하라거나 다른 걸 원하면 ai_cancel.
+4. 말의 언어를 억지로 정하지 않음(lang 비움=자동). 소리는 외국어인데 한국어 자막이 화면에 박힌 영상(중국·일본 드라마 등)은 받아 적기 대신 화면(td_frame·live_watch frame)의 자막을 읽음.
+5. AI 가 찾은 장면·소리·글자는 그대로 믿지 말고 td_frame·photo_view 로 직접 보고 확인한 뒤 알려 줌.
+6. live_watch 는 다 쓰면 stop (그래픽카드를 계속 씀). 사용자에게 계속 지켜보는 중이라고 알려 줌.
+7. 이해·요약·판단·번역은 Claude 가 함. 이 PC의 AI 는 듣기·보기·찾기만 (작은 모델은 번역·요약이 부정확).
+예상 시간(RTX 5070 Ti 기준, 처음 모델을 올릴 때 +10~60초): 받아 적기 영상 1시간 ≈ 2~4분 · 장면 색인 영상 10분 ≈ 1분 · 소리 찾기 영상 10분 ≈ 30초 · 강의노트 재료 20분 강의 ≈ 3~6분(추정, 인터넷 속도에 따라).`
+
+var guideTopics = map[string]string{
+	"lecture": `[강의·발표·슬라이드]
+- 자막 있는 유튜브: lecture_prepare 가 자막을 그대로 씀(받아 적기 생략). 슬라이드는 바뀔 때만 캡처(강사 얼굴 작은 창·커서는 무시), 같은 슬라이드는 한 장으로.
+- 화면 글자는 Windows 글자 인식으로 빠르게, 수식·손글씨 판서만 AI 모델. 캡처가 많으면(60장+) 사용자에게 알리고 그대로 진행.
+- 노트: lecture_part(level=brief 먼저, 그림이 중요하면 detail) → notes_save. 수식·도표는 lecture_frame 으로 직접 보고 다시 그림(차트·SVG·LaTeX).
+- 요약만 원하면 lecture_prepare 없이 td_transcript 만으로 충분.`,
+	"drama": `[드라마·영화·애니]
+- 줄거리·대사: 유튜브 자막(td_transcript) → 없으면 media_transcribe(lang 비움). 외국어 소리 + 한국어 박힌 자막이면 화면 자막을 td_frame 으로 읽음(받아 적기 X).
+- 장면 찾기("주인공이 우는 장면"): media_find 로 후보 → td_frame 으로 확인. 인물 이름은 화면만으로 단정하지 않음.
+- 전체 장면 OCR·전체 프레임 분석은 하지 않음 (느리고 쓸모 적음).`,
+	"sports": `[스포츠]
+- 득점·하이라이트: media_sounds(Applause·Cheering·Crowd) 로 함성 구간 → td_frame 으로 점수판 확인. 해설 말은 td_transcript/media_transcribe.
+- 생중계 알림: live_watch(sound 함성 + text 점수판 낱말) — 다 보면 stop.`,
+	"news": `[뉴스·다큐·인터뷰·팟캐스트]
+- 말이 핵심: td_transcript → 없으면 media_transcribe. 화면은 자막 띠·자료 화면만 td_frame 으로 몇 장.
+- 긴 영상은 구간을 나눠 요약. 인물 발언 인용은 받아 적은 글 그대로, 시각 표시.`,
+	"stream": `[게임·인터넷 방송(치지직·아프리카·트위치·유튜브 라이브)]
+- 지금 상황: 유튜브면 td_frame, 다른 사이트면 screen_windows → live_watch(window, action=start) 후 frame·transcript, 끝나면 stop.
+- 채팅 분위기는 화면의 채팅 창을 읽어서. 방송 소리는 스트리머 말 + 게임/영상 소리가 섞여 받아 적기가 부정확할 수 있음 → 화면 위주.
+- 같이보기 방송(드라마를 같이 봄)은 [drama] 처럼 화면 자막을 읽음.`,
+	"howto": `[요리·리뷰·튜토리얼·제품 소개]
+- 순서·재료·설정값: td_transcript + 화면 글자(td_frame 몇 장). 단계마다 시각을 붙여 정리.
+- 특정 동작·물건 장면은 media_find → td_frame 확인.`,
+	"music": `[뮤직비디오·공연·음악]
+- 가사는 옮겨 적지 않음(저작권). 분위기·구성·장면만 설명. 곡 정보는 제목·설명란.
+- 음악 파일로 내보내기 금지. 장면은 td_scenes·td_frame.`,
+	"meeting": `[회의·온라인 수업(줌·팀즈·구글 미트)]
+- live_watch(window, meeting=true) → 끝나면 stop → lecture_prepare(watch=번호) → 회의록 notes_save(kind=meeting). 참석자에게 알리고 쓰도록 사용자에게 말함.`,
+	"window": `[다른 브라우저·프로그램에서 보는 영상]
+- 유튜브 주소를 알면 주소로 td_* 도구 (화면에 띄울 필요 없음).
+- 그 밖의 사이트·플레이어: screen_windows 로 창 → live_watch(window=hwnd, action=start) → 10~60초 뒤 frame(지금 화면)·transcript(말) → 다 보면 stop.
+- 창이 최소화돼 있으면 못 봄(가려진 건 됨). 복제 방지 영상(넷플릭스 등)은 까맣게 보일 수 있음.`,
+	"photos": `[사진]
+- 한두 장 보기는 photo_view(Claude 가 직접). 폴더에서 찾기 photo_search, 정리 photo_organize(scan → 보여 주고 → apply).
+- 키우기 photo_upscale, 낡은 사진 photo_restore(원본과 비교해 확인), 지우기 photo_erase, 배경 photo_cutout. 결과는 늘 새 파일.`,
+}
+
+var guideOrder = []string{"lecture", "drama", "sports", "news", "stream", "howto", "music", "meeting", "window", "photos"}
+
+// ---------- 사용자 규칙 ----------
+
+type userRule struct {
+	ID    int    `json:"id"`
+	Text  string `json:"text"`
+	Topic string `json:"topic,omitempty"`
+	Added string `json:"added"`
+}
+
+var rulesMu sync.Mutex
+
+func rulesPath() string { return filepath.Join(dataDir(), "rules.json") }
+
+func loadRules() []userRule {
+	var rs []userRule
+	if b, err := os.ReadFile(rulesPath()); err == nil {
+		json.Unmarshal(b, &rs)
+	}
+	return rs
+}
+
+func saveRules(rs []userRule) error {
+	b, _ := json.MarshalIndent(rs, "", " ")
+	return os.WriteFile(rulesPath(), b, 0644)
+}
+
+func rulesText(rs []userRule, topic string) string {
+	var sb strings.Builder
+	for _, r := range rs {
+		if topic != "" && r.Topic != "" && r.Topic != topic {
+			continue
+		}
+		t := ""
+		if r.Topic != "" {
+			t = "[" + r.Topic + "] "
+		}
+		fmt.Fprintf(&sb, "%d. %s%s\n", r.ID, t, r.Text)
+	}
+	return sb.String()
+}
+
+func init() {
+	topics := append([]string{"all"}, guideOrder...)
+	reg(&tool{Name: "media_guide", Title: "영상·사진 처리법 (종류별)", ReadOnly: true,
+		Desc: "영상·사진 일을 시작하기 전에 한 번 볼 것: 공통 원칙 + 그 종류의 처리 순서(무엇부터 쓰고, 무엇은 쓰지 말고, 얼마나 걸리는지) + 사용자가 정해 둔 규칙(media_rules). " +
+			"topic: lecture(강의·슬라이드) · drama(드라마·영화·애니) · sports · news(뉴스·다큐·인터뷰) · stream(게임·인터넷 방송) · howto(요리·리뷰·튜토리얼) · music · meeting · window(다른 브라우저·프로그램) · photos · all.",
+		Props: []prop{{Name: "topic", Type: "string", Enum: topics}},
+		run: func(a argMap) ([]any, error) {
+			topic := a.str("topic")
+			var sb strings.Builder
+			sb.WriteString(guideCommon + "\n\n")
+			if topic == "" || topic == "all" {
+				for _, k := range guideOrder {
+					sb.WriteString(guideTopics[k] + "\n\n")
+				}
+			} else if g, okk := guideTopics[topic]; okk {
+				sb.WriteString(g + "\n\n")
+			}
+			rulesMu.Lock()
+			rs := loadRules()
+			rulesMu.Unlock()
+			if t := rulesText(rs, topic); t != "" {
+				sb.WriteString("[사용자가 정해 둔 규칙 — 위 처리법보다 우선]\n" + t)
+			}
+			return ok(strings.TrimSpace(sb.String()))
+		}})
+
+	reg(&tool{Name: "media_rules", Title: "사용자 규칙 (다른 대화에서도 따름)",
+		Desc: "사용자가 '앞으로 ~할 때는 ~해 줘'처럼 정한 일하는 방식을 이 PC 에 저장 → 다른 대화창·ChatGPT·Gemini 에서도 media_guide 로 함께 보고 따름. " +
+			"사용자가 분명히 '앞으로·항상·매번'이라고 정한 것만 add (한 번만 원한 것은 넣지 않음). action: list · add(text, topic) · remove(id).",
+		Props: []prop{{Name: "action", Type: "string", Enum: []string{"list", "add", "remove"}}, {Name: "text", Type: "string", Desc: "규칙 (한 문장, 사용자의 뜻 그대로)"},
+			{Name: "topic", Type: "string", Enum: guideOrder, Desc: "어느 종류에만 해당하면 (비우면 모두)"}, {Name: "id", Type: "integer"}},
+		Required: []string{"action"},
+		run: func(a argMap) ([]any, error) {
+			rulesMu.Lock()
+			defer rulesMu.Unlock()
+			rs := loadRules()
+			switch a.str("action") {
+			case "add":
+				t := strings.TrimSpace(a.str("text"))
+				if t == "" {
+					return nil, errors.New("text 가 필요합니다")
+				}
+				id := 1
+				for _, r := range rs {
+					id = max(id, r.ID+1)
+				}
+				rs = append(rs, userRule{ID: id, Text: t, Topic: a.str("topic"), Added: time.Now().Format("2006-01-02")})
+				if err := saveRules(rs); err != nil {
+					return nil, err
+				}
+				return ok(fmt.Sprintf("저장했습니다 (%d번). 다른 대화에서도 따릅니다.\n%s", id, rulesText(rs, "")))
+			case "remove":
+				id := a.int("id", 0)
+				var keep []userRule
+				for _, r := range rs {
+					if r.ID != id {
+						keep = append(keep, r)
+					}
+				}
+				if len(keep) == len(rs) {
+					return nil, fmt.Errorf("%d번 규칙이 없습니다", id)
+				}
+				if err := saveRules(keep); err != nil {
+					return nil, err
+				}
+				return ok("지웠습니다.\n" + rulesText(keep, ""))
+			}
+			if len(rs) == 0 {
+				return ok("저장된 규칙이 없습니다.")
+			}
+			return ok(rulesText(rs, ""))
+		}})
+
+	reg(&tool{Name: "ai_cancel", Title: "AI 일감 취소",
+		Desc: "이 PC의 AI 가 하는 중이거나 기다리는 일감(받아 적기·강의노트 재료·색인·사진 편집 등)을 멈춤. 다른 대화창에서 시작한 일도 멈출 수 있음. " +
+			"id 를 모르면 비우고 부르면 지금 일감 목록을 보여 주고, id='all' 이면 모두 취소. (live_watch 지켜보기는 live_watch stop 으로)",
+		Props: []prop{{Name: "id", Type: "string", Desc: "일감 id 또는 all (비우면 목록만)"}},
+		run: func(a argMap) ([]any, error) {
+			id := a.str("id")
+			if id == "" {
+				var st struct {
+					Jobs []map[string]any `json:"jobs"`
+				}
+				if err := aiCall("GET", "/status", nil, &st); err != nil {
+					return nil, err
+				}
+				var act []map[string]any
+				for _, j := range st.Jobs {
+					if s, _ := j["state"].(string); s == "queued" || s == "running" {
+						act = append(act, map[string]any{"id": j["id"], "kind": j["kind"], "state": s, "msg": j["msg"], "progress": j["progress"]})
+					}
+				}
+				if len(act) == 0 {
+					return ok("하는 중인 AI 일감이 없습니다.")
+				}
+				return ok(map[string]any{"jobs": act, "note": "취소하려면 ai_cancel(id=…) 또는 id='all'"})
+			}
+			var r map[string]any
+			if err := aiCall("POST", "/job/cancel", map[string]any{"id": id}, &r); err != nil {
+				return nil, err
+			}
+			if c, _ := r["cancelled"].([]any); len(c) == 0 {
+				return ok("취소할 일감이 없습니다 (이미 끝났거나 없는 id).")
+			}
+			r["note"] = "취소했습니다. 하던 단계가 끝나는 대로(보통 몇 초 안) 멈춥니다."
+			return ok(r)
+		}})
+}

@@ -95,7 +95,7 @@ func init() {
 				}
 				return aiRun("lecture", args, 100*time.Second)
 			}
-			vsrc, title, vid, live, err := tdSource(a.str("video"), "video", 720)
+			vsrc, title, vid, live, err := tdSource(a.str("video"), "video", 1080) // 슬라이드 작은 글씨를 읽으려면 1080p
 			if err != nil {
 				return nil, err
 			}

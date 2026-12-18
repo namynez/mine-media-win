@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const appVersion = "2.1.51"
+const appVersion = "2.1.52"
 
 var (
 	logger *log.Logger
@@ -71,6 +71,8 @@ func replyErr(id json.RawMessage, code int, msg string) {
 var supportedVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 
 const serverInstructions = `MineMedia: 이 PC의 TubeDeck(유튜브)·MineMusic(음악)·MineImageViewer(사진) 앱을 다루는 도구.
+- 영상·사진을 분석·정리하는 일은 시작하기 전에 media_guide(topic=영상 종류)를 한 번 부를 것: 종류별 처리 순서·예상 시간·사용자가 정해 둔 규칙(다른 대화에서 정한 것 포함)이 들어 있고, 그 규칙을 따를 것.
+  사용자가 '앞으로·항상' 이렇게 하라고 정하면 media_rules(add) 로 저장(다른 대화에서도 따름). 1분 넘게 걸릴 AI 일은 시작 전에 예상 시간을 말하고, 그만하라면 ai_cancel.
 - 꺼져 있는 앱은 도구를 부르면 창 없이 켜짐. 화면에 띄우는 도구(td_open·mm_play·photo_show)를 부를 때만 창이 열림.
 - 음악·영상은 사용자가 틀어 달라고 할 때만 틀 것. 밤(22시~7시)에는 도구가 확인을 요구하면 사용자에게 물어본 뒤 night_ok=true.
 - 원본 덮어쓰기·휴지통으로 보내기·리스트 지우기·바탕화면 지정처럼 되돌리기 어려운 일은 먼저 사용자에게 무엇을 할지 말하고 확인받은 뒤 confirmed=true.

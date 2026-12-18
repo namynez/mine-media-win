@@ -51,49 +51,99 @@ MODELS = {
 
 JOBS = {}
 JLOCK = threading.Lock()
-QUEUE = []
+QUEUES = {"gpu": [], "light": []}  # 그래픽카드 일감 / 가벼운 일감(파일 저장 등)은 따로 줄 서서 서로 기다리지 않음
+QUEUE = QUEUES["gpu"]
 QCOND = threading.Condition()
 LAST_ACTIVE = [time.time()]
+LIGHT_KINDS = {"notes", "probe", "frames", "organize_apply", "organize_undo", "organize_name"}
+
+
+class Cancelled(Exception):
+    pass
 
 
 def new_job(kind, args):
     j = {"id": uuid.uuid4().hex[:10], "kind": kind, "args": args, "state": "queued", "progress": 0.0, "msg": "기다리는 중",
-         "result": None, "error": None, "created": time.time()}
+         "result": None, "error": None, "created": time.time(), "queue": "light" if kind in LIGHT_KINDS else "gpu"}
     with JLOCK:
         JOBS[j["id"]] = j
         # 오래된 일감 기록 정리
-        for k in [k for k, v in JOBS.items() if v["state"] in ("done", "error") and time.time() - v["created"] > 3600]:
+        for k in [k for k, v in JOBS.items() if v["state"] in ("done", "error", "cancelled") and time.time() - v["created"] > 3600]:
             del JOBS[k]
     with QCOND:
-        QUEUE.append(j)
-        QCOND.notify()
+        QUEUES[j["queue"]].append(j)
+        QCOND.notify_all()
     return j
 
 
+def check_cancel(j):
+    if j is not None and j.get("cancel"):
+        raise Cancelled()
+
+
 def prog(j, p, msg=None):
+    check_cancel(j)
     j["progress"] = max(0.0, min(1.0, p))
     if msg:
         j["msg"] = msg
     LAST_ACTIVE[0] = time.time()
 
 
-def worker():
+def cancel_jobs(which):
+    """which: 일감 id 또는 'all'. 기다리는 일감은 바로 빼고, 하는 중인 일감은 다음 확인 때 멈춤 (돌리던 ffmpeg 도 끔)"""
+    out = []
+    with QCOND:
+        for jj in list(JOBS.values()):
+            if which not in ("all", jj["id"]) or jj["state"] not in ("queued", "running"):
+                continue
+            jj["cancel"] = True
+            if jj["state"] == "queued":
+                for qq in QUEUES.values():
+                    if jj in qq:
+                        qq.remove(jj)
+                jj["state"], jj["msg"] = "cancelled", "취소됨"
+            for p in list(jj.get("procs") or []):
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+            out.append({"id": jj["id"], "kind": jj["kind"], "was": jj["msg"]})
+    return out
+
+
+def job_proc(j, p):
+    """일감이 띄운 프로그램 (취소하면 같이 끔)"""
+    if j is not None:
+        j.setdefault("procs", []).append(p)
+    return p
+
+
+def worker(qname="gpu"):
+    q = QUEUES[qname]
     while True:
         with QCOND:
-            while not QUEUE:
+            while not q:
                 QCOND.wait(5)
-            j = QUEUE.pop(0)
+            j = q.pop(0)
+        if j.get("cancel"):
+            continue
         j["state"], j["msg"], j["started"] = "running", "시작", time.time()
         LAST_ACTIVE[0] = time.time()
         try:
             fn = TASKS[j["kind"]]
             j["result"] = fn(j, j["args"])
+            check_cancel(j)
             j["state"], j["progress"], j["msg"] = "done", 1.0, "끝"
             log("job", j["kind"], "done", round(time.time() - j["started"], 1), "s")
         except Exception as e:
-            j["state"], j["error"] = "error", friendly(e)
-            log("job", j["kind"], "error", repr(e), traceback.format_exc())
+            if j.get("cancel"):
+                j["state"], j["msg"] = "cancelled", "취소됨"
+                log("job", j["kind"], "취소됨", round(time.time() - j["started"], 1), "s")
+            else:
+                j["state"], j["error"] = "error", friendly(e)
+                log("job", j["kind"], "error", repr(e), traceback.format_exc())
         finally:
+            j.pop("procs", None)
             LAST_ACTIVE[0] = time.time()
 
 
@@ -1424,13 +1474,13 @@ class H(BaseHTTPRequestHandler):
         if path == "/status":
             with MLOCK:
                 loaded = list(LOADED)
-            jobs = [{k: v for k, v in jj.items() if k not in ("args", "result")} for jj in list(JOBS.values())[-10:]]
+            jobs = [{k: v for k, v in jj.items() if k not in ("args", "result", "procs")} for jj in list(JOBS.values())[-10:]]
             return self.send(200, {"version": VERSION, "fake": FAKE, "gpu": gpu_info() if not FAKE else {"device": "fake"}, "loaded": loaded, "jobs": jobs, "root": ROOT})
         if path == "/job":
             jj = JOBS.get(q.get("id", ""))
             if not jj:
                 return self.send(404, {"error": "그런 일감이 없습니다 (AI 도우미가 다시 켜졌을 수 있음)"})
-            return self.send(200, {k: v for k, v in jj.items() if k != "args"})
+            return self.send(200, {k: v for k, v in jj.items() if k not in ("args", "procs")})
         self.send(404, {"error": "not found"})
 
     def parse(self):
@@ -1463,6 +1513,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(400, {"error": "모르는 일: %s" % kind})
             jj = new_job(kind, body.get("args") or {})
             return self.send(200, {"id": jj["id"]})
+        if self.path == "/job/cancel":
+            return self.send(200, {"cancelled": cancel_jobs(body.get("id") or "all")})
         if self.path == "/quit":
             self.send(200, {"ok": True})
             threading.Thread(target=lambda: (time.sleep(0.3), os._exit(0)), daemon=True).start()
@@ -1478,7 +1530,8 @@ for _part in PARTS:  # 덧붙는 코드: 이 파일의 이름 공간에서 (TASK
 
 def main():
     log("MineMedia AI 도우미 시작", VERSION, "fake" if FAKE else "", sys.version.split()[0], "port", PORT)
-    threading.Thread(target=worker, daemon=True).start()
+    threading.Thread(target=worker, args=("gpu",), daemon=True).start()
+    threading.Thread(target=worker, args=("light",), daemon=True).start()
     threading.Thread(target=janitor, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
     srv.serve_forever()

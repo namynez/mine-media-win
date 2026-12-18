@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.51 (실시간 번역·통역 뺌) · PC 리모컨 1.2.4 · 트레이 1.1.0
+- PC 묶음 2.1.52 (강의노트 빠르게·취소·종류별 처리법·사용자 규칙) · PC 리모컨 1.2.4 · 트레이 1.1.0
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,18 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-18 낮 강의노트 빠르게 + 취소 + 종류별 처리법 (PC 2.1.52) — 사용자: 20분 강의 처리에 영상보다 오래 걸림, 다른 대화창에서 시작한 일이 취소 안 됨, "매번 여기서 물어볼 수 없잖아"
+- 실제 기록(22분 슬라이드 강의, 오른쪽 아래 강사 얼굴 작은 창): 장면 고르기 11분(유튜브를 한 줄로 받음), 캡처 111장(얼굴 창 움직임 때문, 실제 31장), 장마다 Qwen-VL 8B 로 글자 읽기(장당 10초+).
+- 도우미(server.py): 일감 취소(POST /job/cancel {id|all}, 대기 중이면 빼고 하는 중이면 prog/check_cancel 에서 Cancelled, job_proc 로 띄운 ffmpeg 도 끔), 상태 "cancelled".
+  가벼운 일감(notes·probe·frames·organize_apply/undo/name)은 따로 줄(light 워커) → 파일 저장이 GPU 일감을 기다리지 않음.
+- lecture.py: KeyTracker 가 자주 바뀌는 칸(16×9, EMA>0.22)을 배워서 가림(얼굴 창·움직이는 그림, 화면 대부분이 움직이면 안 가림) — 지켜보기 강의 모드도 같이 좋아짐.
+  scan_slides: 영상을 2~4조각(5분당 1, 4분 미만은 1)으로 나눠 동시에 ffmpeg(-hwaccel cuda, 안 되면 CPU), 1080p(lecture_prepare 가 1080 요청).
+  dedup_keyframes: 384×216 글씨 칸으로 "지워진 글씨 ≤4%"면 같은 화면(이어진 건 뒤 것 남김·시각은 처음, 다시 나온 건 again 에 시각) + 한 번 더 합치기. 실제 캡처 100→31.
+  글자: Windows 기본 글자 인식(pywinrt 4: winrt-Windows.Media.Ocr 등, create_copy_from_buffer(bytes)·recognize_async().get(), 최대 2600px 로 키움), 수식(MATH_RE 2개+)·손글씨(글씨 많은데 25자 미만)만 Qwen-VL. 못 쓰면 전부 Qwen-VL(예전처럼).
+  재료에 timing(scan_s·ocr_s·raw_frames·llm_frames) — 실제 PC 에서 시간 확인할 것. 소리 없는 영상은 말 없이 진행.
+- MCP: media_guide(종류별 처리법 + 공통 원칙 + 예상 시간 + 사용자 규칙), media_rules(PC 의 rules.json, 다른 대화·ChatGPT·Gemini 도 따름), ai_cancel(목록·id·all). 서버 안내 첫 줄에 "시작 전 media_guide" 넣음. 도구 66개.
+- Windows OCR 은 리눅스에서 시험 못 함(패키지 API 는 wheel 의 .pyi 로 확인). 실제 PC 에서 ai-log 의 "Windows 글자 인식 ko" 줄 확인할 것.
 
 ## 2026-12-18 새벽 실시간 번역·통역 뺌 (PC 2.1.51, 트레이 1.1.1) — 사용자: "실시간 번역은 기능을 삭제하자. 번역인데 일본어도 끼어서 보이고"
 - 빠진 것: TubeDeck 플레이어 메뉴 '실시간 번역·통역', MCP 도구 live_translate·screen_translate(도구 2개 줄어듦), mcp-td.js translate, 트레이 창 '다른 창 실시간 번역' 카드(aitr.go 는 도우미 켜짐 확인만),

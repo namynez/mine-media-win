@@ -11,9 +11,13 @@ def _small(im):
     return np.asarray(im.convert("L").resize((96, 54)), dtype=np.float32)
 
 
-def _frac(a, b):
+def _frac(a, b, m=None):
+    """다른 칸 비율 (m: 볼 곳, 계속 움직이는 곳은 뺌)"""
     import numpy as np
-    return float((np.abs(a - b) > 22).mean())
+    d = np.abs(a - b) > 22
+    if m is None:
+        return float(d.mean())
+    return float((d & m).sum()) / max(1.0, float(m.sum()))
 
 
 def _ink(im):
@@ -25,6 +29,11 @@ def _ink(im):
     c = ink.reshape(9, 12, 16, 12).mean(axis=(1, 3))
     solid = np.repeat(np.repeat(c > 0.55, 12, axis=0), 12, axis=1)
     return ink & ~solid
+
+
+def _cells_to(bad, k):
+    import numpy as np
+    return ~np.repeat(np.repeat(bad, k, axis=0), k, axis=1)
 
 
 def _dhash(im):
@@ -47,11 +56,34 @@ class KeyTracker:
         self.pend_t0 = 0.0
         self.kept_s = None
         self.hashes = []
+        self.act = None  # 16×9 칸마다 얼마나 자주 바뀌는지 (강사 얼굴 작은 창처럼 계속 움직이는 곳 찾기)
+        self.bad = None
+        self.ms, self.mi = None, None  # 볼 곳 (96×54, 192×108)
+
+    def _learn(self, s):
+        import numpy as np
+        if self.prev is None:
+            return
+        ch = ((np.abs(s - self.prev) > 22).reshape(9, 6, 16, 6).mean(axis=(1, 3)) > 0.03).astype(np.float32)
+        self.act = ch if self.act is None else self.act * 0.94 + ch * 0.06
+        bad = self.act > 0.22
+        if bad.mean() > 0.3:  # 화면 대부분이 움직임 (카메라 촬영 강의): 가리지 않음
+            bad[:] = False
+        if self.bad is not None:
+            bad |= self.bad & (self.act > 0.1)  # 한 번 가린 곳은 조용해질 때까지 가림
+        if bad.any():
+            from scipy.ndimage import binary_dilation
+            bad = binary_dilation(bad)
+        self.bad = bad
+        self.ms, self.mi = (_cells_to(bad, 6), _cells_to(bad, 12)) if bad.any() else (None, None)
 
     def feed(self, t, im):
         s = _small(im)
+        self._learn(s)
         ink = _ink(im)
-        motion = _frac(s, self.prev) if self.prev is not None else 1.0
+        if self.mi is not None:
+            ink = ink & self.mi
+        motion = _frac(s, self.prev, self.ms) if self.prev is not None else 1.0
         self.prev = s
         out = []
         if motion > 0.02:
@@ -67,10 +99,10 @@ class KeyTracker:
             if self.novel(s, ink):
                 self.pend, self.pend_t0, self.pend_ink = (t, im, s), t, ink
             return out
-        d = _frac(s, self.pend[2])
+        d = _frac(s, self.pend[2], self.ms)
         if d <= 0.004:
             return out
-        old = self.pend_ink
+        old = self.pend_ink if self.mi is None else self.pend_ink & self.mi
         gone = float((old & ~ink).sum())
         removed = gone / max(1.0, float(old.sum()))
         if d > self.big * 2.5 or removed > 0.25 or gone / old.size > 0.0008:
@@ -91,9 +123,10 @@ class KeyTracker:
 
     def novel(self, s, ink):
         """남겨 둔 장면들과 다른 내용인지 (글씨 칸 기준)"""
-        if self.kept_s is not None and _frac(s, self.kept_s) > self.change:
+        if self.kept_s is not None and _frac(s, self.kept_s, self.ms) > self.change:
             return True
-        return all(float((ink ^ k).sum()) / ink.size > 0.0015 for k in self.hashes[-60:])
+        m = self.mi
+        return all(float(((ink ^ k) if m is None else ((ink ^ k) & m)).sum()) / ink.size > 0.0015 for k in self.hashes[-60:])
 
     def commit(self):
         if not self.pend:
@@ -113,11 +146,14 @@ class KeyTracker:
         return [c] if c else []
 
 
-def frames_16x9(src, fps=1.0, size=(1280, 720), start=0.0, end=None):
-    """(시각, 그림): 키프레임만 풀어서 빠르게 (슬라이드·판서는 이걸로 충분)"""
+def frames_16x9(src, fps=1.0, size=(1280, 720), start=0.0, end=None, j=None, hw=True):
+    """(시각, 그림): 키프레임만 풀어서 빠르게 (슬라이드·판서는 이걸로 충분). 그래픽카드(NVDEC)로 풀고, 안 되면 CPU 로"""
     from PIL import Image
     w, h = size
+    use_hw = hw and not FAKE and device() == "cuda"
     cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-skip_frame", "nokey"]
+    if use_hw:
+        cmd += ["-hwaccel", "cuda"]
     if start > 0:
         cmd += ["-ss", "%.2f" % start]
     cmd += ["-i", src]
@@ -125,18 +161,155 @@ def frames_16x9(src, fps=1.0, size=(1280, 720), start=0.0, end=None):
         cmd += ["-t", "%.2f" % max(0.1, end - start)]
     cmd += ["-an", "-vf", "fps=%g,scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2" % (fps, w, h, w, h),
             "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NOWIN)
+    p = job_proc(j, subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NOWIN))
     n, i = w * h * 3, 0
     try:
         while True:
+            check_cancel(j)
             b = p.stdout.read(n)
             if len(b) < n:
                 break
             yield start + i / fps, Image.frombuffer("RGB", (w, h), b, "raw", "RGB", 0, 1).copy()
             i += 1
     finally:
+        try:
+            p.kill()
+        except Exception:
+            pass
         p.stdout.close()
         p.wait()
+    if i == 0 and use_hw and not (j and j.get("cancel")):
+        log("그래픽카드로 영상 풀기 실패 → CPU 로", src[:80])
+        yield from frames_16x9(src, fps, size, start, end, j, hw=False)
+
+
+def scan_slides(j, src, dur, fps, d, size, p0=0.02, p1=0.32):
+    """영상을 몇 조각으로 나눠 동시에 받아(내려받는 속도가 한 줄로는 느림) 판서·슬라이드 장면 고르기.
+    → [{t, path}] (시각 순), 계속 움직여서 가린 칸(강사 얼굴 작은 창 등)"""
+    n = 1 if not dur or dur < 240 else min(4, max(2, int(dur // 300)))
+    bounds = [(dur * i / n, dur * (i + 1) / n) for i in range(n)] if n > 1 else [(0.0, None)]
+    res, bads, done, errs = [[] for _ in range(n)], [None] * n, [0.0] * n, []
+
+    def run(i):
+        st, en = bounds[i]
+        tr = KeyTracker()
+
+        def keep(t, im):
+            pth = os.path.join(d, "raw_%d_%07.1f.jpg" % (i, t))
+            im.save(pth, quality=90)
+            res[i].append({"t": round(t, 1), "path": pth})
+
+        try:
+            for t, im in frames_16x9(src, fps, size, st, en, j):
+                for tt, ii in tr.feed(t, im):
+                    keep(tt, ii)
+                done[i] = t - st
+            for tt, ii in tr.finish():
+                keep(tt, ii)
+        except Cancelled:
+            pass
+        except Exception as e:
+            errs.append(e)
+            log("장면 고르기 조각 실패", i, repr(e))
+        bads[i] = tr.bad
+
+    ths = [threading.Thread(target=run, args=(i,), daemon=True) for i in range(n)]
+    for t in ths:
+        t.start()
+    while any(t.is_alive() for t in ths):
+        time.sleep(1)
+        got = sum(len(r) for r in res)
+        if dur:
+            prog(j, p0 + (p1 - p0) * min(1.0, sum(done) / dur), "판서·슬라이드 장면 고르는 중 %s / %s (%d장, %d곳 동시에)" % (fmt_t(sum(done)), fmt_t(dur), got, n))
+        else:
+            prog(j, p0, "판서·슬라이드 장면 고르는 중 (%d장)" % got)
+    check_cancel(j)
+    kfs = sorted([k for r in res for k in r], key=lambda k: k["t"])
+    if errs and not kfs:
+        raise errs[0]
+    bad = None
+    for b in bads:
+        if b is not None:
+            bad = b.copy() if bad is None else (bad | b)
+    return kfs, bad
+
+
+def _ink_hi(im):
+    """중복 비교용 글씨 칸 (384×216)"""
+    import numpy as np
+    g = np.asarray(im.convert("L").resize((384, 216)), dtype=np.float32)
+    return np.abs(g - np.median(g)) > 35
+
+
+def dedup_keyframes(kfs, d, bad=None, gone_max=0.04, add_max=0.04):
+    """비슷한 캡처는 하나로. 글씨가 지워지지 않고 더해지기만 했으면(밑줄·펜 표시·한 줄 더) 같은 화면:
+    이어진 것은 뒤 것(더 쓴 상태)을 남기고 시각은 처음 것, 앞에서 나왔던 화면이 다시 나오면 빼고 그 시각만 적어 둠.
+    계속 움직이는 칸(강사 얼굴 작은 창)은 보지 않음. (실제 강의: 같은 화면 지워진 글씨 ≤3%, 다른 슬라이드 ≥27%)"""
+    import numpy as np
+    from PIL import Image
+    if not kfs:
+        return kfs
+    ims = [Image.open(k["path"]) for k in kfs]
+    S = [_small(im) for im in ims]
+    if len(S) >= 6:  # 캡처들 사이에서 거의 매번 바뀐 칸도 가림
+        ch = np.array([((np.abs(S[i] - S[i - 1]) > 22).reshape(9, 6, 16, 6).mean(axis=(1, 3)) > 0.03) for i in range(1, len(S))]).mean(axis=0)
+        est = (ch > 0.6) & (ch > 2 * max(0.05, float(np.median(ch))))
+        if 0 < est.mean() <= 0.25:
+            bad = est if bad is None else (bad | est)
+    m = _cells_to(bad, 24) if bad is not None and bad.any() else None
+    I = []
+    for im in ims:
+        x = _ink_hi(im)
+        I.append(x if m is None else x & m)
+    out = []
+    for k, a in zip(kfs, I):
+        hit = None
+        for o in reversed(out[-80:]):
+            b = o["_i"]
+            gone = float((b & ~a).sum()) / max(1.0, float(b.sum()))
+            add = float((a & ~b).sum()) / max(1.0, float(a.sum()))
+            if gone <= gone_max and (o is out[-1] or add <= add_max):
+                hit = o
+                break
+        if hit is None:
+            k["_i"] = a
+            out.append(k)
+            continue
+        if hit is out[-1]:
+            old = hit["path"]
+            hit["path"], hit["_i"], hit["t_end"] = k["path"], a, k["t"]
+        else:
+            hit.setdefault("again", []).append(k["t"])
+            old = k["path"]
+        try:
+            os.remove(old)
+        except Exception:
+            pass
+    # 한 번 더: 펜 표시가 나중에 더해져 같아진 화면(다시 나온 슬라이드)도 합침
+    out2 = []
+    for k in out:
+        a, hit = k["_i"], None
+        for o in out2:
+            b = o["_i"]
+            if float((b & ~a).sum()) / max(1.0, float(b.sum())) <= gone_max and float((a & ~b).sum()) / max(1.0, float(a.sum())) <= add_max:
+                hit = o
+                break
+        if hit is None:
+            out2.append(k)
+            continue
+        hit.setdefault("again", []).extend([k["t"]] + k.get("again", []))
+        try:
+            os.remove(k["path"])
+        except Exception:
+            pass
+    out = out2
+    for i, k in enumerate(out, 1):
+        k.pop("_i", None)
+        np_ = os.path.join(d, "kf_%03d.jpg" % i)
+        if k["path"] != np_:
+            os.replace(k["path"], np_)
+        k.update({"n": i, "path": np_, "ocr": None})
+    return out
 
 
 OCR_PROMPT = ("This is a frame from a lecture. Transcribe everything written on the board or slide, keeping the structure "
@@ -150,6 +323,71 @@ def ocr_lecture(im):
     L = llm()
     with use_lock("llm"):
         return llm_gen(L, OCR_PROMPT, images=[im], max_new=700)
+
+
+_WOCR = [None]  # Windows 기본 글자 인식 엔진 (못 쓰면 False)
+
+
+def win_ocr(im):
+    """Windows 에 들어 있는 글자 인식(Windows.Media.Ocr): 그래픽카드 없이 한 장 1초 안. 못 쓰면 None"""
+    if FAKE:
+        return os.environ.get("MINEMEDIA_FAKE_OCR", "시험 슬라이드 글자\n자율신경계 · 교감신경")
+    if not IS_WIN or _WOCR[0] is False:
+        return None
+    try:
+        try:  # 이 스레드에서 WinRT (이미 됐으면 그대로)
+            from winrt._winrt import init_apartment, MTA
+            init_apartment(MTA)
+        except Exception:
+            pass
+        from winrt.windows.media.ocr import OcrEngine
+        from winrt.windows.globalization import Language
+        from winrt.windows.graphics.imaging import SoftwareBitmap, BitmapPixelFormat, BitmapAlphaMode
+        if _WOCR[0] is None:
+            eng = None
+            for code in ("ko", "ko-KR"):
+                try:
+                    if OcrEngine.is_language_supported(Language(code)):
+                        eng = OcrEngine.try_create_from_language(Language(code))
+                        break
+                except Exception:
+                    pass
+            eng = eng or OcrEngine.try_create_from_user_profile_languages()
+            if eng is None:
+                raise RuntimeError("이 Windows 에 글자 인식 언어가 없음")
+            _WOCR[0] = eng
+            log("Windows 글자 인식", eng.recognizer_language.language_tag)
+        eng = _WOCR[0]
+        w, h = im.size
+        mx = 2.0
+        try:
+            mx = min(mx, float(OcrEngine.max_image_dimension) / max(w, h))
+        except Exception:
+            pass
+        if mx > 1.1:  # 작은 글씨는 키워서 읽으면 더 정확
+            im = im.resize((int(w * mx), int(h * mx)))
+            w, h = im.size
+        sb = SoftwareBitmap.create_copy_from_buffer(im.convert("RGBA").tobytes("raw", "BGRA"), BitmapPixelFormat.BGRA8, w, h, BitmapAlphaMode.PREMULTIPLIED)
+        r = eng.recognize_async(sb).get()
+        return "\n".join(l.text for l in r.lines)
+    except Exception as e:
+        log("Windows 글자 인식을 못 씀 → AI 모델로 읽음", repr(e), traceback.format_exc()[-600:])
+        _WOCR[0] = False
+        return None
+
+
+MATH_RE = re.compile(r"[∑∫√∞∂≤≥≠±∏∆∇∈∀∃]|[A-Za-z0-9)\]]\s*[=<>]\s*[-A-Za-z0-9(\[]|\^\s*[0-9a-z(]|\\frac|\b[a-z]\([a-z]\)|\b\d+\s*/\s*\d+\b")
+
+
+def needs_llm(txt, im):
+    """수식이 있거나(가벼운 글자 인식은 수식을 못 읽음), 손글씨 판서라 거의 못 읽었으면 AI 모델로"""
+    if txt is None:
+        return "글자 인식 없음"
+    if len(MATH_RE.findall(txt)) >= 2:
+        return "수식"
+    if float(_ink(im).mean()) > 0.03 and len(re.sub(r"\s", "", txt)) < 25:
+        return "손글씨"
+    return ""
 
 
 def save_material(key, m):
@@ -174,15 +412,27 @@ def summary(key, m, part_min=15):
 
 
 def ocr_all(j, kfs, p0=0.55, p1=0.95):
-    ok_n = 0
+    """캡처 글자: 보통 글자는 Windows 글자 인식(빠름), 수식·손글씨만 AI 모델(느림)"""
+    from PIL import Image
+    ok_n, n_llm = 0, 0
     for i, k in enumerate(kfs):
         if k.get("ocr") is not None:
             continue
-        prog(j, p0 + (p1 - p0) * i / max(1, len(kfs)), "판서·화면 글자 읽는 중 %d/%d" % (i + 1, len(kfs)))
+        prog(j, p0 + (p1 - p0) * i / max(1, len(kfs)), "화면 글자 읽는 중 %d/%d%s" % (i + 1, len(kfs), " (수식은 AI 모델로 %d장)" % n_llm if n_llm else ""))
         try:
-            from PIL import Image
-            k["ocr"] = ocr_lecture(Image.open(k["path"]).convert("RGB")).strip()
+            im = Image.open(k["path"]).convert("RGB")
+            txt = win_ocr(im)
+            why = needs_llm(txt, im)
+            if why:
+                check_cancel(j)
+                k["ocr"], k["ocr_by"] = ocr_lecture(im).strip(), "llm"
+                k["ocr_why"] = why
+                n_llm += 1
+            else:
+                k["ocr"], k["ocr_by"] = txt.strip(), "windows"
             ok_n += 1
+        except Cancelled:
+            raise
         except Exception as e:
             k["ocr"] = ""
             k["ocr_error"] = friendly(e)
@@ -194,46 +444,52 @@ def ocr_all(j, kfs, p0=0.55, p1=0.95):
 
 def task_lecture(j, a):
     """강의 영상 → 재료 (src: 화면을 읽을 영상, audio_src: 소리, segments: 이미 있는 자막)"""
+    import glob
     src = a["src"]
-    key = "v_" + src_key(src, "lec3")
+    key = "v_" + src_key(src, "lec4")
     d = os.path.join(LECT, key)
     if os.path.exists(os.path.join(d, "material.json")) and not a.get("redo"):
         m = load_material(key)
         return summary(key, m)
     os.makedirs(d, exist_ok=True)
+    for f in glob.glob(os.path.join(d, "kf_*.jpg")) + glob.glob(os.path.join(d, "raw_*.jpg")):
+        try:
+            os.remove(f)
+        except Exception:
+            pass
+    t0 = time.time()
     dur = media_duration(src) or media_duration(a.get("audio_src") or src)
     fps = 1.0 if dur < 7200 else 0.5
-    tr = KeyTracker()
-    kfs = []
-
-    def keep(t, im):
-        n = len(kfs) + 1
-        p = os.path.join(d, "kf_%03d.jpg" % n)
-        im.save(p, quality=88)
-        kfs.append({"n": n, "t": round(t, 1), "path": p, "ocr": None})
-
+    size = (1920, 1080) if a.get("hd", True) else (1280, 720)
     prog(j, 0.02, "판서·슬라이드 장면 고르는 중")
-    last = 0.0
-    for t, im in frames_16x9(src, fps):
-        for tt, ii in tr.feed(t, im):
-            keep(tt, ii)
-        if t - last > 30:
-            last = t
-            prog(j, 0.02 + 0.3 * min(1.0, t / max(1, dur)), "판서·슬라이드 장면 고르는 중 %s / %s (%d장)" % (fmt_t(t), fmt_t(dur), len(kfs)))
-    for tt, ii in tr.finish():
-        keep(tt, ii)
+    raw, bad = scan_slides(j, src, dur, fps, d, size)
+    kfs = dedup_keyframes(raw, d, bad)
+    t_scan = time.time() - t0
+    log("강의 장면", len(raw), "→", len(kfs), "장", round(t_scan, 1), "s")
     # 말
     segs = a.get("segments")
     if not segs:
         prog(j, 0.33, "말 받아 적는 중 (Whisper)")
-        res = task_transcribe(j, {"src": a.get("audio_src") or src, "lang": a.get("lang")})
-        segs = res["segments"]
-        dur = dur or res.get("duration") or 0
-    prog(j, 0.55, "판서·화면 글자 읽는 중")
+        try:
+            res = task_transcribe(j, {"src": a.get("audio_src") or src, "lang": a.get("lang")})
+            segs = res["segments"]
+            dur = dur or res.get("duration") or 0
+        except Cancelled:
+            raise
+        except Exception as e:
+            if "소리" not in str(e):
+                raise
+            segs = []  # 소리 없는 영상: 화면만으로
+    prog(j, 0.55, "화면 글자 읽는 중")
+    t1 = time.time()
     ocr_all(j, kfs)
-    m = {"title": a.get("title") or "", "source": a.get("source") or src, "duration": dur, "segments": segs, "keyframes": kfs, "made": time.time()}
+    m = {"title": a.get("title") or "", "source": a.get("source") or src, "duration": dur, "segments": segs, "keyframes": kfs, "made": time.time(),
+         "timing": {"scan_s": round(t_scan), "ocr_s": round(time.time() - t1), "total_s": round(time.time() - t0), "raw_frames": len(raw),
+                    "llm_frames": sum(1 for k in kfs if k.get("ocr_by") == "llm")}}
     save_material(key, m)
-    return summary(key, m)
+    r = summary(key, m)
+    r["timing"] = m["timing"]
+    return r
 
 
 def task_lecture_watch(j, a):
@@ -249,6 +505,7 @@ def task_lecture_watch(j, a):
     for k in kfs:
         if k["n"] in old and old[k["n"]].get("ocr") is not None:
             k["ocr"] = old[k["n"]]["ocr"]
+            k["ocr_by"] = old[k["n"]].get("ocr_by")
     ocr_all(j, kfs, 0.1, 0.6)
     segs = [{"start": round(t - w.started, 1), "end": round(t - w.started + 5, 1), "text": s} for t, s in w.lines]
     acc = "실시간 받아 적기"

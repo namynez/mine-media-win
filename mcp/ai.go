@@ -610,9 +610,11 @@ func aiWait(id string, wait time.Duration) ([]any, error) {
 			return aiFormat(j)
 		case "error":
 			return nil, errors.New(j.Error)
+		case "cancelled":
+			return nil, errors.New("이 일감은 취소됐습니다")
 		}
 		if time.Now().After(deadline) {
-			return ok(fmt.Sprintf("아직 하는 중입니다: %s (%.0f%%). 잠시 뒤 ai_job(id=%q) 로 결과를 받으세요. (모델을 처음 쓰면 받느라 몇 분 걸릴 수 있음)", j.Msg, j.Progress*100, id))
+			return ok(fmt.Sprintf("아직 하는 중입니다: %s (%.0f%%). 잠시 뒤 ai_job(id=%q) 로 결과를 받으세요 (그만하려면 ai_cancel(id=%q)). (모델을 처음 쓰면 받느라 몇 분 걸릴 수 있음)", j.Msg, j.Progress*100, id, id))
 		}
 		time.Sleep(700 * time.Millisecond)
 	}
