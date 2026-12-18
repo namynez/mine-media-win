@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const appVersion = "2.1.52"
+const appVersion = "2.1.53"
 
 var (
 	logger *log.Logger
@@ -68,11 +68,14 @@ func replyErr(id json.RawMessage, code int, msg string) {
 	send(map[string]any{"jsonrpc": "2.0", "id": id, "error": rpcErr{code, msg}})
 }
 
+var protoVer string // 앱과 맞춘 MCP 판
+
 var supportedVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 
 const serverInstructions = `MineMedia: 이 PC의 TubeDeck(유튜브)·MineMusic(음악)·MineImageViewer(사진) 앱을 다루는 도구.
 - 영상·사진을 분석·정리하는 일은 시작하기 전에 media_guide(topic=영상 종류)를 한 번 부를 것: 종류별 처리 순서·예상 시간·사용자가 정해 둔 규칙(다른 대화에서 정한 것 포함)이 들어 있고, 그 규칙을 따를 것.
   사용자가 '앞으로·항상' 이렇게 하라고 정하면 media_rules(add) 로 저장(다른 대화에서도 따름). 1분 넘게 걸릴 AI 일은 시작 전에 예상 시간을 말하고, 그만하라면 ai_cancel.
+- 오래 걸리는 AI 도구는 작업(task)으로 부를 수 있음: 바로 작업 번호를 주고 진행·끝을 알림으로 보냄 → 되묻지(ai_job 반복) 말고 끝 알림을 기다릴 것.
 - 꺼져 있는 앱은 도구를 부르면 창 없이 켜짐. 화면에 띄우는 도구(td_open·mm_play·photo_show)를 부를 때만 창이 열림.
 - 음악·영상은 사용자가 틀어 달라고 할 때만 틀 것. 밤(22시~7시)에는 도구가 확인을 요구하면 사용자에게 물어본 뒤 night_ok=true.
 - 원본 덮어쓰기·휴지통으로 보내기·리스트 지우기·바탕화면 지정처럼 되돌리기 어려운 일은 먼저 사용자에게 무엇을 할지 말하고 확인받은 뒤 confirmed=true.
@@ -207,9 +210,14 @@ func handle(req rpcReq) {
 			}
 		}
 		logf("initialize: %s %s, protocol %s → %s", p.ClientInfo.Name, p.ClientInfo.Version, p.ProtocolVersion, ver)
+		protoVer = ver
+		caps := map[string]any{"tools": map[string]any{"listChanged": false}}
+		if ver >= "2025-11-25" { // 오래 걸리는 AI 일은 작업으로: 끝나면 알림
+			caps["tasks"] = map[string]any{"list": map[string]any{}, "cancel": map[string]any{}, "requests": map[string]any{"tools": map[string]any{"call": map[string]any{}}}}
+		}
 		reply(req.ID, map[string]any{
 			"protocolVersion": ver,
-			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+			"capabilities":    caps,
 			"serverInfo":      map[string]any{"name": "MineMedia", "title": "MineMedia (TubeDeck·MineMusic·사진)", "version": appVersion},
 			"instructions":    serverInstructions,
 		})
@@ -221,6 +229,12 @@ func handle(req rpcReq) {
 		var p struct {
 			Name      string          `json:"name"`
 			Arguments json.RawMessage `json:"arguments"`
+			Task      *struct {
+				TTL int64 `json:"ttl"`
+			} `json:"task"`
+			Meta struct {
+				ProgressToken any `json:"progressToken"`
+			} `json:"_meta"`
 		}
 		if json.Unmarshal(req.Params, &p) != nil {
 			replyErr(req.ID, -32602, "invalid params")
@@ -238,8 +252,15 @@ func handle(req rpcReq) {
 		if args.m == nil {
 			args.m = map[string]any{}
 		}
+		if p.Task != nil && longTools[p.Name] { // 작업으로: 바로 번호를 주고 끝나면 알림
+			logf("%s 작업으로 시작", p.Name)
+			startTask(req.ID, t, args, p.Task.TTL, p.Meta.ProgressToken)
+			return
+		}
 		t0 := time.Now()
-		res, err := t.run(args)
+		var res []any
+		var err error
+		withCtx(&callCtx{report: progressNotifier(p.Meta.ProgressToken)}, func() { res, err = t.run(args) })
 		if err != nil {
 			logf("%s 실패 (%s): %v", p.Name, time.Since(t0).Round(time.Millisecond), err)
 			reply(req.ID, map[string]any{"content": []any{textC(err.Error())}, "isError": true})
@@ -248,6 +269,9 @@ func handle(req rpcReq) {
 		logf("%s (%s)", p.Name, time.Since(t0).Round(time.Millisecond))
 		reply(req.ID, map[string]any{"content": res})
 	default:
+		if strings.HasPrefix(req.Method, "tasks/") && handleTasks(req) {
+			return
+		}
 		if strings.HasPrefix(req.Method, "notifications/") || isNote {
 			return
 		}

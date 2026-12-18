@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.52 (강의노트 빠르게·취소·종류별 처리법·사용자 규칙) · PC 리모컨 1.2.4 · 트레이 1.1.0
+- PC 묶음 2.1.53 (AI 일 진행·끝을 알림으로) · PC 리모컨 1.2.4 · 트레이 1.1.0
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,15 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-18 낮 AI 일 진행·끝을 알림으로 (PC 2.1.53) — 사용자: "폴링해서 알아보는 건 비효율. 로컬 작업이 상태를 보고하는 형태로"
+- MCP tasks(2025-11-25): 앱이 그 판으로 연결하면 capabilities.tasks(list·cancel·requests.tools.call), 오래 걸리는 도구(longTools, tools/list 의 execution.taskSupport=optional)는
+  tools/call 에 task 가 붙으면 바로 {task} 를 돌려주고 뒤에서 돌림 → notifications/tasks/status(글이 바뀌고 10초 지났을 때·끝날 때), tasks/get·result(끝날 때까지 막고 결과)·list·cancel(AI 일감도 /job/cancel).
+  작업일 때 aiWait 는 끝날 때까지 기다림(12시간). progressToken 이 있으면 notifications/progress (작업이든 아니든).
+- 도우미 → MCP: GET /job/wait?id&ver&sec — 상태(ver)가 바뀌거나 끝날 때만 답함(최대 25초), prog·상태 바뀜에 touch(JCOND). 옛 도우미면 0.7초 폴링으로 돌아감.
+- 고루틴마다 callCtx(goid) 로 도구 안의 aiWait 가 알림 대상을 앎. 작업을 모르는 앱은 예전처럼 100초 기다렸다 ai_job 안내.
+- 시험: 합성 강의 12분 → 작업 번호 0.0초, 진행 알림 24번, 끝 알림 13초, tasks/result 로 결과. tasks/cancel → AI 일감도 취소됨.
+- Claude 앱(데스크톱·claude.ai)이 실제로 작업으로 부르는지는 mcp-log.txt 의 "작업으로 시작" 줄로 확인할 것.
 
 ## 2026-12-18 낮 강의노트 빠르게 + 취소 + 종류별 처리법 (PC 2.1.52) — 사용자: 20분 강의 처리에 영상보다 오래 걸림, 다른 대화창에서 시작한 일이 취소 안 됨, "매번 여기서 물어볼 수 없잖아"
 - 실제 기록(22분 슬라이드 강의, 오른쪽 아래 강사 얼굴 작은 창): 장면 고르기 11분(유튜브를 한 줄로 받음), 캡처 111장(얼굴 창 움직임 때문, 실제 31장), 장마다 Qwen-VL 8B 로 글자 읽기(장당 10초+).

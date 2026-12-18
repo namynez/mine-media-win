@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -558,6 +559,7 @@ type aiJobView struct {
 	Msg      string         `json:"msg"`
 	Result   map[string]any `json:"result"`
 	Error    string         `json:"error"`
+	Ver      int            `json:"ver"`
 }
 
 func aiGetJob(id string) (*aiJobView, error) {
@@ -599,12 +601,21 @@ func aiRun(kind string, args map[string]any, wait time.Duration) ([]any, error) 
 }
 
 func aiWait(id string, wait time.Duration) ([]any, error) {
+	c := curCtx()
+	if c != nil && c.long {
+		wait = 12 * time.Hour // 작업으로 돌고 있으면 끝날 때까지 (진행은 알림으로)
+	}
+	if c != nil {
+		c.jobID = id
+	}
 	deadline := time.Now().Add(wait)
+	ver, lastMsg := -1, ""
 	for {
-		j, err := aiGetJob(id)
+		j, err := aiWaitChange(id, ver, time.Until(deadline))
 		if err != nil {
 			return nil, err
 		}
+		ver = j.Ver
 		switch j.State {
 		case "done":
 			return aiFormat(j)
@@ -613,11 +624,58 @@ func aiWait(id string, wait time.Duration) ([]any, error) {
 		case "cancelled":
 			return nil, errors.New("이 일감은 취소됐습니다")
 		}
+		if c != nil && c.report != nil && j.Msg != lastMsg {
+			lastMsg = j.Msg
+			c.report(j.Msg, j.Progress*100)
+		}
 		if time.Now().After(deadline) {
 			return ok(fmt.Sprintf("아직 하는 중입니다: %s (%.0f%%). 잠시 뒤 ai_job(id=%q) 로 결과를 받으세요 (그만하려면 ai_cancel(id=%q)). (모델을 처음 쓰면 받느라 몇 분 걸릴 수 있음)", j.Msg, j.Progress*100, id, id))
 		}
-		time.Sleep(700 * time.Millisecond)
 	}
+}
+
+// AI 도우미가 그 일감의 상태가 바뀔 때만 답함 (옛 도우미면 0.7초 뒤 그냥 지금 상태)
+func aiWaitChange(id string, ver int, max time.Duration) (*aiJobView, error) {
+	sec := int(max.Seconds())
+	if sec > 25 {
+		sec = 25
+	}
+	if sec < 1 {
+		sec = 1
+	}
+	var j aiJobView
+	c := &http.Client{Timeout: time.Duration(sec+10) * time.Second}
+	resp, err := c.Get(fmt.Sprintf("%s/job/wait?id=%s&ver=%d&sec=%d", aiBase(), url.QueryEscape(id), ver, sec))
+	if err == nil && resp.StatusCode == 404 {
+		var e struct{ Error string }
+		json.NewDecoder(resp.Body).Decode(&e)
+		resp.Body.Close()
+		if e.Error != "not found" { // 일감이 없음
+			return nil, errors.New(e.Error)
+		}
+		resp = nil // 옛 도우미 (기다리기 기능 없음)
+	}
+	if err != nil || resp == nil {
+		time.Sleep(700 * time.Millisecond)
+		jj, err2 := aiGetJob(id)
+		if err2 != nil {
+			return nil, err2
+		}
+		return jj, nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		var e struct{ Error string }
+		json.NewDecoder(resp.Body).Decode(&e)
+		if e.Error == "" {
+			e.Error = resp.Status
+		}
+		return nil, errors.New(e.Error)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&j); err != nil {
+		return nil, err
+	}
+	return &j, nil
 }
 
 // 결과 → Claude 가 읽기 좋은 모양 (그림이 있으면 함께)

@@ -80,6 +80,9 @@ func toolList() []any {
 			ann["title"] = t.Title
 		}
 		d := map[string]any{"name": t.Name, "description": t.Desc, "inputSchema": schema, "annotations": ann}
+		if longTools[t.Name] && protoVer >= "2025-11-25" {
+			d["execution"] = map[string]any{"taskSupport": "optional"} // 오래 걸리면 작업으로 (끝나면 알림)
+		}
 		if t.Title != "" {
 			d["title"] = t.Title
 		}

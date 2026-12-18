@@ -54,6 +54,7 @@ JLOCK = threading.Lock()
 QUEUES = {"gpu": [], "light": []}  # 그래픽카드 일감 / 가벼운 일감(파일 저장 등)은 따로 줄 서서 서로 기다리지 않음
 QUEUE = QUEUES["gpu"]
 QCOND = threading.Condition()
+JCOND = threading.Condition()  # 일감 상태가 바뀌면 깨움 (/job/wait 가 기다림)
 LAST_ACTIVE = [time.time()]
 LIGHT_KINDS = {"notes", "probe", "frames", "organize_apply", "organize_undo", "organize_name"}
 
@@ -64,7 +65,7 @@ class Cancelled(Exception):
 
 def new_job(kind, args):
     j = {"id": uuid.uuid4().hex[:10], "kind": kind, "args": args, "state": "queued", "progress": 0.0, "msg": "기다리는 중",
-         "result": None, "error": None, "created": time.time(), "queue": "light" if kind in LIGHT_KINDS else "gpu"}
+         "result": None, "error": None, "created": time.time(), "queue": "light" if kind in LIGHT_KINDS else "gpu", "ver": 0}
     with JLOCK:
         JOBS[j["id"]] = j
         # 오래된 일감 기록 정리
@@ -81,12 +82,35 @@ def check_cancel(j):
         raise Cancelled()
 
 
+def touch(j):
+    """상태가 바뀜 → 기다리는 쪽(MCP)에 바로 알림"""
+    with JCOND:
+        j["ver"] = j.get("ver", 0) + 1
+        JCOND.notify_all()
+
+
 def prog(j, p, msg=None):
     check_cancel(j)
+    old = (round(j["progress"], 2), j["msg"])
     j["progress"] = max(0.0, min(1.0, p))
     if msg:
         j["msg"] = msg
     LAST_ACTIVE[0] = time.time()
+    if (round(j["progress"], 2), j["msg"]) != old:
+        touch(j)
+
+
+def job_wait(q):
+    """상태가 ver 보다 새로 바뀌거나 끝날 때까지 기다렸다가 답함 (최대 sec 초)"""
+    jj = JOBS.get(q.get("id", ""))
+    if not jj:
+        return 404, {"error": "그런 일감이 없습니다 (AI 도우미가 다시 켜졌을 수 있음)"}
+    ver = int(q.get("ver") or -1)
+    end = time.time() + max(1, min(60, int(q.get("sec") or 25)))
+    with JCOND:
+        while jj.get("ver", 0) <= ver and jj["state"] in ("queued", "running") and time.time() < end:
+            JCOND.wait(end - time.time())
+    return 200, {k: v for k, v in jj.items() if k not in ("args", "procs")}
 
 
 def cancel_jobs(which):
@@ -102,6 +126,7 @@ def cancel_jobs(which):
                     if jj in qq:
                         qq.remove(jj)
                 jj["state"], jj["msg"] = "cancelled", "취소됨"
+                touch(jj)
             for p in list(jj.get("procs") or []):
                 try:
                     p.kill()
@@ -128,6 +153,7 @@ def worker(qname="gpu"):
         if j.get("cancel"):
             continue
         j["state"], j["msg"], j["started"] = "running", "시작", time.time()
+        touch(j)
         LAST_ACTIVE[0] = time.time()
         try:
             fn = TASKS[j["kind"]]
@@ -144,6 +170,7 @@ def worker(qname="gpu"):
                 log("job", j["kind"], "error", repr(e), traceback.format_exc())
         finally:
             j.pop("procs", None)
+            touch(j)
             LAST_ACTIVE[0] = time.time()
 
 
@@ -1476,6 +1503,9 @@ class H(BaseHTTPRequestHandler):
                 loaded = list(LOADED)
             jobs = [{k: v for k, v in jj.items() if k not in ("args", "result", "procs")} for jj in list(JOBS.values())[-10:]]
             return self.send(200, {"version": VERSION, "fake": FAKE, "gpu": gpu_info() if not FAKE else {"device": "fake"}, "loaded": loaded, "jobs": jobs, "root": ROOT})
+        if path == "/job/wait":
+            code, obj = job_wait(q)
+            return self.send(code, obj)
         if path == "/job":
             jj = JOBS.get(q.get("id", ""))
             if not jj:
