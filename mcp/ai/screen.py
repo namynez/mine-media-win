@@ -410,7 +410,7 @@ class ScreenRec:
     def _open(self, enc):
         W, H = self.size
         cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "%dx%d" % (W, H),
-               "-framerate", "%g" % self.fps, "-i", "-"] + enc + ["-pix_fmt", "yuv420p", self.vpath]
+               "-framerate", "%g" % self.fps, "-i", "-"] + enc + PLAY_SAFE + [self.vpath]
         self._elog = open(os.path.join(self.dir, "_ffmpeg.log"), "ab")
         return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self._elog, creationflags=NOWIN)
 
@@ -515,6 +515,7 @@ def rec_finish(rec, out, segs):
     cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", rec.vpath]
     if has_a:
         cmd += ["-i", rec.apath]
+    enc_i = 0
     if all(abs(sp - 1) < 1e-3 for _, sp in segs):
         cmd += ["-map", "0:v"] + (["-map", "1:a", "-c:a", "aac", "-b:a", "192k"] if has_a else []) + ["-c:v", "copy", "-movflags", "+faststart", out]
     else:
@@ -528,10 +529,12 @@ def rec_finish(rec, out, segs):
                 ins += "[a%d]" % i
         fc.append("%sconcat=n=%d:v=1:a=%d[v]%s" % (ins, len(segs), 1 if has_a else 0, "[a]" if has_a else ""))
         cmd += ["-filter_complex", ";".join(fc), "-map", "[v]"] + (["-map", "[a]", "-c:a", "aac", "-b:a", "192k"] if has_a else [])
-        cmd += video_encoder() + ["-r", "30", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out]
+        enc_i = len(cmd)
+        cmd += video_encoder() + ["-r", "30"] + PLAY_SAFE + ["-movflags", "+faststart", out]
     p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=6 * 3600, creationflags=NOWIN)
-    if p.returncode != 0 and "nvenc" in " ".join(cmd):
-        cmd = [c if c != "h264_nvenc" else "libx264" for c in cmd]
+    if p.returncode != 0 and enc_i and "nvenc" in " ".join(cmd):
+        n = len(video_encoder())
+        cmd = cmd[:enc_i] + X264_ENC + cmd[enc_i + n:]
         p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=6 * 3600, creationflags=NOWIN)
     if p.returncode != 0:
         raise RuntimeError("녹화 파일 만들기 실패: " + p.stderr[-400:])

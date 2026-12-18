@@ -258,7 +258,7 @@ def render_tracked(j, src, data, out_path):
                 "-ss", "%.2f" % s, "-t", "%.2f" % (e - s), "-i", src, "-map", "0:v", "-map", "1:a?", "-c:a", "aac", "-shortest"]
     venc = ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "23"] if device() == "cuda" and not FAKE else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
     pd = job_proc(j, subprocess.Popen(dec, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NOWIN))
-    pe = job_proc(j, subprocess.Popen(enc_base + venc + ["-pix_fmt", "yuv420p", out_path], stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN))
+    pe = job_proc(j, subprocess.Popen(enc_base + venc + PLAY_SAFE + [out_path], stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN))
     cols = [(255, 200, 0), (80, 200, 255), (255, 90, 120), (120, 230, 120), (200, 140, 255), (255, 160, 60)]
     n, i, total = w * h * 3, 0, max(1, int((e - s) * fps))
     font = ui_font(max(14, h // 40))

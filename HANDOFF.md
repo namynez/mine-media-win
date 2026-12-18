@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.61 (생성 편집 오류 고침·사진 편집 결과 자동으로 보기) · PC 리모컨 1.2.4 · 트레이 1.1.2
+- PC 묶음 2.1.62 (편집 영상이 윈도우 기본 플레이어에서 열리게·생성 편집 오류·사진 결과 자동 보기) · PC 리모컨 1.2.4 · 트레이 1.1.2
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,10 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-18 저녁 편집 영상 재생 안 됨 (PC 2.1.62) — 사용자: "영상편집된 파일을 윈도우 기본 미디어플레이어로 재생하려니까 재생이 안되"
+- 원인: video_edit 마지막 인코딩에 pix_fmt 가 없어 제목·자막(RGBA)을 얹으면 ffmpeg 이 yuv444p → "High 4:4:4 Predictive" (윈도우 미디어 플레이어·Media Foundation 이 못 엶). 시험 출력에서 확인.
+- edit.py PLAY_SAFE(-pix_fmt yuv420p -profile:v high -tag:v avc1) + 소리 2채널, 녹화(screen.py)·추적 영상(track.py)도 같게. 녹화 마무리의 NVENC 실패 시 x264 로 바꿀 때 옵션 통째로 바꾸게 고침.
 
 ## 2026-12-18 저녁 사진 편집 결과 자동으로 보기 (PC 2.1.61) — 사용자: "이미지 편집이 끝나면 자동으로 마인이미지뷰어로 보여주면 안될까?"
 - mcp/zz_autoshow.go: photo_edit·upscale·restore·cutout·erase·genedit·rotate(+ai_job 결과)가 끝나면 결과 사진(path 등, 이미지 확장자만)을 MineImageViewer 에 띄움. show=false 로 끔.

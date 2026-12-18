@@ -5,6 +5,12 @@
 _ENC = [None]
 
 
+# 어디서나 열리게: 4:2:0 8비트 H.264 High (윈도우 미디어 플레이어·휴대폰·TV). 글자·그림을 얹으면 ffmpeg 이 4:4:4 를 골라
+# "High 4:4:4" 로 만들어 버리는데, 그건 윈도우 기본 플레이어가 못 엶 → 늘 yuv420p 로 고정.
+PLAY_SAFE = ["-pix_fmt", "yuv420p", "-profile:v", "high", "-tag:v", "avc1"]
+X264_ENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"]
+
+
 def video_encoder():
     """그래픽카드 인코더(NVENC)가 되면 그것, 아니면 x264"""
     if _ENC[0]:
@@ -355,7 +361,7 @@ def task_render(j, a):
     enc = video_encoder() if not preview else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "26"]
     tmp_out = out + ".part.mp4"
     run_ff(args + gargs + ["-map", "[%s]" % vlast, "-map", "[aout]", "-t", "%.3f" % total] + enc +
-           ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", tmp_out], j, total, "합치는 중")
+           PLAY_SAFE + ["-c:a", "aac", "-b:a", "192k", "-ac", "2", "-movflags", "+faststart", tmp_out], j, total, "합치는 중")
     os.replace(tmp_out, out)
     shutil.rmtree(work, ignore_errors=True)
     return {"path": out, "duration": fmt_t(total), "size": "%dx%d" % (W, H), "narration_lines": len(narr), "srt": srt_path,
