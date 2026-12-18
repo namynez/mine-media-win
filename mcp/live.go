@@ -94,7 +94,7 @@ func tdSource(video, kind string, h int) (src, title, vid string, live bool, err
 	return
 }
 
-// PC 영상 경로 (path 또는 내 동영상 lv:…). 남의 유튜브 영상은 파일로 만들지 않음.
+// PC 영상 경로 (path, 내 동영상 lv:…, 또는 TubeDeck 보관함에 받아 둔 유튜브 영상).
 func localVideo(path, video string) (string, error) {
 	if path != "" {
 		ap, err := absPath(path)
@@ -117,7 +117,10 @@ func localVideo(path, video string) (string, error) {
 		return r.Path, nil
 	}
 	if video != "" {
-		return "", errors.New("유튜브 영상은 파일로 편집하지 않습니다 (PC에 있는 영상만). 유튜브 영상에 해설을 얹어 보려면 td_narrate 를 쓰세요")
+		if p := offlinePath(video); p != "" { // TubeDeck 보관함에 받아 둔 영상
+			return p, nil
+		}
+		return "", errors.New("이 유튜브 영상은 아직 받아 두지 않았습니다. video_download 로 먼저 받으면 편집할 수 있습니다 (해설만 얹어 보려면 td_narrate)")
 	}
 	return "", errors.New("path(PC 영상 파일) 또는 video('lv:…' 내 동영상)가 필요합니다")
 }
@@ -493,10 +496,10 @@ func init() {
 	reg(&tool{Name: "video_edit", Title: "PC 영상 편집 (자르기·이어 붙이기·제목·나레이션·자막·배경음악)",
 		Desc: "PC 영상(내가 찍은·녹화한 것)을 편집안대로 새 파일로 만듦 (원본은 그대로, 기본 동영상\\MineMedia 편집). " +
 			"순서: video_info·video_frames·media_transcribe·media_find 로 내용 파악 → 편집안과 해설 대본을 사용자에게 보여 주고 고침 → preview=true 로 빠른 시사본 → 최종. " +
-			"clips: [{path 또는 video('lv:…'), start, end(초 또는 m:ss), volume(1), mute, speed, say(이 장면에서 읽을 해설), say_at(장면 안 몇 초 뒤)}] · " +
+			"clips: [{path 또는 video('lv:…' 또는 받아 둔 유튜브 영상 ID), start, end(초 또는 m:ss), volume(1), mute, speed, say(이 장면에서 읽을 해설), say_at(장면 안 몇 초 뒤)}] · " +
 			"intro/outro: {text, sub, seconds, say} · narration: [{at(결과 영상 기준), text}] · voice·lang·speed(해설 음성) · subtitles: burn(기본)|srt|none · " +
 			"transition: fade(기본)|cut · bgm: {path(사용자 음악), volume(0.12)} · duck(해설 동안 원래 소리, 0.25) · size(1920x1080) · fps(30). " +
-			"유튜브 영상은 파일로 만들지 않음 (td_narrate 로 얹어 보기). 끝나면 show=true 면 TubeDeck 으로 틂.",
+			"유튜브 영상은 video_download 로 받아 둔 것만 video=영상ID 로 (하이라이트·요약본). 끝나면 show=true 면 TubeDeck 으로 틂.",
 		Props: []prop{{Name: "clips", Type: "array", Items: map[string]any{"type": "object"}}, {Name: "intro", Type: "object"}, {Name: "outro", Type: "object"},
 			{Name: "narration", Type: "array", Items: map[string]any{"type": "object"}}, {Name: "voice", Type: "string"}, {Name: "lang", Type: "string"}, {Name: "speed", Type: "number"},
 			{Name: "subtitles", Type: "string", Enum: []string{"burn", "srt", "none"}}, {Name: "transition", Type: "string", Enum: []string{"fade", "cut"}}, {Name: "fade", Type: "number"},

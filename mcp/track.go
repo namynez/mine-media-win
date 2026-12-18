@@ -16,7 +16,7 @@ func init() {
 	reg(&tool{Name: "video_track", Title: "녹화 영상에서 대상 추적·표시",
 		Desc: "유튜브·내 동영상·PC 영상에서 글로 말한 대상(사물·사람·동물…)을 찾아 같은 번호로 계속 따라감(SAM 3, 이 PC 그래픽카드). " +
 			"결과: 대상 목록(번호·나온 시간) + 대상마다 상자를 그린 모아 보기. show=true 면 TubeDeck 재생 화면 위에 상자·윤곽이 재생 위치에 맞춰 따라다님(ids 로 고른 번호만). " +
-			"PC 영상 파일은 render=true 로 표시가 그려진 새 영상(동영상\\MineMedia 추적)도 만듦 (유튜브 영상은 파일로 저장하지 않음). " +
+			"PC 영상 파일은 render=true 로 표시가 그려진 새 영상(동영상\\MineMedia 추적)도 만듦 (유튜브 영상은 video_download 로 받아 둔 것만). " +
 			"prompts 는 영어 짧은 말 ('person in red shirt', 'soccer ball', 'white car'). 특정 인물은 옷·특징으로. 시간: 영상 1분당 대략 10~30초(추정) — start·end 로 줄일 것. 생방송·다른 창은 window_track.",
 		Props: []prop{{Name: "video", Type: "string", Desc: "유튜브 영상 ID·주소 (비우면 TubeDeck 에서 지금 보는 것)"}, {Name: "path", Type: "string", Desc: "PC 영상 파일. " + pathHint},
 			{Name: "prompts", Type: "array", Desc: "추적할 대상 (영어)", Items: map[string]any{"type": "string"}},
@@ -51,8 +51,8 @@ func init() {
 			}
 			args := map[string]any{"src": vsrc, "prompts": ps, "start": a.str("start"), "end": a.str("end"), "fps": a.num("fps", 6)}
 			if a.bool("render") {
-				if a.str("path") == "" {
-					return nil, fmt.Errorf("유튜브 영상은 파일로 저장하지 않습니다 (show=true 로 TubeDeck 위에 표시하세요)")
+				if !filepath.IsAbs(vsrc) {
+					return nil, fmt.Errorf("받아 두지 않은 유튜브 영상은 파일로 만들지 않습니다 (video_download 로 먼저 받거나 show=true 로 TubeDeck 위에 표시)")
 				}
 				dir := filepath.Join(userDir("동영상"), "MineMedia 추적")
 				args["render_to"] = filepath.Join(dir, fmt.Sprintf("%s_추적_%s.mp4", title, time.Now().Format("0102_150405")))

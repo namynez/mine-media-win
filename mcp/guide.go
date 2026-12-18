@@ -17,7 +17,7 @@ import (
 )
 
 const guideCommon = `[공통 원칙 — 모든 영상]
-0. 작업 흐름 (Claude 가 계속 지휘, 연습 먼저): 사용자의 요청·방법 → 훑어보기(video_survey) → 설정 정하기(이 안내·사용자 규칙·media_log 참고)
+0. 작업 흐름 (Claude 가 계속 지휘, 연습 먼저): 사용자의 요청·방법 → (유튜브 영상을 여러 번 훑거나 잘라 쓸 일이면 video_download 로 먼저 받기) → 훑어보기(video_survey) → 설정 정하기(이 안내·사용자 규칙·media_log 참고)
    → 연습(sample: 영상 곳곳 짧은 구간) → 결과의 quality 경고·모아 보기를 직접 보고 "쓸 만한가" 판단 → 아니면 설정을 고쳐 다시 연습 (몇 번이든)
    → 괜찮으면 본 실행 예상 시간을 알리고 실행 → 하는 중 ai_job(peek)로 엿보고 ai_job(tune)으로 바로잡기 → 결과 확인 → 필요하면 같은 run 으로 단계만 다시 → 잘 된 설정 남기기.
    자료가 적절한지 판단하지 않고 다음 단계(노트 쓰기·편집)로 넘어가지 않음.
@@ -46,9 +46,11 @@ var guideTopics = map[string]string{
 - 박힌 자막 전체 대사: video_recipe [track_text(화면 아래 자막 region, every 1)] — 받아 적기보다 정확. 장면 나누기는 frames(mode=scene).
 - 전체 장면 OCR·전체 프레임 분석은 하지 않음 (느리고 쓸모 적음).`,
 	"sports": `[스포츠]
-- 하이라이트 만들기: 연습(sample)으로 [sounds(Cheering·Applause) + track_text(점수판) + frames(scene)] → 고른 장면이 진짜 득점·명장면인지 모아 보기로 확인, 기준 조정 → 본 실행 → 구간 목록을 사용자에게 보여 주고 확정 → PC 파일이면 video_edit 로 이어 붙임.
-- 득점·하이라이트: media_sounds(Applause·Cheering·Crowd) 로 함성 구간 → td_frame 으로 점수판 확인. 해설 말은 td_transcript/media_transcribe.
-- 경기 흐름 전체: video_survey 로 점수판 영역(fixed_regions) → video_recipe [track_text(점수판 region, every 2) + sounds(Cheering)] → 점수가 바뀐 시각과 함성이 겹치는 곳이 득점.
+- 하이라이트·요약본(골 장면만 등): ① video_download 로 먼저 받아 둠 (여러 번 훑고 정확히 자르기 위해) ② video_survey 로 점수판 위치(fixed_regions)·장면 전환·함성 확인
+  ③ 연습(sample) video_recipe [track_text(점수판 region, every 2) + sounds(Cheering·Applause·Crowd) + transcribe(해설 "골"·"Goal" 등)] → 모아 보기로 진짜 득점인지 직접 판단, 기준 조정
+  ④ 본 실행 → 점수가 바뀐 시각 기준으로 앞 20~30초(빌드업)·뒤 10~15초(세리머니·리플레이 일부) 구간 → 사용자에게 구간 목록(시각·점수·한 줄 설명) 보여 주고 확정
+  ⑤ video_edit(clips=[{video:영상ID,start,end}], 장면 제목 intro·자막 선택, preview=true 로 시사본 → 최종). 골 외 명장면은 함성+해설 흥분(sounds·transcribe)으로 후보를 더함.
+- 득점 시각만: 점수판이 바뀐 곳이 가장 믿을 만함(리플레이는 점수가 안 바뀜). 함성만으로는 슈팅·반칙도 섞임.
 - 생중계 알림: live_watch(sound 함성 + text 점수판 낱말) — 다 보면 stop.`,
 	"news": `[뉴스·다큐·인터뷰·팟캐스트]
 - 말이 핵심: td_transcript → 없으면 media_transcribe. 화면은 자막 띠·자료 화면만 td_frame 으로 몇 장.

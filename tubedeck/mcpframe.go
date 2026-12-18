@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -175,6 +176,20 @@ func registerMCPSrc(mux *http.ServeMux) {
 			http.Error(w, "bad id", 400)
 			return
 		}
+		if fp := offlineFilePath(id); fp != "" { // 보관(오프라인 저장)해 둔 파일이 있으면 그걸로 분석 — 빠르고 정확
+			t := ""
+			offMu.Lock()
+			if it := offItems[id]; it != nil {
+				t = it.Title
+			}
+			offMu.Unlock()
+			writeJSON(w, map[string]any{"path": fp, "title": t, "offline": true})
+			return
+		}
+		if q.Get("kind") == "file" {
+			writeErr(w, 404, errors.New("보관해 둔 파일이 없습니다 (video_download 로 먼저 받으세요)"))
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 		defer cancel()
 		res, err := getResolved(ctx, id, false)
@@ -262,4 +277,75 @@ func liveVariant(fs []ytFormat, maxH int) string {
 		return best.URL
 	}
 	return best.ManifestURL
+}
+
+// 보관이 끝난 mp4 경로 (없으면 "")
+func offlineFilePath(id string) string {
+	offMu.Lock()
+	defer offMu.Unlock()
+	offLoad()
+	if it := offItems[id]; it != nil && it.Status == "done" && fileExists(offFile(id)) {
+		return offFile(id)
+	}
+	return ""
+}
+
+// POST /api/mcp/offline {id, quality}: 분석·편집용으로 보관 목록에 넣음 (제목은 TubeDeck 이 찾음)
+// GET  /api/mcp/offline?id=: 그 영상의 보관 상태
+func registerMCPOffline(mux *http.ServeMux) {
+	mux.HandleFunc("/api/mcp/offline", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			var b struct {
+				ID      string
+				Quality int
+			}
+			if json.NewDecoder(r.Body).Decode(&b) != nil || !validID(b.ID) {
+				http.Error(w, "bad", 400)
+				return
+			}
+			title, ch, dur := "", "", ""
+			ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+			if res, err := getResolved(ctx, b.ID, false); err == nil {
+				if res.info.IsLive {
+					cancel()
+					writeErr(w, 400, errors.New("생방송은 보관할 수 없습니다"))
+					return
+				}
+				title, ch = res.info.Title, res.info.Channel
+				if d := int(res.info.Duration); d > 0 {
+					dur = fmt.Sprintf("%d:%02d", d/60, d%60)
+					if d >= 3600 {
+						dur = fmt.Sprintf("%d:%02d:%02d", d/3600, d/60%60, d%60)
+					}
+				}
+			}
+			cancel()
+			offMu.Lock()
+			offLoad()
+			if it := offItems[b.ID]; it == nil || it.Status == "error" {
+				offItems[b.ID] = &OffItem{ID: b.ID, Title: title, Channel: ch, Duration: dur, Status: "queued", At: time.Now().UnixNano(), Q: offQ(b.Quality)}
+				offSaveLocked()
+			}
+			offMu.Unlock()
+			go saveOffThumb(b.ID, "https://i.ytimg.com/vi/"+b.ID+"/hqdefault.jpg")
+			select {
+			case offWake <- struct{}{}:
+			default:
+			}
+			w.WriteHeader(204)
+			return
+		}
+		id := r.URL.Query().Get("id")
+		offMu.Lock()
+		offLoad()
+		out := map[string]any{"status": "none", "wait": offWaitReason()}
+		if it := offItems[id]; it != nil {
+			out = map[string]any{"status": it.Status, "progress": it.Progress, "size": it.Size, "height": it.Height, "err": it.Err, "title": it.Title, "wait": offWaitReason()}
+			if it.Status == "done" && fileExists(offFile(id)) {
+				out["path"] = offFile(id)
+			}
+		}
+		offMu.Unlock()
+		writeJSON(w, out)
+	})
 }

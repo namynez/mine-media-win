@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.57 (연습 먼저·품질 점검·하는 중 엿보기·설정 바꾸기·단계별 이어 하기) · PC 리모컨 1.2.4 · 트레이 1.1.0
+- PC 묶음 2.1.58 (분석용 받아 두기·받아 둔 유튜브로 하이라이트·요약본) · PC 리모컨 1.2.4 · 트레이 1.1.0
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,12 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-18 오후 받아 두고 분석·하이라이트 (PC 2.1.58) — 사용자: "요약본 영상도 새로 만들 수 있지? 축구는 골 장면만 모아 본다거나", "파일로 가지고 있으면 분석이 더 용이한가? 그렇다면 다운받아서 진행해도 상관없다. 결과물만 좋다면"
+- 유튜브 영상 파일 만들기 금지 규칙을 풂: TubeDeck 보관함(오프라인 저장)에 받은 것만 분석·편집에 씀. 음악 파일 내보내기 금지는 그대로.
+- TubeDeck: /api/mcp/src 가 보관이 끝난 mp4 가 있으면 그 경로를 줌(모든 분석 도구 자동), kind=file 은 보관본만. /api/mcp/offline POST{id,quality}(제목·길이는 TubeDeck 이 찾음, 생방송 거절)·GET?id= 상태.
+- MCP video_download(video·quality·action save|status·wait, 작업(task)·진행 알림) · video_edit clips 에 video=받아 둔 영상ID · video_track render 도 받아 둔 영상이면 됨.
+- 안내: 공통 0 에 "여러 번 훑거나 잘라 쓸 일이면 먼저 받기", sports 하이라이트 흐름(받기 → survey → 연습 [점수판 track_text + 함성 + 해설] → 득점 시각 기준 앞 20~30초·뒤 10~15초 → 목록 확정 → video_edit 시사본 → 최종).
 
 ## 2026-12-18 오후 Claude 가 계속 지휘 + 연습 먼저 (PC 2.1.57) — 사용자: "훑어보기로 피드백해서 셋팅하고 다시 지시하는 식으로 Claude 가 계속 참견", "샘플을 먼저 만들고 분석해서 계속할지 손볼지 중간에 조율", "강의노트도 자료가 적절한지 반드시 판단하고 진행, 연습 충분히 하고 본게임"
 - 서버 안내(serverInstructions) 첫 항목을 작업 흐름으로: media_guide → video_survey → 연습(sample) → quality·모아 보기로 판단 → 고쳐 다시 연습 → 본 실행(예상 시간) → peek·tune → 확인 → 남기기. 안내 공통 원칙 0 도 같게.
