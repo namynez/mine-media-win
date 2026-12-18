@@ -115,10 +115,7 @@ func recOpen(want string) {
 	recB.Lock()
 	busy := recB.s.Phase == "rec" || recB.s.Phase == "finishing" || recB.s.Phase == "starting"
 	if !busy {
-		sp := recB.s.Speed
-		if sp == 0 {
-			sp = 1
-		}
+		sp := 1.0 // 배속은 새 녹화마다 1배로 (사이트 배속은 영상마다 다름)
 		nw, nc := recB.s.NoWait, recB.s.NoCrop
 		recB.s = recState{Phase: "load", Speed: sp, Want: want, Sel: -1, NoWait: nw, NoCrop: nc}
 	}
@@ -311,8 +308,8 @@ func recAct(act string) {
 		go recLoadWins()
 	case act == "again":
 		recB.Lock()
-		sp, nw, nc := recB.s.Speed, recB.s.NoWait, recB.s.NoCrop
-		recB.s = recState{Phase: "load", Speed: sp, Sel: -1, NoWait: nw, NoCrop: nc}
+		nw, nc := recB.s.NoWait, recB.s.NoCrop
+		recB.s = recState{Phase: "load", Speed: 1, Sel: -1, NoWait: nw, NoCrop: nc}
 		recB.Unlock()
 		guiRecUpdate()
 		go recLoadWins()
