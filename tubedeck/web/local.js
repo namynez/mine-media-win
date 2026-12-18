@@ -182,7 +182,6 @@ const LV = {
     v.querySelector('.rv').onclick = () => this.op(x, 'reveal');
     v.querySelector('.ls').onclick = () => go('#/local');
     this.curItem = x;
-    this.renderSide();
     if (this.cur !== x.id || !p.info || p.$('.err').classList.contains('on')) {
       if (this.cur && this.cur !== x.id) this.savePos();
       this.cur = x.id;
@@ -190,6 +189,7 @@ const LV = {
       if (start > 0 && q.get('t') === null) p.toastIn('이어서 재생: ' + fmtTime(start) + '부터', 3000);
       p.load({ id: x.id, title: x.name.replace(/\.[^.]+$/, ''), thumb: this.thumb(x.id) }, { start });
     }
+    this.renderSide();   // 지금 재생하는 것(cur)을 정한 뒤에 그려야 표시가 맞음
     p.el.focus({ preventScroll: true });
     clearInterval(this.saveT);
     this.saveT = setInterval(() => this.savePos(), 8000);
@@ -206,11 +206,15 @@ const LV = {
     const v = this.view; if (!v || !v.isConnected) return;
     const side = v.querySelector('.tvSide'); side.innerHTML = '';
     const items = this.ctx.map(s => this.item(s)).filter(Boolean);
-    side.appendChild(h(`<div class="tvSG">재생 순서 · ${items.length}개</div>`));
+    const head = h(`<div class="tvSG lvSG"><span>재생 순서 · ${items.length}개</span>${items.length > 1 ? '<button class="lvClr" title="지금 재생 중인 것만 남기고 비우기">비우기</button>' : ''}</div>`);
+    const clr = head.querySelector('.lvClr');
+    if (clr) clr.onclick = () => { this.ctx = this.cur ? [this.short(this.cur)] : []; this.renderSide(); };
+    side.appendChild(head);
     items.forEach(y => {
       const p = y.dur && y.pos ? Math.min(1, y.pos / y.dur) : 0;
-      const r = h(`<div class="tvRow lvRow${y.id === this.cur ? ' on' : ''}"><div class="lvT"><img loading="lazy" src="${this.thumb(y.id)}" onerror="this.style.visibility='hidden'">${p > 0.01 ? `<i style="width:${p * 100}%"></i>` : ''}</div><div><b>${esc(y.name.replace(/\.[^.]+$/, ''))}</b><span>${esc([y.dur ? fmtTime(y.dur) : '', y.watched ? '다 봄' : ''].filter(Boolean).join(' · '))}</span></div></div>`);
+      const r = h(`<div class="tvRow lvRow${y.id === this.cur ? ' on' : ''}"><div class="lvT"><img loading="lazy" src="${this.thumb(y.id)}" onerror="this.style.visibility='hidden'">${p > 0.01 ? `<i style="width:${p * 100}%"></i>` : ''}</div><div><b>${esc(y.name.replace(/\.[^.]+$/, ''))}</b><span>${esc([y.dur ? fmtTime(y.dur) : '', y.watched ? '다 봄' : ''].filter(Boolean).join(' · '))}</span></div><button class="lvDel" title="재생 순서에서 빼기 (파일은 그대로)">${ic('close', 'sm')}</button></div>`);
       r.onclick = () => this.open(y.id);
+      r.querySelector('.lvDel').onclick = (e) => { e.stopPropagation(); this.unqueue(y.id); };
       side.appendChild(r);
     });
     requestAnimationFrame(() => { const on = side.querySelector('.tvRow.on'); if (on) on.scrollIntoView({ block: 'nearest' }); });
@@ -221,6 +225,16 @@ const LV = {
     const d = p.duration();
     API.send('/api/local/item', { ID: this.cur, Op: 'pos', Pos: t, Dur: d }).catch(() => { });
     const x = this.item(this.cur); if (x) { x.pos = t; if (d && t > d * 0.95) { x.watched = true; x.pos = 0; } }
+  },
+  unqueue(id) {
+    // 재생 순서에서만 뺌 (파일·내 동영상 목록은 그대로). 지금 재생 중인 걸 빼면 다음 것으로
+    const sid = this.short(id), i = this.ctx.indexOf(sid);
+    if (i < 0) return;
+    const playing = this.cur && this.short(this.cur) === sid;
+    this.ctx.splice(i, 1);
+    if (playing && this.ctx.length) { this.savePos(); this.open(this.ctx[Math.min(i, this.ctx.length - 1)]); return; }
+    if (playing) this.player && this.player.toastIn('재생 순서가 비었습니다 (지금 영상은 계속 재생)', 2000);
+    this.renderSide();
   },
   step(dir) {
     const i = this.ctx.indexOf(this.short(this.cur));
@@ -282,6 +296,13 @@ const LV = {
           ids.slice(0, 9).forEach((id, k) => { const x = this.item(id); if (x) Deck.add(this.asItem(x), true, k === 0 ? target.at : undefined); });
           return;
         }
+        if (target.kind === 'queue' && this.view && this.view.isConnected && this.cur) {   // 재생 중이면 재생 순서 끝에 쌓음
+          const add = ids.map(id => this.short(id)).filter(id => !this.ctx.includes(id));
+          this.ctx.push(...add);
+          this.renderSide();
+          toast(add.length ? `재생 순서에 ${add.length}개를 더했습니다` : '이미 재생 순서에 있습니다');
+          return;
+        }
         this.open(ids[0], { ctx: ids });
         return;
       }
@@ -298,11 +319,12 @@ const LV = {
     const tile = e.target.closest && e.target.closest('.tileBox');
     if (tile && location.hash.startsWith('#/deck')) return { kind: 'deck', at: +tile.dataset.i };
     if (location.hash.startsWith('#/local')) return { kind: 'lib' };
+    if (location.hash.startsWith('#/lv/') && LV.cur) return { kind: 'queue' };
     return { kind: 'play' };
   };
   const show = (t) => {
     if (!ov) { ov = h(`<div class="lvOverlay"><div>${ic('library')}<b></b><span></span></div></div>`); document.body.appendChild(ov); }
-    ov.querySelector('b').textContent = t.kind === 'lib' ? '놓으면 내 동영상에 추가' : t.kind === 'deck' ? '놓으면 이 칸에서 재생' : '놓으면 바로 재생';
+    ov.querySelector('b').textContent = t.kind === 'lib' ? '놓으면 내 동영상에 추가' : t.kind === 'deck' ? '놓으면 이 칸에서 재생' : t.kind === 'queue' ? '놓으면 재생 순서 끝에 추가' : '놓으면 바로 재생';
     ov.querySelector('span').textContent = t.kind === 'lib' ? '폴더를 놓으면 보관 폴더로 등록돼요' : 'MP4·MKV·AVI·WMV 등 · 폴더도 됩니다';
     ov.classList.add('on');
   };
