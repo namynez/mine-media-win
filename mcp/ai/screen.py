@@ -441,6 +441,7 @@ class ScreenRec:
         # 영상 부분만 남기기: 녹화하는 동안 작은 칸마다 바뀐 횟수를 세어, 끝날 때 늘 바뀌던 네모만 잘라 냄
         self.autocrop = bool(o.get("crop_auto"))
         self._heat, self._hprev, self._hn, self._hlast = None, None, 0, 0.0
+        self._lastwh, self._scale, self.resized = None, None, False
         self.last_put, self.last_loud = time.time(), 0.0
         self.created = time.time()
         threading.Thread(target=self._writer, daemon=True).start()
@@ -481,6 +482,9 @@ class ScreenRec:
         import numpy as np
         import cv2
         if not self.autocrop or self._heat is None or self._hn < 15 or not self.size:
+            return None
+        if self.resized:  # 녹화 중에 창 크기가 바뀌면 영상 자리가 움직여 잘못 자를 수 있음 → 창 전체
+            log("창 크기가 바뀌어 영상 부분만 남기기를 하지 않음")
             return None
         m = (self._heat >= max(3, self._hn * 0.08)).astype(np.uint8)
         m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
@@ -557,8 +561,21 @@ class ScreenRec:
             self.size = (max(2, int(w * s) // 2 * 2), max(2, int(h * s) // 2 * 2))
         W, H = self.size
         if (w, h) != (W, H):
-            fr = cv2.resize(bgra, (W, H), interpolation=cv2.INTER_AREA)
+            sw = W / float(w)
+            if self.t0 and (self._lastwh is not None and (w, h) != self._lastwh) and abs(sw - (self._scale or sw)) > 0.02:
+                self.resized = True  # 녹화 중에 창 크기가 바뀜
+            self._lastwh = (w, h)
+            s2 = min(W / float(w), H / float(h))  # 비율을 지켜 줄이고 남는 곳은 검게 (늘이거나 자르지 않음)
+            nw, nh = max(2, int(w * s2)), max(2, int(h * s2))
+            fr = np.zeros((H, W, 4), np.uint8)
+            x0, y0 = (W - nw) // 2, (H - nh) // 2
+            fr[y0:y0 + nh, x0:x0 + nw] = cv2.resize(bgra, (nw, nh), interpolation=cv2.INTER_AREA)
+            if self._scale is None:
+                self._scale = sw
         else:
+            if self.t0 and self._lastwh is not None and (w, h) != self._lastwh:
+                self.resized = True
+            self._lastwh = (w, h)
             fr = np.array(bgra, copy=True, order="C")
         if self.armed or self.follow or self.end_after:
             self._motion(fr)

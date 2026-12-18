@@ -1178,6 +1178,8 @@ class Watch:
                     segs = [(rec.rec_time(w0), sp) for w0, _, sp in self.spd]
                     out = self.record_to or os.path.join(self.out_dir, "녹화.mp4")
                     self.video_path = rec_finish(rec, out, segs)
+                    if rec.resized and rec.autocrop:
+                        self.rec_note = ((getattr(self, "rec_note", None) or "") + " · 창 크기가 바뀌어 창 전체를 남김").strip(" ·")
                 except Exception as e:
                     self.rec_err = friendly(e)
                     log("녹화 마무리 실패", repr(e), traceback.format_exc())
