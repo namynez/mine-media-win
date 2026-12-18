@@ -391,9 +391,31 @@ class ScreenRec:
         self.done = threading.Event()
         self.wav, self.asamp = None, 0
         self.hwnd = o.get("hwnd")
+        # 재생을 기다렸다가 시작: 그 프로그램 소리가 나거나 화면이 영상처럼 계속 바뀌면 그때부터 담음
+        self.armed = bool(o.get("wait_play"))
+        self._mprev, self._mhits = None, []
         self.last_put, self.last_loud = time.time(), 0.0
         self.created = time.time()
         threading.Thread(target=self._writer, daemon=True).start()
+
+    def trigger(self, why):
+        if self.armed:
+            self.armed = False
+            log("녹화 시작 신호:", why)
+
+    def _motion(self, fr):
+        """작게 줄여 앞 장면과 비교 — 화면의 넓은 부분이 1초에 6번 넘게 바뀌면 재생 중"""
+        import numpy as np
+        import cv2
+        g = cv2.cvtColor(cv2.resize(fr, (64, 36), interpolation=cv2.INTER_AREA), cv2.COLOR_BGRA2GRAY)
+        if self._mprev is not None:
+            ch = float((cv2.absdiff(g, self._mprev) > 12).mean())
+            now = time.time()
+            if ch > 0.03:
+                self._mhits = [x for x in self._mhits if now - x < 1.0] + [now]
+                if len(self._mhits) >= 6:
+                    self.trigger("화면이 계속 바뀜")
+        self._mprev = g
 
     def warn(self):
         """녹화 화면이 멈췄는지: 최소화됐거나, 소리는 나는데 화면이 오래 안 바뀜(완전히 가려져 브라우저가 안 그림 등)"""
@@ -419,6 +441,8 @@ class ScreenRec:
             fr = cv2.resize(bgra, (W, H), interpolation=cv2.INTER_AREA)
         else:
             fr = np.array(bgra, copy=True, order="C")
+        if self.armed:
+            self._motion(fr)
         with self.lock:
             self.latest = fr
 
@@ -431,9 +455,9 @@ class ScreenRec:
 
     def _writer(self):
         try:
-            while not self.closed and self.latest is None:
+            while not self.closed and (self.latest is None or self.armed):
                 time.sleep(0.02)
-            if self.latest is None:
+            if self.latest is None or self.armed:
                 return
             enc = video_encoder()
             self.proc = self._open(enc)
@@ -474,9 +498,11 @@ class ScreenRec:
             self.done.set()
 
     def audio(self, x2):
+        import numpy as np
+        if self.armed and len(x2) and float(np.abs(x2).mean()) > 0.004:
+            self.trigger("소리가 남")
         if self.t0 is None or self.closed:
             return
-        import numpy as np
         import soundfile as sf
         with self.alock:
             if self.wav is None:
@@ -520,6 +546,8 @@ def _atempo(t):
 
 def rec_finish(rec, out, segs):
     """녹화 조각 → 결과 mp4. segs: [(녹화 시작부터 초, 그때 배속)] — 배속을 1 로 되돌림"""
+    if rec and rec.armed:
+        raise RuntimeError("영상 재생이 시작되지 않아 녹화하지 않았습니다")
     if not rec or not rec.frames or not os.path.exists(rec.vpath):
         raise RuntimeError(rec.err if rec and rec.err else "녹화된 화면이 없습니다 (창이 최소화돼 있었거나 복사 방지 영상)")
     dur = rec.frames / rec.fps
@@ -582,6 +610,8 @@ def rec_list():
         r = getattr(getattr(w, "feed", None), "rec", None)
         if r and not w.stop_ev.is_set() and r.t0:
             out.append({"id": w.id, "name": w.name, "seconds": round(r.seconds(), 1), "warn": r.warn()})
+        elif r and not w.stop_ev.is_set() and r.armed:
+            out.append({"id": w.id, "name": w.name, "seconds": 0, "warn": "", "waiting": True})
     return out
 
 

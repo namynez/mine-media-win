@@ -28,7 +28,7 @@ import (
 
 const (
 	appName    = "MineMediaTray"
-	appVersion = "1.1.3"
+	appVersion = "1.1.4"
 	hostAddr   = "127.0.0.1:37890"
 	trayHeader = "X-MineMedia-Tray"
 )
@@ -444,6 +444,17 @@ func serve(ln net.Listener) {
 		var b struct{ ID int }
 		json.NewDecoder(r.Body).Decode(&b)
 		go menuPick(b.ID)
+		w.WriteHeader(204)
+	})
+	// 화면 녹화 조절 상자 띄우기 (Claude 의 record_box): {"window":"제목 일부 또는 hwnd"}
+	mux.HandleFunc("/api/recbox", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.Header.Get(trayHeader) == "" {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		var b struct{ Window string }
+		json.NewDecoder(r.Body).Decode(&b)
+		recOpen(b.Window)
 		w.WriteHeader(204)
 	})
 	mux.HandleFunc("/api/quit", func(w http.ResponseWriter, r *http.Request) {

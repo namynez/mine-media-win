@@ -14,6 +14,7 @@ import (
 	"image"
 	"image/png"
 	"math"
+	"path/filepath"
 	"strings"
 )
 
@@ -968,7 +969,11 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 			}
 			sw := rectf{x + dp(14), miniY + (dp(34)-dp(20))/2, dp(40), dp(20)}
 			c.toggle(t, sw, f.m.aiMini, hov, sc)
-			c.te.text(c, "일할 때 작은 창으로 보기", 12.5*sc, 400, t.text, rectf{sw.X + sw.W + dp(10), miniY, w - dp(80), dp(34)}, 0)
+			c.te.text(c, "일할 때 작은 창으로 보기", 12.5*sc, 400, t.text, rectf{sw.X + sw.W + dp(10), miniY, w - dp(180), dp(34)}, 0)
+		}
+		{
+			hov, prs := f.on("recbox")
+			c.button(t, rectf{x + w - dp(110), miniY + dp(4), dp(96), dp(26)}, "● 화면 녹화", false, hov, prs, sc*0.9)
 		}
 		if len(work) > 0 {
 			yy := workY + dp(6)
@@ -1005,7 +1010,8 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 			c.te.text(c, p.Rec, 12*sc, 600, t.bad, rectf{rr.X + dp(14), rr.Y, rr.W - dp(14), rr.H}, 0)
 		}
 	}
-	f.addHit(rectf{x + dp(8), miniY, w - dp(16), dp(34)}, "aimini", true)
+	f.addHit(rectf{x + w - dp(110), miniY + dp(4), dp(96), dp(26)}, "recbox", true)
+	f.addHit(rectf{x + dp(8), miniY, w - dp(130), dp(34)}, "aimini", true)
 	f.addHit(card, "aiprog", true)
 	return y + headH
 }
@@ -1322,5 +1328,296 @@ func (a *miniPanel) build(c *canvas) float64 {
 		c.te.text(c, fmt.Sprintf("외 %d개 · 트레이에서 모두 보기", more), 11*sc, 400, t.text2, rectf{P.X + dp(28), y, P.W - dp(40), dp(16)}, 0)
 	}
 	c.rrStroke(P, dp(flyRadDp), math.Max(1, math.Round(dp(1))), t.border)
+	return h
+}
+
+// ---------- 화면 녹화 조절 상자 ----------
+
+const recWdp = 380.0
+
+type recPanel struct {
+	sc           float64
+	th           theme
+	te           textEng
+	s            recState
+	hover, press string
+	hits         []hit
+	W, H         int
+	panel        rectf
+	titleH       float64
+}
+
+func (a *recPanel) dp(v float64) float64 { return v * a.sc }
+
+func (a *recPanel) layout() {
+	m := math.Round(a.dp(14))
+	pw := math.Round(a.dp(recWdp))
+	a.panel = rectf{m, m, pw, 1e5}
+	a.panel.H = math.Round(a.build(nil))
+	a.W, a.H = int(pw+2*m), int(a.panel.H+2*m)
+}
+
+func (a *recPanel) on(act string) (bool, bool) {
+	return a.hover == act && (a.press == "" || a.press == act), a.press == act && a.hover == act
+}
+
+func recClock(d int) string {
+	if d >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", d/3600, d/60%60, d%60)
+	}
+	return fmt.Sprintf("%02d:%02d", d/60, d%60)
+}
+
+// c == nil 이면 높이만 셈
+func (a *recPanel) build(c *canvas) float64 {
+	t, dp, sc := a.th, a.dp, a.sc
+	P := a.panel
+	a.hits = a.hits[:0]
+	s := a.s
+	red := rgb(0xe5383b)
+	a.titleH = dp(44)
+	y := P.Y + a.titleH
+	draw := c != nil
+	if draw {
+		c.noClip()
+		c.fill(c.full(), t.bg)
+		c.circle(P.X+dp(20), P.Y+a.titleH/2, dp(6), red)
+		c.te.text(c, "화면 녹화", 14*sc, 600, t.text, rectf{P.X + dp(34), P.Y, dp(200), a.titleH}, 0)
+		cr := rectf{P.X + P.W - dp(44), P.Y + dp(6), dp(36), dp(32)}
+		hov, prs := a.on("close")
+		xk := t.text2
+		if hov || prs {
+			k := rgb(0xc42b1c)
+			if prs {
+				k = k.a(0.8)
+			}
+			c.rr(cr, dp(6), k)
+			xk = rgb(0xffffff)
+		}
+		cx, cy, d := cr.X+cr.W/2, cr.Y+cr.H/2, 4.6*sc
+		c.segs([][4]float64{{cx - d, cy - d, cx + d, cy + d}, {cx - d, cy + d, cx + d, cy - d}}, 1.1*sc, xk)
+		a.hits = append(a.hits, hit{cr, "close"})
+		c.hline(P.X, y, P.W, t.line, math.Max(1, math.Round(dp(1))))
+	}
+	x0, w0 := P.X+dp(16), P.W-dp(32)
+	text := func(s string, size float64, wt int, k col, r rectf, al int) {
+		if draw {
+			c.te.text(c, s, size*sc, wt, k, r, al)
+		}
+	}
+	btn := func(r rectf, label, act string, primary bool) {
+		if draw {
+			hov, prs := a.on(act)
+			c.button(t, r, label, primary, hov, prs, sc)
+		}
+		a.hits = append(a.hits, hit{r, act})
+	}
+	redBtn := func(r rectf, label, act string) {
+		if draw {
+			hov, prs := a.on(act)
+			k := red
+			if prs {
+				k = k.a(0.8)
+			} else if hov {
+				k = k.to(rgb(0xffffff), 0.12)
+			}
+			c.rr(r, dp(6), k)
+			c.te.text(c, label, 14*sc, 600, rgb(0xffffff), r, 1)
+		}
+		a.hits = append(a.hits, hit{r, act})
+	}
+	y += dp(14)
+	switch s.Phase {
+	case "load", "":
+		text("창 목록을 읽는 중… (AI 도우미를 켜는 중일 수 있어요)", 12.5, 400, t.text2, rectf{x0, y, w0, dp(24)}, 0)
+		y += dp(36)
+	case "pick":
+		text("녹화할 창", 12, 600, t.text2, rectf{x0, y, dp(120), dp(20)}, 0)
+		pk := "창을 눌러서 고르기"
+		if s.Picking {
+			pk = "취소"
+		}
+		pw := dp(130)
+		pr := rectf{x0 + w0 - pw - dp(64), y - dp(3), pw, dp(26)}
+		btn(pr, pk, "pickclick", false)
+		btn(rectf{x0 + w0 - dp(58), y - dp(3), dp(58), dp(26)}, "새로 고침", "refresh", false)
+		y += dp(30)
+		if s.Picking {
+			if draw {
+				c.rr(rectf{x0, y, w0, dp(40)}, dp(6), t.accent.a(0.14))
+			}
+			text("녹화할 창을 한 번 눌러 주세요 (30초 안에)", 12.5, 600, t.accent, rectf{x0 + dp(12), y, w0 - dp(24), dp(40)}, 0)
+			y += dp(48)
+		}
+		n := len(s.Wins)
+		if n > 7 {
+			n = 7
+		}
+		if n == 0 {
+			text("보이는 창이 없습니다", 12.5, 400, t.text2, rectf{x0, y, w0, dp(30)}, 0)
+			y += dp(34)
+		}
+		// 고른 창이 7개 밖이면 맨 아래 칸에 그 창을 보여 줌
+		idx := make([]int, 0, n)
+		for i := 0; i < n; i++ {
+			idx = append(idx, i)
+		}
+		if s.Sel >= n && n > 0 {
+			idx[n-1] = s.Sel
+		}
+		for _, i := range idx {
+			w := s.Wins[i]
+			r := rectf{x0, y, w0, dp(44)}
+			act := fmt.Sprintf("win:%d", i)
+			sel := i == s.Sel
+			if draw {
+				hov, prs := a.on(act)
+				switch {
+				case sel:
+					c.rr(r, dp(6), t.accent.a(0.16))
+					c.rrStroke(r, dp(6), math.Max(1, sc), t.accent)
+				case prs:
+					c.rr(r, dp(6), t.press)
+				case hov:
+					c.rr(r, dp(6), t.hover)
+				}
+			}
+			k := t.text
+			sub := w.Process
+			if w.URL != "" {
+				sub += " · " + w.URL
+			}
+			if w.Minimized {
+				k, sub = t.text3, "최소화됨 — 창을 열어 두어야 녹화돼요 · "+sub
+			}
+			text(w.Title, 13, map[bool]int{true: 600, false: 400}[sel], k, rectf{x0 + dp(12), y + dp(4), w0 - dp(44), dp(20)}, 0)
+			text(sub, 11, 400, t.text2, rectf{x0 + dp(12), y + dp(23), w0 - dp(44), dp(16)}, 0)
+			if sel && draw {
+				c.check(x0+w0-dp(18), y+dp(22), t.accent, sc, 1.6*sc)
+			}
+			a.hits = append(a.hits, hit{r, act})
+			y += dp(46)
+		}
+		y += dp(8)
+		text("사이트에서 튼 배속", 12, 600, t.text2, rectf{x0, y, dp(120), dp(26)}, 0)
+		cx := x0 + dp(122)
+		for _, v := range []float64{1, 1.5, 2, 4} {
+			lb := fmt.Sprintf("%g배", v)
+			r := rectf{cx, y, dp(50), dp(26)}
+			act := fmt.Sprintf("speed:%g", v)
+			if draw {
+				hov, prs := a.on(act)
+				if s.Speed == v {
+					c.rr(r, r.H/2, t.accent)
+					c.te.text(c, lb, 12*sc, 600, t.onAccent, r, 1)
+				} else {
+					c.rr(r, r.H/2, t.card)
+					if hov || prs {
+						c.rr(r, r.H/2, t.hover)
+					}
+					c.rrStroke(r, r.H/2, math.Max(1, sc), t.border)
+					c.te.text(c, lb, 12*sc, 400, t.text, r, 1)
+				}
+			}
+			a.hits = append(a.hits, hit{r, act})
+			cx += dp(55)
+		}
+		y += dp(36)
+		{
+			r := rectf{x0, y, w0, dp(30)}
+			hov, _ := a.on("waitplay")
+			if draw {
+				c.toggle(t, rectf{x0, y + dp(5), dp(40), dp(20)}, !s.NoWait, hov, sc)
+			}
+			text("영상이 재생되기 시작하면 녹화 (이미 재생 중이면 바로)", 12.5, 400, t.text, rectf{x0 + dp(50), y, w0 - dp(50), dp(30)}, 0)
+			a.hits = append(a.hits, hit{r, "waitplay"})
+			y += dp(36)
+		}
+		text("그 프로그램 소리만 담깁니다 · 창을 최소화하거나 완전히 가리지 마세요", 11, 400, t.text3, rectf{x0, y, w0, dp(16)}, 0)
+		y += dp(22)
+		if s.Msg != "" {
+			text(s.Msg, 12, 600, t.bad, rectf{x0, y, w0, dp(18)}, 0)
+			y += dp(24)
+		}
+		br := rectf{x0, y, w0, dp(40)}
+		if s.Sel >= 0 {
+			redBtn(br, "●  녹화 시작", "start")
+		} else if draw {
+			c.rr(br, dp(6), t.track)
+			c.te.text(c, "녹화할 창을 골라 주세요", 13*sc, 600, t.text3, br, 1)
+		}
+		y += dp(52)
+	case "starting", "rec", "finishing":
+		big := "녹화 준비 중…"
+		k := t.text
+		if s.Phase == "rec" && s.Waiting {
+			big, k = "재생을 기다리는 중", t.accent
+		} else if s.Phase == "rec" {
+			big, k = recClock(s.Secs), red
+		} else if s.Phase == "finishing" {
+			big = "파일 마무리 중…"
+		}
+		bs := 26.0
+		if s.Phase == "rec" && !s.Waiting && draw {
+			c.circle(x0+dp(10), y+dp(22), dp(8), red)
+		}
+		if s.Waiting || s.Phase != "rec" {
+			bs = 20
+		}
+		text(big, bs, 600, k, rectf{x0 + map[bool]float64{true: dp(28), false: 0}[s.Phase == "rec" && !s.Waiting], y, w0 - dp(28), dp(44)}, 0)
+		y += dp(46)
+		text(s.Title, 12.5, 400, t.text2, rectf{x0, y, w0, dp(18)}, 0)
+		y += dp(24)
+		if s.Phase == "rec" && s.Waiting {
+			text("그 창에서 영상을 재생하면 바로 녹화가 시작돼요", 12, 400, t.text2, rectf{x0, y, w0, dp(18)}, 0)
+			y += dp(26)
+		}
+		if s.Speed != 1 {
+			text(fmt.Sprintf("%g배속으로 보는 중 → 저장할 때 원래 빠르기로 되돌림", s.Speed), 11.5, 400, t.text2, rectf{x0, y, w0, dp(16)}, 0)
+			y += dp(22)
+		}
+		if s.Warn != "" && s.Phase == "rec" {
+			wh := a.te.wrap(nil, "⚠ "+s.Warn, 12*sc, 600, t.bad, rectf{x0 + dp(10), 0, w0 - dp(20), 0})
+			if draw {
+				c.rr(rectf{x0, y, w0, wh + dp(16)}, dp(6), t.bad.a(0.14))
+				a.te.wrap(c, "⚠ "+s.Warn, 12*sc, 600, t.bad, rectf{x0 + dp(10), y + dp(8), w0 - dp(20), 0})
+			}
+			y += wh + dp(24)
+		}
+		if s.Phase == "finishing" {
+			text("배속 되돌리기·소리 합치기를 하고 있어요. 길면 몇 분 걸립니다", 12, 400, t.text2, rectf{x0, y, w0, dp(18)}, 0)
+			y += dp(30)
+		} else {
+			br := rectf{x0, y, w0, dp(40)}
+			if s.Phase == "rec" && s.Waiting {
+				btn(br, "취소", "stop", false)
+			} else if s.Phase == "rec" {
+				redBtn(br, "■  녹화 멈추기", "stop")
+			}
+			y += dp(52)
+		}
+	case "done":
+		text("저장했어요", 16, 600, t.ok, rectf{x0, y, w0, dp(26)}, 0)
+		y += dp(30)
+		text(filepath.Base(s.File), 12.5, 400, t.text, rectf{x0, y, w0, dp(18)}, 0)
+		y += dp(20)
+		text(filepath.Dir(s.File), 11, 400, t.text2, rectf{x0, y, w0, dp(16)}, 0)
+		y += dp(28)
+		bw := (w0 - dp(16)) / 3
+		btn(rectf{x0, y, bw, dp(34)}, "재생", "play", true)
+		btn(rectf{x0 + bw + dp(8), y, bw, dp(34)}, "폴더 열기", "folder", false)
+		btn(rectf{x0 + 2*(bw+dp(8)), y, bw, dp(34)}, "새 녹화", "again", false)
+		y += dp(46)
+	case "error":
+		y += a.te.wrap(c, s.Msg, 12.5*sc, 400, t.bad, rectf{x0, y, w0, dp(120)})
+		y += dp(12)
+		btn(rectf{x0, y, w0, dp(34)}, "다시 하기", "again", false)
+		y += dp(46)
+	}
+	h := y - P.Y
+	if draw {
+		P.H = h
+		c.rrStroke(P, dp(flyRadDp), math.Max(1, math.Round(dp(1))), t.border)
+	}
 	return h
 }

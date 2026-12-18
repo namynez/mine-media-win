@@ -15,3 +15,8 @@ func guiAIShow()   { logf("AI 창: %+v", aiCur()) }
 func guiAIUpdate() {}
 
 func uiDump(dir string) {}
+
+func guiRecShow()              {}
+func guiRecUpdate()            {}
+func foregroundRoot() uintptr  { return 0 }
+func isOurWindow(uintptr) bool { return false }

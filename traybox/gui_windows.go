@@ -149,6 +149,9 @@ func trunc(s string, n int) string {
 }
 
 func wndProc(hwnd, msg, wp, lp uintptr) uintptr {
+	if recWndMsg(uint32(msg)) {
+		return 0
+	}
 	if aiWndMsg(uint32(msg)) {
 		return 0
 	}

@@ -211,6 +211,7 @@ func aiLiveNow() (string, string, []aiWork) {
 			Name    string
 			Seconds float64
 			Warn    string
+			Waiting bool
 		}
 		Watching []struct {
 			Name, State     string
@@ -249,6 +250,9 @@ func aiLiveNow() (string, string, []aiWork) {
 	}
 	r := s.Recording[0]
 	out := fmt.Sprintf("녹화 중 · %s %s", clipR(r.Name, 24), hms(int(r.Seconds)))
+	if r.Waiting {
+		out = fmt.Sprintf("녹화 대기 · %s 재생을 기다리는 중", clipR(r.Name, 20))
+	}
 	if len(s.Recording) > 1 {
 		out += fmt.Sprintf(" 외 %d", len(s.Recording)-1)
 	}

@@ -594,6 +594,9 @@ func flyAct(act string) {
 		} else {
 			go menuPick(idQuitMe)
 		}
+	case "recbox":
+		flyHide()
+		recOpen("")
 	case "aimini":
 		f.m.aiMini = !f.m.aiMini
 		v := f.m.aiMini
@@ -1147,4 +1150,219 @@ func uiDump(dir string) {
 			}
 		}
 	}
+}
+
+// ---------- 화면 녹화 조절 상자 ----------
+
+const (
+	wmRecShow = 0x8001 + 22
+	wmRecUpd  = 0x8001 + 23
+)
+
+var (
+	pGetFgWnd   = u32.NewProc("GetForegroundWindow")
+	pGetAncestr = u32.NewProc("GetAncestor")
+	pGetWndPID  = u32.NewProc("GetWindowThreadProcessId")
+)
+
+var recw struct {
+	lw       *lwin
+	p        recPanel
+	shown    bool
+	placed   bool
+	tracking bool
+}
+
+var recProcCB uintptr
+
+func guiRecShow() {
+	if h := hwndNow(); h != 0 {
+		pPostMessage.Call(h, wmRecShow, 0, 0)
+	}
+}
+
+func guiRecUpdate() {
+	if h := hwndNow(); h != 0 {
+		pPostMessage.Call(h, wmRecUpd, 0, 0)
+	}
+}
+
+func foregroundRoot() uintptr {
+	h, _, _ := pGetFgWnd.Call()
+	if h == 0 {
+		return 0
+	}
+	r, _, _ := pGetAncestr.Call(h, 2) // GA_ROOT
+	if r != 0 {
+		return r
+	}
+	return h
+}
+
+// 트레이 자신의 창(녹화 상자·작은 창·트레이 창)인지
+func isOurWindow(h uintptr) bool {
+	var pid uint32
+	pGetWndPID.Call(h, uintptr(unsafe.Pointer(&pid)))
+	return pid == uint32(os.Getpid())
+}
+
+func recCreate() {
+	recProcCB = syscall.NewCallback(recProc)
+	tray.Lock()
+	ic := tray.iconBig
+	tray.Unlock()
+	cls := regClass("MineMediaRecBox", recProcCB, ic)
+	hInst, _, _ := pGetModule.Call(0)
+	title, _ := syscall.UTF16PtrFromString("MineMedia 화면 녹화")
+	h, _, _ := pCreateWnd.Call(0x80000|0x8|0x40000|0x08000000 /*LAYERED|TOPMOST|APPWINDOW|NOACTIVATE*/, uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(title)),
+		0x80000000|0x80000|0x20000 /*POPUP|SYSMENU|MINIMIZEBOX*/, 0, 0, 10, 10, 0, 0, hInst, 0)
+	recw.lw = newLwin()
+	recw.lw.hwnd = h
+}
+
+func recRender() {
+	a := &recw.p
+	a.s = recGet()
+	a.th = sysTheme()
+	a.te = recw.lw.te
+	a.layout()
+	if recw.shown {
+		var r rect32
+		pGetWinRect.Call(recw.lw.hwnd, uintptr(unsafe.Pointer(&r)))
+		recw.lw.x, recw.lw.y = int(r.L), int(r.T)
+	}
+	c := recw.lw.canvas(a.W, a.H)
+	a.build(c)
+	compose(c, a.panel, a.dp(flyRadDp), a.sc, a.th.dark)
+	recw.lw.present()
+}
+
+func recShowNow() {
+	if recw.lw == nil {
+		recCreate()
+	}
+	if recw.lw.hwnd == 0 {
+		return
+	}
+	a := &recw.p
+	if !recw.shown {
+		var pt struct{ X, Y int32 }
+		pCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+		hm, mi := monitorAt(pt.X, pt.Y)
+		a.sc = dpiOf(hm) / 96
+		a.s, a.th, a.te = recGet(), sysTheme(), recw.lw.te
+		a.layout()
+		if !recw.placed {
+			w := mi.Work
+			recw.lw.x = int(w.R) - a.W - int(24*a.sc)
+			recw.lw.y = int(w.T) + int(80*a.sc)
+			recw.placed = true
+		}
+		c := recw.lw.canvas(a.W, a.H)
+		a.build(c)
+		compose(c, a.panel, a.dp(flyRadDp), a.sc, a.th.dark)
+		recw.lw.present()
+	} else {
+		recRender()
+	}
+	if r, _, _ := pIsIconic.Call(recw.lw.hwnd); r != 0 {
+		pShowWnd.Call(recw.lw.hwnd, 9)
+	} else {
+		pShowWnd.Call(recw.lw.hwnd, 4) // SW_SHOWNOACTIVATE
+	}
+	recw.shown = true
+}
+
+func recHide() {
+	if recw.lw != nil && recw.shown {
+		var r rect32
+		pGetWinRect.Call(recw.lw.hwnd, uintptr(unsafe.Pointer(&r)))
+		recw.lw.x, recw.lw.y = int(r.L), int(r.T)
+		pShowWnd.Call(recw.lw.hwnd, 0)
+	}
+	recw.shown, recw.tracking = false, false
+	recSet(func(s *recState) { s.Picking = false })
+}
+
+func recProc(hwnd, msg, wp, lp uintptr) uintptr {
+	a := &recw.p
+	switch uint32(msg) {
+	case 0x0084: // 제목 줄을 끌어 옮기기
+		sx, sy := lpXY(lp)
+		var r rect32
+		pGetWinRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+		x, y := sx-float64(r.L), sy-float64(r.T)
+		if !a.panel.has(x, y) {
+			return ^uintptr(0)
+		}
+		if y < a.panel.Y+a.titleH && hitAt(a.hits, x, y) == "" {
+			return 2
+		}
+		return 1
+	case 0x0021: // 눌러도 다른 창의 초점을 뺏지 않음 (녹화할 창이 앞에 그대로)
+		return 3
+	case 0x0010: // WM_CLOSE: 숨기기만 (녹화는 계속)
+		recHide()
+		return 0
+	case 0x02E0:
+		r := (*rect32)(unsafe.Pointer(lp))
+		a.sc = float64(wp&0xFFFF) / 96
+		recw.lw.x, recw.lw.y = int(r.L), int(r.T)
+		recRender()
+		return 0
+	case wmMouseMove:
+		if !recw.tracking {
+			trackLeave(hwnd)
+			recw.tracking = true
+		}
+		x, y := lpXY(lp)
+		if h := hitAt(a.hits, x, y); h != a.hover {
+			a.hover = h
+			recRender()
+		}
+		return 0
+	case wmLeave:
+		recw.tracking = false
+		if a.hover != "" {
+			a.hover = ""
+			recRender()
+		}
+		return 0
+	case wmLDown:
+		x, y := lpXY(lp)
+		a.press = hitAt(a.hits, x, y)
+		pSetCapture.Call(hwnd)
+		recRender()
+		return 0
+	case wmLUp:
+		pRelCapture.Call()
+		x, y := lpXY(lp)
+		h, p := hitAt(a.hits, x, y), a.press
+		a.press = ""
+		if h != "" && h == p {
+			if h == "close" {
+				recHide()
+				return 0
+			}
+			recAct(h)
+		}
+		recRender()
+		return 0
+	}
+	r, _, _ := pDefWndProc.Call(hwnd, msg, wp, lp)
+	return r
+}
+
+func recWndMsg(msg uint32) bool {
+	switch msg {
+	case wmRecShow:
+		recShowNow()
+		return true
+	case wmRecUpd:
+		if recw.shown && recw.lw != nil {
+			recRender()
+		}
+		return true
+	}
+	return false
 }

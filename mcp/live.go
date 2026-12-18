@@ -185,6 +185,7 @@ func init() {
 			{Name: "at", Type: "string", Desc: "지켜보기를 시작할 때(또는 speed 를 바꿀 때) 영상의 위치 (초 또는 m:ss, 기본 0)"},
 			{Name: "record_video", Type: "boolean", Desc: "window 의 화면·소리를 mp4 로 녹화 (사용자가 원할 때만; 동영상\\MineMedia 녹화). 멈추면 배속을 되돌린 파일이 생기고 그 파일로 분석·하이라이트·추적. 녹화 중엔 트레이에 늘 표시. 복사 방지 영상은 까맣게 나오고 우회하지 않음, 불법 스트리밍 사이트는 녹화하지 않음"},
 			{Name: "start_at", Type: "string", Desc: "예약 시작: 'HH:MM'(오늘, 지났으면 내일) 또는 '+분'(예 '+10'). 비우면 바로"},
+			{Name: "wait_play", Type: "boolean", Desc: "record_video 와 함께: 그 창에서 영상이 재생되기 시작하면(소리가 나거나 화면이 계속 바뀌면) 그때부터 녹화. 이미 재생 중이면 바로"},
 			{Name: "stop_after", Type: "number", Desc: "몇 분 뒤 저절로 멈춤 (녹화 길이 정하기)"},
 			{Name: "record_fps", Type: "number", Desc: "녹화 초당 장면 (기본 30, 2배속 이상 60)"}, {Name: "record_width", Type: "number", Desc: "녹화 가로 최대 (기본 1920)"},
 			{Name: "video", Type: "string", Desc: "유튜브 영상 ID·주소 (비우면 지금 TubeDeck 에서 보는 것)"},
@@ -290,6 +291,7 @@ func init() {
 						nm = string([]rune(nm)[:40])
 					}
 					body["record_video"] = true
+					body["wait_play"] = a.bool("wait_play")
 					body["record_to"] = filepath.Join(userDir("동영상"), "MineMedia 녹화", fmt.Sprintf("%s_%s.mp4", strings.TrimSpace(nm), time.Now().Format("0102_150405")))
 					if a.has("record_fps") {
 						body["record_fps"] = a.num("record_fps", 30)

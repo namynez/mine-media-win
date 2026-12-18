@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.64 (녹화 바로 시작·예약·길이·멈춤 경고·작은 창 멈추기 단추) · PC 리모컨 1.2.4 · 트레이 1.1.3
+- PC 묶음 2.1.65 (화면 녹화 조절 상자·재생되면 녹화 시작) · PC 리모컨 1.2.4 · 트레이 1.1.4
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,12 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-18 밤 화면 녹화 조절 상자 (PC 2.1.65, 트레이 1.1.4) — 사용자: "녹화하겠다고 알리면 컨트롤 박스를 보여 줬으면", "창을 선택하고 녹화를 누르면 시작", "재생 중이면 바로, 재생 전이면 재생될 때 시작"
+- 트레이 recbox.go + ui.go recPanel + ui_windows.go: 항상 위·초점 안 뺏는 상자. 창 목록(AI 도우미 /screen/windows, URL 표시, 최소화 표시) · [창을 눌러서 고르기](앞 창이 바뀌는 걸 30초 봄) · 배속 1/1.5/2/4 · "재생되면 녹화" 토글(기본 켬) · [● 녹화 시작] → 시간·경고·[■ 멈추기] → [재생]·[폴더 열기]·[새 녹화].
+  트레이 /api/recbox (X-MineMedia-Tray 헤더) · 트레이 창 AI 칸 [● 화면 녹화] · 도우미가 꺼져 있으면 MineMediaMCP.exe --ai-serve 로 켬.
+- ScreenRec.armed(wait_play): 그 프로그램 소리(평균 > 0.004)나 화면 넓은 부분이 1초에 6번 넘게 바뀌면 시작. 기다리다 취소하면 창 고르기로. status recording.waiting · list video_waiting.
+- MCP record_box(window) · live_watch wait_play. 안내(window 주제·서버 안내)에 "녹화할게 → record_box".
 
 ## 2026-12-18 저녁 녹화 시작·멈춤 경고 (PC 2.1.64, 트레이 1.1.3) — 사용자: "창이 항상 떠 있어야 하나?", "그런 기능(멈춤 알림) 넣어 줘", "녹화 시점은 언제부터? 내가 어떻게 지정?", 게임 녹화·NVIDIA 차이
 - Watch.run: record_video 면 모델 준비 전에 feed(녹화)부터 시작. start_at(예약, MCP 는 'HH:MM'·'+분')·stop_after(분, 저절로 멈춤).
