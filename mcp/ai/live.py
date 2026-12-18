@@ -270,7 +270,11 @@ def voice_model(name):
     if p and os.path.exists(p):
         try:
             d = json.load(open(p, encoding="utf-8"))
-            if os.path.exists(d.get("checkpoint", "")):
+            ck = d.get("checkpoint", "")
+            if ck and not os.path.isabs(ck):  # voices 폴더 안 이름 (기본: <이름>.pth)
+                ck = os.path.join(VOICES, ck)
+            if os.path.exists(ck):
+                d["checkpoint"] = ck
                 return d
         except Exception as e:
             log("학습 목소리 정보 오류", name, repr(e))
@@ -1865,7 +1869,12 @@ def task_voice(j, a):
     if act == "remove":
         p = os.path.join(VOICES, safe_name(a.get("name")) + ".wav")
         pj = p[:-4] + ".json"
-        if os.path.exists(pj):  # 학습시킨 목소리는 연결만 지움 (모델 파일은 그대로)
+        if os.path.exists(pj):  # 학습시킨 목소리: voices 폴더 안의 모델 파일도 지움 (밖에 둔 파일은 그대로)
+            vm = voice_model(a.get("name"))
+            ck = vm and os.path.abspath(vm["checkpoint"])
+            if ck and os.path.dirname(ck) == os.path.abspath(VOICES):
+                unload("tts@" + safe_name(a.get("name")))  # 올라가 있으면 내리고 (Windows 는 열린 파일을 못 지움)
+                os.remove(ck)
             os.remove(pj)
         if os.path.exists(p):
             os.remove(p)

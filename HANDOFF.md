@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-19)
-- PC 묶음 2.1.72 (학습시킨 목소리 8523) · PC 리모컨 1.2.4 · 트레이 1.1.9
+- PC 묶음 2.1.73 (학습 목소리 모델은 AI 폴더 voices 에) · PC 리모컨 1.2.4 · 트레이 1.1.9
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -86,7 +86,8 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 학습 코드 tools/voice/train_xtts_gpt.py (ai_python 으로 돌림, trainer.fit() 대신 _fit()). 이번 학습: batch 6·accum 4·lr 5e-6, 한 바퀴 1,953걸음 약 50분(예상 40분이라 한 건 틀림).
   4바퀴째 걸음당 1.1초 → 5~9초로 느려지다 05:36 그래픽 드라이버 오류(nvlddmkm 153) 뒤 도우미가 조용히 꺼짐. 시험 loss 4.89(시작) → 2.258(1954) → 2.176(3908) → 2.132(5862). 다시 학습하면 batch 4 로.
 - 견본: C:\Work\8523_TTS\견본 (학습전·학습1954·학습5862 × 축구·강의), Whisper 로 다시 받아 적어 글자 빠짐 없음 확인. 학습판이 약 15% 빠르게 읽음.
-- wip-voice-train 가지는 main 에 합침 (가지는 남아 있음, 지워도 됨).
+- wip-voice-train 가지는 main 에 합침 (원격 가지 지우기는 세션 git 프록시가 403 으로 막음 → 사용자가 GitHub 에서).
+- 2.1.73 (사용자: "작업 공간 폴더의 파일을 쓰면 안 되지, 따로 관리돼야"): 모델을 AI 폴더 voices\8523 학습.pth 로 옮김(작업 폴더 8523_TTS 는 지워도 됨). json 의 checkpoint 는 voices 기준 이름도 됨. 목소리 remove 는 voices 안 모델 파일도 지움(올라가 있으면 unload 먼저).
 
 ## 2026-12-18 밤 배속 초기화 (PC 2.1.71, 트레이 1.1.9) — 사용자: "새 녹화를 할 때는 배속을 1배로 초기화해 줘"
 - recOpen·[새 녹화] 모두 Speed 1 로 시작 ("재생에 맞춰"·"자동 자르기" 설정은 그대로 기억).
