@@ -146,12 +146,12 @@ class KeyTracker:
         return [c] if c else []
 
 
-def frames_16x9(src, fps=1.0, size=(1280, 720), start=0.0, end=None, j=None, hw=True):
-    """(시각, 그림): 키프레임만 풀어서 빠르게 (슬라이드·판서는 이걸로 충분). 그래픽카드(NVDEC)로 풀고, 안 되면 CPU 로"""
+def frames_16x9(src, fps=1.0, size=(1280, 720), start=0.0, end=None, j=None, hw=True, keyonly=True):
+    """(시각, 그림): keyonly 면 키프레임만 풀어서 빠르게 (슬라이드·판서는 이걸로 충분). 그래픽카드(NVDEC)로 풀고, 안 되면 CPU 로"""
     from PIL import Image
     w, h = size
     use_hw = hw and not FAKE and device() == "cuda"
-    cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-skip_frame", "nokey"]
+    cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error"] + (["-skip_frame", "nokey"] if keyonly else [])
     if use_hw:
         cmd += ["-hwaccel", "cuda"]
     if start > 0:
@@ -180,7 +180,7 @@ def frames_16x9(src, fps=1.0, size=(1280, 720), start=0.0, end=None, j=None, hw=
         p.wait()
     if i == 0 and use_hw and not (j and j.get("cancel")):
         log("그래픽카드로 영상 풀기 실패 → CPU 로", src[:80])
-        yield from frames_16x9(src, fps, size, start, end, j, hw=False)
+        yield from frames_16x9(src, fps, size, start, end, j, hw=False, keyonly=keyonly)
 
 
 def scan_slides(j, src, dur, fps, d, size, p0=0.02, p1=0.32):
@@ -331,6 +331,9 @@ _WOCR = [None]  # Windows 기본 글자 인식 엔진 (못 쓰면 False)
 def win_ocr(im):
     """Windows 에 들어 있는 글자 인식(Windows.Media.Ocr): 그래픽카드 없이 한 장 1초 안. 못 쓰면 None"""
     if FAKE:
+        if os.environ.get("MINEMEDIA_FAKE_OCR") == "hash":  # 시험: 그림이 다르면 다른 글
+            import numpy as np
+            return "글자%d" % int(np.asarray(im.convert("L").resize((8, 4))).mean() // 4)
         return os.environ.get("MINEMEDIA_FAKE_OCR", "시험 슬라이드 글자\n자율신경계 · 교감신경")
     if not IS_WIN or _WOCR[0] is False:
         return None

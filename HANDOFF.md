@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.53 (AI 일 진행·끝을 알림으로) · PC 리모컨 1.2.4 · 트레이 1.1.0
+- PC 묶음 2.1.54 (영상 훑어보기·처리 순서표) · PC 리모컨 1.2.4 · 트레이 1.1.0
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,14 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-18 오후 영상 훑어보기·처리 순서표 (PC 2.1.54) — 사용자: "영상마다 요구·분석 방식이 다른데 정해 둔 방식만으로는 제약이 너무 크다. 못 하면 할 수 있는 방법을 찾아야지"
+- 조사: 긴 영상 이해는 '대충 훑기 → 필요한 곳만 확대'를 판단하는 에이전트 방식이 좋음(VideoZoomer·VideoDeepResearch·Adaptive Video Understanding Agent). 종류별 기법은 기본 동작의 조합(스포츠=점수판 영역 OCR+함성, 뉴스=자막 띠 OCR+장면 전환).
+- 도우미 recipe.py: survey(고르게 16장+글자 양·얼굴 수·분당 장면 전환·움직임·소리 종류·고정 영역(32×18 칸, 이웃 장면 35% 이상 그대로+무늬)·계속 움직이는 영역),
+  recipe 실행기(steps: frames[interval·scene·slides·times, region, size, dedup, max] · ocr[fast·auto·ai, region, prompt] · track_text[region, every, 바뀔 때만 OCR] · transcribe · sounds · find · faces · ask · sheet),
+  결과는 runs/<run>/result.json, 요약만 돌려주고 /recipe/result(24장씩 그림·8000자씩 글)·/recipe/frame, /recipe/estimate(예상 시간). 조각 나눠 동시에 푸는 parallel_frames(frames_16x9 keyonly 선택).
+- MCP: video_survey, video_recipe(steps|recipe, dry_run, save_as·desc·topic), recipe_result(run, step, page, n), recipes(list·show·remove; dataDir/recipes.json). media_guide 공통 원칙 8번 + 종류별 순서표 예시 + 저장된 순서표 목록. 도구 70개.
+- 시험(리눅스, 가짜 AI): 합성 뉴스(장면 6초마다·자막 띠 20초마다·로고) → survey 가 자막 띠·로고를 고정 영역으로 찾음, recipe(scene+track_text+sheet+ocr) 예상 39초·실행 5초.
 
 ## 2026-12-18 낮 AI 일 진행·끝을 알림으로 (PC 2.1.53) — 사용자: "폴링해서 알아보는 건 비효율. 로컬 작업이 상태를 보고하는 형태로"
 - MCP tasks(2025-11-25): 앱이 그 판으로 연결하면 capabilities.tasks(list·cancel·requests.tools.call), 오래 걸리는 도구(longTools, tools/list 의 execution.taskSupport=optional)는

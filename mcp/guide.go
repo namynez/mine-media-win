@@ -24,6 +24,8 @@ const guideCommon = `[공통 원칙 — 모든 영상]
 5. AI 가 찾은 장면·소리·글자는 그대로 믿지 말고 td_frame·photo_view 로 직접 보고 확인한 뒤 알려 줌.
 6. live_watch 는 다 쓰면 stop (그래픽카드를 계속 씀). 사용자에게 계속 지켜보는 중이라고 알려 줌.
 7. 이해·요약·판단·번역은 Claude 가 함. 이 PC의 AI 는 듣기·보기·찾기만 (작은 모델은 번역·요약이 부정확).
+8. 정해 둔 도구(아래 종류별)로 안 맞거나 처음 보는 종류면 못 한다고 하지 말고: video_survey(훑어보기) → 종류·필요한 것 판단 → video_recipe(dry_run 으로 예상 시간) → 실행 → recipe_result 로 확인.
+   영역(점수판·자막 띠·채팅 등)은 survey 의 fixed_regions·busy_regions 와 모아 보기 그림으로 정함. 잘 되면 save_as 로 저장(다른 대화에서도 recipe=이름).
 예상 시간(RTX 5070 Ti 기준, 처음 모델을 올릴 때 +10~60초): 받아 적기 영상 1시간 ≈ 2~4분 · 장면 색인 영상 10분 ≈ 1분 · 소리 찾기 영상 10분 ≈ 30초 · 강의노트 재료 20분 강의 ≈ 3~6분(추정, 인터넷 속도에 따라).`
 
 var guideTopics = map[string]string{
@@ -35,19 +37,24 @@ var guideTopics = map[string]string{
 	"drama": `[드라마·영화·애니]
 - 줄거리·대사: 유튜브 자막(td_transcript) → 없으면 media_transcribe(lang 비움). 외국어 소리 + 한국어 박힌 자막이면 화면 자막을 td_frame 으로 읽음(받아 적기 X).
 - 장면 찾기("주인공이 우는 장면"): media_find 로 후보 → td_frame 으로 확인. 인물 이름은 화면만으로 단정하지 않음.
+- 박힌 자막 전체 대사: video_recipe [track_text(화면 아래 자막 region, every 1)] — 받아 적기보다 정확. 장면 나누기는 frames(mode=scene).
 - 전체 장면 OCR·전체 프레임 분석은 하지 않음 (느리고 쓸모 적음).`,
 	"sports": `[스포츠]
 - 득점·하이라이트: media_sounds(Applause·Cheering·Crowd) 로 함성 구간 → td_frame 으로 점수판 확인. 해설 말은 td_transcript/media_transcribe.
+- 경기 흐름 전체: video_survey 로 점수판 영역(fixed_regions) → video_recipe [track_text(점수판 region, every 2) + sounds(Cheering)] → 점수가 바뀐 시각과 함성이 겹치는 곳이 득점.
 - 생중계 알림: live_watch(sound 함성 + text 점수판 낱말) — 다 보면 stop.`,
 	"news": `[뉴스·다큐·인터뷰·팟캐스트]
 - 말이 핵심: td_transcript → 없으면 media_transcribe. 화면은 자막 띠·자료 화면만 td_frame 으로 몇 장.
+- 꼭지·인물 이름: video_recipe [track_text(화면 아래 자막 띠 region) + frames(scene)] → 자막 띠가 바뀐 시각이 꼭지·인물이 바뀐 곳.
 - 긴 영상은 구간을 나눠 요약. 인물 발언 인용은 받아 적은 글 그대로, 시각 표시.`,
 	"stream": `[게임·인터넷 방송(치지직·아프리카·트위치·유튜브 라이브)]
 - 지금 상황: 유튜브면 td_frame, 다른 사이트면 screen_windows → live_watch(window, action=start) 후 frame·transcript, 끝나면 stop.
 - 채팅 분위기는 화면의 채팅 창을 읽어서. 방송 소리는 스트리머 말 + 게임/영상 소리가 섞여 받아 적기가 부정확할 수 있음 → 화면 위주.
-- 같이보기 방송(드라마를 같이 봄)은 [drama] 처럼 화면 자막을 읽음.`,
+- 같이보기 방송(드라마를 같이 봄)은 [drama] 처럼 화면 자막을 읽음.
+- 녹화본(다시 보기)·긴 방송: video_survey → 채팅 창이면 track_text(채팅 region), 게임 킬로그·점수는 track_text, 하이라이트는 sounds(Laughter·Cheering)+frames(scene).`,
 	"howto": `[요리·리뷰·튜토리얼·제품 소개]
 - 순서·재료·설정값: td_transcript + 화면 글자(td_frame 몇 장). 단계마다 시각을 붙여 정리.
+- 화면에 계량·자막이 많으면 video_recipe [frames(scene) + ocr(fast)] 로 단계별 화면 글자.
 - 특정 동작·물건 장면은 media_find → td_frame 확인.`,
 	"music": `[뮤직비디오·공연·음악]
 - 가사는 옮겨 적지 않음(저작권). 분위기·구성·장면만 설명. 곡 정보는 제목·설명란.
@@ -127,7 +134,10 @@ func init() {
 			rs := loadRules()
 			rulesMu.Unlock()
 			if t := rulesText(rs, topic); t != "" {
-				sb.WriteString("[사용자가 정해 둔 규칙 — 위 처리법보다 우선]\n" + t)
+				sb.WriteString("[사용자가 정해 둔 규칙 — 위 처리법보다 우선]\n" + t + "\n")
+			}
+			if t := recipesText(topic); t != "" {
+				sb.WriteString("[저장해 둔 처리 순서표 — video_recipe(recipe=이름)]\n" + t)
 			}
 			return ok(strings.TrimSpace(sb.String()))
 		}})
