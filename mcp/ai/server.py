@@ -56,7 +56,71 @@ QUEUE = QUEUES["gpu"]
 QCOND = threading.Condition()
 JCOND = threading.Condition()  # 일감 상태가 바뀌면 깨움 (/job/wait 가 기다림)
 LAST_ACTIVE = [time.time()]
-LIGHT_KINDS = {"notes", "probe", "frames", "organize_apply", "organize_undo", "organize_name"}
+LIGHT_KINDS = {"notes", "probe", "frames", "organize_apply", "organize_undo", "organize_name", "python_light"}
+EXPERIENCE = os.path.join(ROOT, "experience.jsonl")  # 무엇을 어떤 설정으로 돌렸고 결과가 어땠는지 (다음에 설정 고를 때 참고)
+
+
+def record_experience(j):
+    """끝난 일감을 짧게 기록 (주소·긴 자료는 뺌)"""
+    if j["kind"] in ("probe", "frames", "notes"):
+        return
+    try:
+        drop = {"src", "audio_src", "segments", "path", "render_to"}
+        args = {k: v for k, v in (j.get("args") or {}).items() if k not in drop}
+        if isinstance(args.get("args"), dict):
+            args["args"] = {k: v for k, v in args["args"].items() if k not in drop | {"source"}}
+        if "code" in args:
+            args["code"] = args["code"][:300]
+        r = j.get("result") if isinstance(j.get("result"), dict) else {}
+        keep = {}
+        for k in ("timing", "keyframes", "count", "total_seconds", "duration", "speed_fps", "frames", "parts", "steps"):
+            if k in r:
+                keep[k] = r[k] if k != "steps" else [{"id": x.get("id"), "op": x.get("op"), "result": x.get("result"), "seconds": x.get("seconds")} for x in r[k]]
+        e = {"id": j["id"], "at": time.strftime("%Y-%m-%d %H:%M"), "kind": j["kind"], "state": j["state"], "seconds": round(time.time() - j.get("started", time.time()), 1),
+             "title": (j.get("args") or {}).get("title") or "", "args": args, "result": keep}
+        if j.get("error"):
+            e["error"] = j["error"][:300]
+        with open(EXPERIENCE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(e, ensure_ascii=False, default=str) + "\n")
+    except Exception as ex:
+        log("경험 기록 실패", repr(ex))
+
+
+def experience_list(q):
+    n = int(q.get("n") or 20)
+    kind = q.get("kind") or ""
+    rows = []
+    if os.path.exists(EXPERIENCE):
+        for line in open(EXPERIENCE, encoding="utf-8").read().splitlines()[-2000:]:
+            try:
+                e = json.loads(line)
+            except Exception:
+                continue
+            if kind and e.get("kind") != kind and e.get("type") != "note":
+                continue
+            rows.append(e)
+    notes = {}
+    for e in rows:
+        if e.get("type") == "note":
+            notes.setdefault(e["ref"], []).append(e)
+    out = []
+    for e in rows:
+        if e.get("type") == "note":
+            continue
+        if e["id"] in notes:
+            e["notes"] = [x["text"] for x in notes[e["id"]]]
+        out.append(e)
+    free = [x for x in rows if x.get("type") == "note" and not x.get("ref")]
+    return 200, {"runs": out[-n:], "notes": free[-n:]}
+
+
+def experience_note(q, b):
+    e = {"type": "note", "ref": b.get("id") or "", "topic": b.get("topic") or "", "text": (b.get("text") or "").strip(), "at": time.strftime("%Y-%m-%d %H:%M")}
+    if not e["text"]:
+        return 400, {"error": "text 가 필요합니다"}
+    with open(EXPERIENCE, "a", encoding="utf-8") as f:
+        f.write(json.dumps(e, ensure_ascii=False) + "\n")
+    return 200, {"saved": e}
 
 
 class Cancelled(Exception):
@@ -170,6 +234,7 @@ def worker(qname="gpu"):
                 log("job", j["kind"], "error", repr(e), traceback.format_exc())
         finally:
             j.pop("procs", None)
+            record_experience(j)
             touch(j)
             LAST_ACTIVE[0] = time.time()
 
@@ -1503,6 +1568,9 @@ class H(BaseHTTPRequestHandler):
                 loaded = list(LOADED)
             jobs = [{k: v for k, v in jj.items() if k not in ("args", "result", "procs")} for jj in list(JOBS.values())[-10:]]
             return self.send(200, {"version": VERSION, "fake": FAKE, "gpu": gpu_info() if not FAKE else {"device": "fake"}, "loaded": loaded, "jobs": jobs, "root": ROOT})
+        if path == "/experience":
+            code, obj = experience_list(q)
+            return self.send(code, obj)
         if path == "/job/wait":
             code, obj = job_wait(q)
             return self.send(code, obj)
@@ -1543,6 +1611,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send(400, {"error": "모르는 일: %s" % kind})
             jj = new_job(kind, body.get("args") or {})
             return self.send(200, {"id": jj["id"]})
+        if self.path == "/experience/note":
+            code, obj = experience_note({}, body)
+            return self.send(code, obj)
         if self.path == "/job/cancel":
             return self.send(200, {"cancelled": cancel_jobs(body.get("id") or "all")})
         if self.path == "/quit":

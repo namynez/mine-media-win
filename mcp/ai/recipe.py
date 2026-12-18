@@ -131,9 +131,9 @@ class SceneH(_Saver):
 
 
 class SlidesH(_Saver):
-    def __init__(self, d, i, crop=None):
+    def __init__(self, d, i, crop=None, kt=None):
         super().__init__(d, i, crop)
-        self.tr = KeyTracker()
+        self.tr = KeyTracker(**(kt or {}))
 
     def feed(self, t, im):
         for tt, ii in self.tr.feed(t, im):
@@ -176,7 +176,7 @@ def op_frames(j, ctx, st, p0, p1):
             hs = parallel_frames(j, src, s, e, fps, size, lambda i: SceneH(d, i, crop, float(st.get("threshold") or 0.3), tsec(st.get("min_gap"), 2.0), st.get("ignore")),
                                  "장면 전환 찾는 중", p0, p1)
         elif mode == "slides":
-            hs = parallel_frames(j, src, s, e, float(st.get("fps") or 1.0), size, lambda i: SlidesH(d, i, crop), "판서·슬라이드 고르는 중", p0, p1, keyonly=True)
+            hs = parallel_frames(j, src, s, e, float(st.get("fps") or 1.0), size, lambda i: SlidesH(d, i, crop, st.get("tracker")), "판서·슬라이드 고르는 중", p0, p1, keyonly=True)
         else:
             raise RuntimeError("frames 의 mode 는 interval·scene·slides·times 중 하나: %s" % mode)
         frames = sorted([f for h in hs for f in h.out], key=lambda f: f["t"])
@@ -375,7 +375,75 @@ def op_track(j, ctx, st, p0, p1):
     return {"track": r}, "대상 %d개" % r.get("count", 0)
 
 
-OPS = {"track": op_track, "frames": op_frames, "ocr": op_ocr, "track_text": op_track_text, "transcribe": op_transcribe, "sounds": op_sounds,
+# ---------- 자유 계산 (Claude 가 쓴 파이썬을 이 도우미 안에서 그대로 실행, 기록은 scripts.log) ----------
+
+SCRIPT_LOG = os.path.join(ROOT, "scripts.log")
+
+
+def need(*pkgs):
+    """필요한 패키지를 이 도우미의 파이썬에 설치 (이미 있으면 그대로)"""
+    import importlib
+    uv = os.path.join(ROOT, "uv", "uv.exe" if IS_WIN else "uv")
+    cmd = [uv, "pip", "install", "--python", sys.executable] if os.path.exists(uv) else [sys.executable, "-m", "pip", "install"]
+    r = subprocess.run(cmd + list(pkgs), capture_output=True, text=True, creationflags=NOWIN, timeout=1800)
+    importlib.invalidate_caches()
+    if r.returncode != 0:
+        raise RuntimeError("설치 실패: " + (r.stderr or r.stdout)[-400:])
+    return True
+
+
+def _jsonable(x):
+    try:
+        return json.loads(json.dumps(x, ensure_ascii=False, default=str))
+    except Exception:
+        return str(x)
+
+
+def run_python(j, code, extra):
+    import io
+    import contextlib
+    from PIL import Image
+    with open(SCRIPT_LOG, "a", encoding="utf-8") as f:
+        f.write("\n===== %s (일감 %s)\n%s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), j.get("id") if j else "-", code))
+    ns = dict(globals())
+    ns.update(extra)
+    ns.update(j=j, need=need, result=None)
+    buf = io.StringIO()
+    t0 = time.time()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+        exec(compile(code, "<claude>", "exec"), ns)
+    res = ns.get("result")
+    out = {"output": buf.getvalue()[-8000:], "seconds": round(time.time() - t0, 1)}
+    if isinstance(res, Image.Image):  # 그림이면 Claude 에게 그림으로
+        sp = os.path.join(CACHE, "sheet_%s.jpg" % uuid.uuid4().hex[:8])
+        res.convert("RGB").save(sp, quality=88)
+        out["sheet"] = sp
+    elif isinstance(res, dict) and isinstance(res.get("image"), Image.Image):
+        sp = os.path.join(CACHE, "sheet_%s.jpg" % uuid.uuid4().hex[:8])
+        res.pop("image").convert("RGB").save(sp, quality=88)
+        out["sheet"] = sp
+        out["result"] = _jsonable(res)
+    else:
+        out["result"] = _jsonable(res)
+    with open(SCRIPT_LOG, "a", encoding="utf-8") as f:
+        f.write("----- 끝 %.1f초\n" % out["seconds"])
+    return out
+
+
+def task_python(j, a):
+    d = os.path.join(RUNS, "py_" + time.strftime("%m%d_%H%M%S"))
+    os.makedirs(d, exist_ok=True)
+    return run_python(j, a["code"], {"args": a.get("args") or {}, "RUN_DIR": d})
+
+
+def op_python(j, ctx, st, p0, p1):
+    out = run_python(j, st.get("code") or "", {"ctx": ctx, "res": ctx["res"], "src": ctx["src"], "asrc": ctx["asrc"], "dur": ctx["dur"], "RUN_DIR": ctx["dir"], "step": st})
+    if out.get("sheet"):
+        ctx["sheets"].append(out.pop("sheet"))
+    return {"python": out}, "계산 %.1f초" % out["seconds"]
+
+
+OPS = {"python": op_python, "track": op_track, "frames": op_frames, "ocr": op_ocr, "track_text": op_track_text, "transcribe": op_transcribe, "sounds": op_sounds,
        "find": op_find, "faces": op_faces, "ask": op_ask, "sheet": op_sheet}
 
 
@@ -402,7 +470,7 @@ def summarize(op, data, limit=2500):
         return txt[:limit] + (" … (recipe_result)" if len(txt) > limit else "")
     if op == "sounds":
         return data["sounds"]
-    if op in ("find", "track"):
+    if op in ("find", "track", "python"):
         return data[op]
     if op == "faces":
         return [{"n": x["n"], "t": fmt_t(x["t"]), "faces": x["faces"]} for x in data["faces"][:60]]
@@ -669,6 +737,6 @@ def task_survey(j, a):
     return res
 
 
-TASKS.update({"recipe": task_recipe, "survey": task_survey})
+TASKS.update({"recipe": task_recipe, "survey": task_survey, "python": task_python, "python_light": task_python})
 GET_ROUTES.update({"/recipe/result": recipe_result, "/recipe/frame": recipe_frame})
 POST_ROUTES.update({"/recipe/estimate": recipe_estimate})

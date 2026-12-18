@@ -78,12 +78,17 @@ func init() {
 			"끝나면 id·길이·캡처 수·부분 수를 줌 → lecture_part 로 부분마다 읽고 노트를 써서 notes_save. 오래 걸리면 ai_job 으로.",
 		Props: []prop{{Name: "video", Type: "string", Desc: "유튜브 영상 ID·주소 또는 'lv:…' (비우면 TubeDeck 에서 지금 보는 것)"},
 			{Name: "path", Type: "string", Desc: "PC 강의 영상 파일. " + pathHint}, {Name: "watch", Type: "string", Desc: "live_watch 지켜보기 번호 (실시간 강의)"},
-			{Name: "lang", Type: "string", Desc: "강의 언어 코드"}, {Name: "title", Type: "string"}, {Name: "redo", Type: "boolean", Desc: "다시 만들기"}},
+			{Name: "lang", Type: "string", Desc: "강의 언어 코드"}, {Name: "title", Type: "string"}, {Name: "redo", Type: "boolean", Desc: "다시 만들기"},
+			{Name: "options", Type: "object", Desc: "세부값 (결과가 나쁘면 바꿔서 redo): fps(기본 1) · size(720|1080) · chunks(동시에 받을 조각 수) · ocr(auto|fast|ai|none) · ocr_prompt(AI 로 읽을 때 지시) · " +
+				"dedup(false 면 안 합침) · dedup_gone·dedup_add(같은 화면 기준, 기본 0.04) · tracker={change·big·max_age·motion·still_need·wait_motion·same·removed·gone_abs·novel·dup·act·act_keep·act_all·cell_change·mask} (슬라이드 감지)"}},
 		run: func(a argMap) ([]any, error) {
 			if w := a.str("watch"); w != "" {
 				return aiRun("lecture_watch", map[string]any{"id": w, "title": a.str("title")}, 100*time.Second)
 			}
 			args := map[string]any{"lang": a.str("lang"), "title": a.str("title"), "redo": a.bool("redo")}
+			if o, okk := a.m["options"].(map[string]any); okk {
+				args["options"] = o
+			}
 			if p := a.str("path"); p != "" {
 				ap, err := localVideo(p, "")
 				if err != nil {

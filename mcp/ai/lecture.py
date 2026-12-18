@@ -46,8 +46,18 @@ class KeyTracker:
     """판서·슬라이드 캡처: 화면이 멈춰 있을 때만 보고, 조금씩 더 쓰면 더 꽉 찬 상태로 바꿔 두다가
     크게 바뀌면(슬라이드 넘김·칠판 지움) 바로 앞 상태를 한 장으로 남김. 오래 계속 쓰면 3분마다 중간 상태도 남김."""
 
-    def __init__(self, change=0.035, big=0.2, max_age=180.0):
-        self.change, self.big, self.max_age = change, big, max_age
+    DEFAULTS = {"change": 0.035, "big": 0.2, "max_age": 180.0, "motion": 0.02, "still_need": 2, "wait_motion": 60.0, "same": 0.004,
+                "removed": 0.25, "gone_abs": 0.0008, "novel": 0.0015, "dup": 0.0008, "act": 0.22, "act_keep": 0.1, "act_all": 0.3, "cell_change": 0.03, "mask": True}
+
+    def __init__(self, change=None, big=None, max_age=None, **kw):
+        """기준값은 모두 바꿀 수 있음 (KeyTracker.DEFAULTS 참고, 순서표·lecture_prepare 의 options.tracker 로)"""
+        o = dict(self.DEFAULTS)
+        o.update({k: v for k, v in kw.items() if k in o and v is not None})
+        for k, v in (("change", change), ("big", big), ("max_age", max_age)):
+            if v is not None:
+                o[k] = v
+        self.o = o
+        self.change, self.big, self.max_age = float(o["change"]), float(o["big"]), float(o["max_age"])
         self.prev = None
         self.still = 0
         self.last_stable_t = 0.0
@@ -64,13 +74,15 @@ class KeyTracker:
         import numpy as np
         if self.prev is None:
             return
-        ch = ((np.abs(s - self.prev) > 22).reshape(9, 6, 16, 6).mean(axis=(1, 3)) > 0.03).astype(np.float32)
+        if not self.o["mask"]:
+            return
+        ch = ((np.abs(s - self.prev) > 22).reshape(9, 6, 16, 6).mean(axis=(1, 3)) > self.o["cell_change"]).astype(np.float32)
         self.act = ch if self.act is None else self.act * 0.94 + ch * 0.06
-        bad = self.act > 0.22
-        if bad.mean() > 0.3:  # 화면 대부분이 움직임 (카메라 촬영 강의): 가리지 않음
+        bad = self.act > self.o["act"]
+        if bad.mean() > self.o["act_all"]:  # 화면 대부분이 움직임 (카메라 촬영 강의): 가리지 않음
             bad[:] = False
         if self.bad is not None:
-            bad |= self.bad & (self.act > 0.1)  # 한 번 가린 곳은 조용해질 때까지 가림
+            bad |= self.bad & (self.act > self.o["act_keep"])  # 한 번 가린 곳은 조용해질 때까지 가림
         if bad.any():
             from scipy.ndimage import binary_dilation
             bad = binary_dilation(bad)
@@ -86,13 +98,13 @@ class KeyTracker:
         motion = _frac(s, self.prev, self.ms) if self.prev is not None else 1.0
         self.prev = s
         out = []
-        if motion > 0.02:
+        if motion > self.o["motion"]:
             self.still = 0
-            if t - self.last_stable_t < 60:  # 움직이는 중 (사람이 지나감 등): 멈출 때까지 기다림
+            if t - self.last_stable_t < self.o["wait_motion"]:  # 움직이는 중 (사람이 지나감 등): 멈출 때까지 기다림
                 return out
         else:
             self.still += 1
-            if self.still < 2:
+            if self.still < self.o["still_need"]:
                 return out
         self.last_stable_t = t
         if self.pend is None:
@@ -100,12 +112,12 @@ class KeyTracker:
                 self.pend, self.pend_t0, self.pend_ink = (t, im, s), t, ink
             return out
         d = _frac(s, self.pend[2], self.ms)
-        if d <= 0.004:
+        if d <= self.o["same"]:
             return out
         old = self.pend_ink if self.mi is None else self.pend_ink & self.mi
         gone = float((old & ~ink).sum())
         removed = gone / max(1.0, float(old.sum()))
-        if d > self.big * 2.5 or removed > 0.25 or gone / old.size > 0.0008:
+        if d > self.big * 2.5 or removed > self.o["removed"] or gone / old.size > self.o["gone_abs"]:
             # 장면이 바뀜(슬라이드 넘김·칠판 지움): 있던 글씨가 많이 사라짐 → 앞 상태를 한 장으로
             c = self.commit()
             if c:
@@ -126,7 +138,7 @@ class KeyTracker:
         if self.kept_s is not None and _frac(s, self.kept_s, self.ms) > self.change:
             return True
         m = self.mi
-        return all(float(((ink ^ k) if m is None else ((ink ^ k) & m)).sum()) / ink.size > 0.0015 for k in self.hashes[-60:])
+        return all(float(((ink ^ k) if m is None else ((ink ^ k) & m)).sum()) / ink.size > self.o["novel"] for k in self.hashes[-60:])
 
     def commit(self):
         if not self.pend:
@@ -135,7 +147,7 @@ class KeyTracker:
         ink = self.pend_ink
         self.pend = None
         self.kept_s = s
-        if ink is not None and any(float((ink ^ k).sum()) / ink.size < 0.0008 for k in self.hashes[-60:]):  # 거의 같은 장면은 한 번만
+        if ink is not None and any(float((ink ^ k).sum()) / ink.size < self.o["dup"] for k in self.hashes[-60:]):  # 거의 같은 장면은 한 번만
             return None
         if ink is not None:
             self.hashes.append(ink)
@@ -183,16 +195,19 @@ def frames_16x9(src, fps=1.0, size=(1280, 720), start=0.0, end=None, j=None, hw=
         yield from frames_16x9(src, fps, size, start, end, j, hw=False, keyonly=keyonly)
 
 
-def scan_slides(j, src, dur, fps, d, size, p0=0.02, p1=0.32):
+def scan_slides(j, src, dur, fps, d, size, p0=0.02, p1=0.32, kt=None, chunks=None):
     """영상을 몇 조각으로 나눠 동시에 받아(내려받는 속도가 한 줄로는 느림) 판서·슬라이드 장면 고르기.
     → [{t, path}] (시각 순), 계속 움직여서 가린 칸(강사 얼굴 작은 창 등)"""
     n = 1 if not dur or dur < 240 else min(4, max(2, int(dur // 300)))
-    bounds = [(dur * i / n, dur * (i + 1) / n) for i in range(n)] if n > 1 else [(0.0, None)]
+    if chunks:
+        n = max(1, min(8, int(chunks)))
+    bounds = [(dur * i / n, dur * (i + 1) / n) for i in range(n)] if n > 1 and dur else [(0.0, None)]
+    n = len(bounds)
     res, bads, done, errs = [[] for _ in range(n)], [None] * n, [0.0] * n, []
 
     def run(i):
         st, en = bounds[i]
-        tr = KeyTracker()
+        tr = KeyTracker(**(kt or {}))
 
         def keep(t, im):
             pth = os.path.join(d, "raw_%d_%07.1f.jpg" % (i, t))
@@ -317,12 +332,12 @@ OCR_PROMPT = ("This is a frame from a lecture. Transcribe everything written on 
               "Ignore video-player buttons, logos and subtitles burned in at the very bottom. If there is no board or slide content, output nothing.")
 
 
-def ocr_lecture(im):
+def ocr_lecture(im, prompt=None):
     if FAKE:
         return "시험 판서: $E = mc^2$"
     L = llm()
     with use_lock("llm"):
-        return llm_gen(L, OCR_PROMPT, images=[im], max_new=700)
+        return llm_gen(L, prompt or OCR_PROMPT, images=[im], max_new=700)
 
 
 _WOCR = [None]  # Windows 기본 글자 인식 엔진 (못 쓰면 False)
@@ -414,8 +429,12 @@ def summary(key, m, part_min=15):
             "part_minutes": part_min, "ocr": m.get("ocr", True)}
 
 
-def ocr_all(j, kfs, p0=0.55, p1=0.95):
-    """캡처 글자: 보통 글자는 Windows 글자 인식(빠름), 수식·손글씨만 AI 모델(느림)"""
+def ocr_all(j, kfs, p0=0.55, p1=0.95, engine="auto", prompt=None):
+    """캡처 글자: 보통 글자는 Windows 글자 인식(빠름), 수식·손글씨만 AI 모델(느림). engine: auto·fast·ai·none"""
+    if engine == "none":
+        for k in kfs:
+            k["ocr"], k["ocr_by"] = "", "none"
+        return kfs
     from PIL import Image
     ok_n, n_llm = 0, 0
     for i, k in enumerate(kfs):
@@ -424,11 +443,11 @@ def ocr_all(j, kfs, p0=0.55, p1=0.95):
         prog(j, p0 + (p1 - p0) * i / max(1, len(kfs)), "화면 글자 읽는 중 %d/%d%s" % (i + 1, len(kfs), " (수식은 AI 모델로 %d장)" % n_llm if n_llm else ""))
         try:
             im = Image.open(k["path"]).convert("RGB")
-            txt = win_ocr(im)
-            why = needs_llm(txt, im)
+            txt = win_ocr(im) if engine != "ai" else None
+            why = "AI 로 정함" if engine == "ai" else ("" if engine == "fast" and txt is not None else needs_llm(txt, im))
             if why:
                 check_cancel(j)
-                k["ocr"], k["ocr_by"] = ocr_lecture(im).strip(), "llm"
+                k["ocr"], k["ocr_by"] = ocr_lecture(im, prompt).strip(), "llm"
                 k["ocr_why"] = why
                 n_llm += 1
             else:
@@ -461,12 +480,16 @@ def task_lecture(j, a):
         except Exception:
             pass
     t0 = time.time()
+    op = a.get("options") or {}  # Claude 가 정하는 세부값 (없으면 기본)
     dur = media_duration(src) or media_duration(a.get("audio_src") or src)
-    fps = 1.0 if dur < 7200 else 0.5
-    size = (1920, 1080) if a.get("hd", True) else (1280, 720)
+    fps = float(op.get("fps") or (1.0 if dur < 7200 else 0.5))
+    size = SIZES.get(str(op.get("size") or ("1080" if a.get("hd", True) else "720")), (1920, 1080)) if "SIZES" in globals() else (1920, 1080)
     prog(j, 0.02, "판서·슬라이드 장면 고르는 중")
-    raw, bad = scan_slides(j, src, dur, fps, d, size)
-    kfs = dedup_keyframes(raw, d, bad)
+    raw, bad = scan_slides(j, src, dur, fps, d, size, kt=op.get("tracker"), chunks=op.get("chunks"))
+    if op.get("dedup", True):
+        kfs = dedup_keyframes(raw, d, bad, gone_max=float(op.get("dedup_gone") or 0.04), add_max=float(op.get("dedup_add") or 0.04))
+    else:
+        kfs = dedup_keyframes(raw, d, bad, gone_max=-1, add_max=-1)
     t_scan = time.time() - t0
     log("강의 장면", len(raw), "→", len(kfs), "장", round(t_scan, 1), "s")
     # 말
@@ -485,7 +508,7 @@ def task_lecture(j, a):
             segs = []  # 소리 없는 영상: 화면만으로
     prog(j, 0.55, "화면 글자 읽는 중")
     t1 = time.time()
-    ocr_all(j, kfs)
+    ocr_all(j, kfs, engine=op.get("ocr") or "auto", prompt=op.get("ocr_prompt"))
     m = {"title": a.get("title") or "", "source": a.get("source") or src, "duration": dur, "segments": segs, "keyframes": kfs, "made": time.time(),
          "timing": {"scan_s": round(t_scan), "ocr_s": round(time.time() - t1), "total_s": round(time.time() - t0), "raw_frames": len(raw),
                     "llm_frames": sum(1 for k in kfs if k.get("ocr_by") == "llm")}}
