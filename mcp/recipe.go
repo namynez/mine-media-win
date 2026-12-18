@@ -169,14 +169,17 @@ func init() {
 		}})
 
 	reg(&tool{Name: "video_recipe", Title: "영상 처리 순서표 실행 (이 PC 의 AI)",
-		Desc: "video_survey 로 본 뒤, 이 영상·이 질문에 맞게 기본 동작을 골라 순서표로 보내면 이 PC 가 한 번에 처리하고 짧은 요약(+모아 보기 그림)을 돌려줌. 자세한 건 recipe_result. " +
+		Desc: "video_survey 로 본 뒤, 이 영상·이 질문에 맞게 기본 동작을 골라 순서표로 보내면 이 PC 가 한 번에 처리하고 짧은 요약(+모아 보기 그림)과 단계마다 quality(수치·경고)를 돌려줌. 자세한 건 recipe_result. " +
+			"본 실행 전에 반드시 sample(연습)로 먼저 돌려 결과가 쓸 만한지 판단하고 설정을 고칠 것 (하이라이트·편집처럼 결과물을 만들 때는 특히). " +
 			"먼저 dry_run=true 로 예상 시간을 보고 사용자에게 말할 것(오래 걸리면 range 로 줄이기). 잘 된 순서표는 save_as 로 이름을 붙여 두면 다른 대화에서도 recipe=이름 으로 다시 씀.\n" + recipeOpsDoc,
 		Props: []prop{{Name: "video", Type: "string", Desc: "유튜브 영상 ID·주소 (비우면 TubeDeck 에서 지금 보는 것)"}, {Name: "path", Type: "string", Desc: "PC 영상 파일. " + pathHint},
 			{Name: "steps", Type: "array", Desc: "순서표 [{id, op, ...}]", Items: map[string]any{"type": "object"}},
 			{Name: "recipe", Type: "string", Desc: "저장해 둔 순서표 이름 (steps 대신)"},
 			{Name: "dry_run", Type: "boolean", Desc: "실행하지 않고 예상 시간만"},
 			{Name: "save_as", Type: "string", Desc: "이 순서표를 이 이름으로 저장 (다른 대화에서도 씀)"}, {Name: "desc", Type: "string", Desc: "저장할 때 설명 (언제 쓰는지)"},
-			{Name: "topic", Type: "string", Enum: guideOrder, Desc: "저장할 때 영상 종류"}, {Name: "title", Type: "string"}},
+			{Name: "topic", Type: "string", Desc: "저장할 때 영상 종류"}, {Name: "title", Type: "string"},
+			{Name: "sample", Type: "object", Desc: "연습(표본) 먼저: {windows: 곳 수(기본 3), seconds: 곳마다 초(기본 60)} — 영상 곳곳 짧은 구간에서만 돌려 단계마다 quality·모아 보기로 판단하고, 본 실행 예상 시간도 줌. true 만 줘도 됨"},
+			{Name: "run", Type: "string", Desc: "이어 하기: 앞 실행(run)의 결과를 그대로 쓰고 이 steps 만 돌림 (같은 id 는 설정을 바꿔 다시) — 단계마다 결과를 보고 다음을 정할 때"}},
 		run: func(a argMap) ([]any, error) {
 			var steps []any
 			if name := a.str("recipe"); name != "" {
@@ -203,8 +206,11 @@ func init() {
 			if stepsNeedHD(steps) {
 				h = 1080
 			}
-			vsrc, asrc, title, source, err := recipeSource(a, h)
-			if err != nil {
+			var vsrc, asrc, title, source string
+			var err error
+			if a.str("run") != "" && a.str("video") == "" && a.str("path") == "" {
+				vsrc = "(앞 실행)" // 도우미가 앞 실행의 영상을 그대로 씀
+			} else if vsrc, asrc, title, source, err = recipeSource(a, h); err != nil {
 				return nil, err
 			}
 			if t := a.str("title"); t != "" {
@@ -232,7 +238,10 @@ func init() {
 					return nil, err
 				}
 			}
-			body := map[string]any{"src": vsrc, "audio_src": asrc, "steps": steps, "title": title, "source": source}
+			body := map[string]any{"src": vsrc, "audio_src": asrc, "steps": steps, "title": title, "source": source, "run": a.str("run")}
+			if v, okk := a.m["sample"]; okk && v != nil && v != false {
+				body["sample"] = v
+			}
 			if a.bool("dry_run") {
 				if err := ensureAIServer(); err != nil {
 					return nil, err

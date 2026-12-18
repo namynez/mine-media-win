@@ -164,6 +164,60 @@ def prog(j, p, msg=None):
         touch(j)
 
 
+def peek_add(j, t, path):
+    """하는 중에 Claude 가 엿볼 수 있게 (지금까지 뽑은 장면)"""
+    if j is None:
+        return
+    with JLOCK:
+        pk = j.setdefault("peek", [])
+        pk.append((round(float(t), 1), path))
+        if len(pk) > 600:
+            del pk[:len(pk) - 600]
+
+
+def tune_of(j, ver):
+    """하는 중에 바뀐 설정 (Claude 가 ai_job(tune) 으로 넣음) → (바뀌었으면 설정, 새 판)"""
+    if j is None or j.get("tune_v", 0) == ver:
+        return None, ver
+    return dict(j.get("tune") or {}), j.get("tune_v", 0)
+
+
+def job_peek(q):
+    jj = JOBS.get(q.get("id", ""))
+    if not jj:
+        return 404, {"error": "그런 일감이 없습니다"}
+    n = max(1, min(48, int(q.get("n") or 16)))
+    pk = [x for x in list(jj.get("peek") or []) if os.path.exists(x[1])]
+    out = {"state": jj["state"], "msg": jj["msg"], "progress": round(jj["progress"], 3), "captured": len(pk), "tune": jj.get("tune") or {}}
+    if pk:
+        from PIL import Image
+        last = sorted(pk[-n:], key=lambda x: x[0])
+        out["shown"] = [fmt_t(t) for t, _ in last]
+        sp = os.path.join(CACHE, "sheet_%s.jpg" % uuid.uuid4().hex[:8])
+        out["sheet"] = contact_sheet([(Image.open(p), fmt_t(t)) for t, p in last], sp, cols=4, tile=300)
+    else:
+        out["note"] = "아직 뽑은 장면이 없습니다 (이 일감은 장면을 뽑지 않거나 아직 앞 단계)"
+    return 200, out
+
+
+def job_tune(q, b):
+    jj = JOBS.get(b.get("id", ""))
+    if not jj:
+        return 404, {"error": "그런 일감이 없습니다"}
+    if jj["state"] not in ("queued", "running"):
+        return 400, {"error": "이미 끝난 일감입니다 (설정을 바꿔 다시 돌리세요)"}
+    with JLOCK:
+        t = jj.setdefault("tune", {})
+        for k, v in (b.get("values") or {}).items():
+            if isinstance(v, dict) and isinstance(t.get(k), dict):
+                t[k].update(v)
+            else:
+                t[k] = v
+        jj["tune_v"] = jj.get("tune_v", 0) + 1
+    log("일감 설정 바꿈", jj["id"], jj["kind"], json.dumps(b.get("values"), ensure_ascii=False)[:200])
+    return 200, {"tune": jj["tune"], "note": "지금부터 처리하는 장면에 적용됩니다 (이미 지난 부분은 그대로)"}
+
+
 def job_wait(q):
     """상태가 ver 보다 새로 바뀌거나 끝날 때까지 기다렸다가 답함 (최대 sec 초)"""
     jj = JOBS.get(q.get("id", ""))
@@ -174,7 +228,7 @@ def job_wait(q):
     with JCOND:
         while jj.get("ver", 0) <= ver and jj["state"] in ("queued", "running") and time.time() < end:
             JCOND.wait(end - time.time())
-    return 200, {k: v for k, v in jj.items() if k not in ("args", "procs")}
+    return 200, {k: v for k, v in jj.items() if k not in ("args", "procs", "peek")}
 
 
 def cancel_jobs(which):
@@ -1566,10 +1620,13 @@ class H(BaseHTTPRequestHandler):
         if path == "/status":
             with MLOCK:
                 loaded = list(LOADED)
-            jobs = [{k: v for k, v in jj.items() if k not in ("args", "result", "procs")} for jj in list(JOBS.values())[-10:]]
+            jobs = [{k: v for k, v in jj.items() if k not in ("args", "result", "procs", "peek")} for jj in list(JOBS.values())[-10:]]
             return self.send(200, {"version": VERSION, "fake": FAKE, "gpu": gpu_info() if not FAKE else {"device": "fake"}, "loaded": loaded, "jobs": jobs, "root": ROOT})
         if path == "/experience":
             code, obj = experience_list(q)
+            return self.send(code, obj)
+        if path == "/job/peek":
+            code, obj = job_peek(q)
             return self.send(code, obj)
         if path == "/job/wait":
             code, obj = job_wait(q)
@@ -1578,7 +1635,7 @@ class H(BaseHTTPRequestHandler):
             jj = JOBS.get(q.get("id", ""))
             if not jj:
                 return self.send(404, {"error": "그런 일감이 없습니다 (AI 도우미가 다시 켜졌을 수 있음)"})
-            return self.send(200, {k: v for k, v in jj.items() if k not in ("args", "procs")})
+            return self.send(200, {k: v for k, v in jj.items() if k not in ("args", "procs", "peek")})
         self.send(404, {"error": "not found"})
 
     def parse(self):
@@ -1613,6 +1670,9 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"id": jj["id"]})
         if self.path == "/experience/note":
             code, obj = experience_note({}, body)
+            return self.send(code, obj)
+        if self.path == "/job/tune":
+            code, obj = job_tune({}, body)
             return self.send(code, obj)
         if self.path == "/job/cancel":
             return self.send(200, {"cancelled": cancel_jobs(body.get("id") or "all")})

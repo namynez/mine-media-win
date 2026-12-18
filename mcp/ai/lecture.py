@@ -70,6 +70,11 @@ class KeyTracker:
         self.bad = None
         self.ms, self.mi = None, None  # 볼 곳 (96×54, 192×108)
 
+    def apply(self, o):
+        """하는 중에 기준값 바꾸기"""
+        self.o.update({k: v for k, v in (o or {}).items() if k in self.o and v is not None})
+        self.change, self.big, self.max_age = float(self.o["change"]), float(self.o["big"]), float(self.o["max_age"])
+
     def _learn(self, s):
         import numpy as np
         if self.prev is None:
@@ -195,13 +200,22 @@ def frames_16x9(src, fps=1.0, size=(1280, 720), start=0.0, end=None, j=None, hw=
         yield from frames_16x9(src, fps, size, start, end, j, hw=False, keyonly=keyonly)
 
 
-def scan_slides(j, src, dur, fps, d, size, p0=0.02, p1=0.32, kt=None, chunks=None):
+def sample_windows(dur, n=3, sec=60.0):
+    """표본: 영상 곳곳(앞·가운데·뒤 …)에서 sec 초씩 n 곳"""
+    if not dur or dur <= n * sec * 1.2:
+        return [(0.0, dur or None)]
+    return [(max(0.0, dur * (i + 0.5) / n - sec / 2), min(dur, dur * (i + 0.5) / n + sec / 2)) for i in range(n)]
+
+
+def scan_slides(j, src, dur, fps, d, size, p0=0.02, p1=0.32, kt=None, chunks=None, windows=None):
     """영상을 몇 조각으로 나눠 동시에 받아(내려받는 속도가 한 줄로는 느림) 판서·슬라이드 장면 고르기.
     → [{t, path}] (시각 순), 계속 움직여서 가린 칸(강사 얼굴 작은 창 등)"""
     n = 1 if not dur or dur < 240 else min(4, max(2, int(dur // 300)))
     if chunks:
         n = max(1, min(8, int(chunks)))
     bounds = [(dur * i / n, dur * (i + 1) / n) for i in range(n)] if n > 1 and dur else [(0.0, None)]
+    if windows:  # 표본: 정한 구간들만
+        bounds = list(windows)
     n = len(bounds)
     res, bads, done, errs = [[] for _ in range(n)], [None] * n, [0.0] * n, []
 
@@ -213,9 +227,14 @@ def scan_slides(j, src, dur, fps, d, size, p0=0.02, p1=0.32, kt=None, chunks=Non
             pth = os.path.join(d, "raw_%d_%07.1f.jpg" % (i, t))
             im.save(pth, quality=90)
             res[i].append({"t": round(t, 1), "path": pth})
+            peek_add(j, t, pth)
 
+        tv = 0
         try:
             for t, im in frames_16x9(src, fps, size, st, en, j):
+                tn, tv = tune_of(j, tv)
+                if tn and tn.get("tracker"):
+                    tr.apply(tn["tracker"])
                 for tt, ii in tr.feed(t, im):
                     keep(tt, ii)
                 done[i] = t - st
@@ -234,8 +253,9 @@ def scan_slides(j, src, dur, fps, d, size, p0=0.02, p1=0.32, kt=None, chunks=Non
     while any(t.is_alive() for t in ths):
         time.sleep(1)
         got = sum(len(r) for r in res)
-        if dur:
-            prog(j, p0 + (p1 - p0) * min(1.0, sum(done) / dur), "판서·슬라이드 장면 고르는 중 %s / %s (%d장, %d곳 동시에)" % (fmt_t(sum(done)), fmt_t(dur), got, n))
+        span = sum((b[1] or dur) - b[0] for b in bounds) if dur else 0
+        if span:
+            prog(j, p0 + (p1 - p0) * min(1.0, sum(done) / span), "판서·슬라이드 장면 고르는 중 %s / %s (%d장, %d곳 동시에)" % (fmt_t(sum(done)), fmt_t(span), got, n))
         else:
             prog(j, p0, "판서·슬라이드 장면 고르는 중 (%d장)" % got)
     check_cancel(j)
@@ -426,7 +446,65 @@ def summary(key, m, part_min=15):
     return {"id": key, "title": m.get("title"), "duration": fmt_t(dur), "keyframes": len(m["keyframes"]), "transcript_from": m.get("transcript_from"),
             "started": m.get("started"),
             "transcript_chars": sum(len(s["text"]) for s in m["segments"]), "parts": max(1, int(math.ceil(dur / (part_min * 60.0)))) if dur else 1,
-            "part_minutes": part_min, "ocr": m.get("ocr", True)}
+            "part_minutes": part_min, "ocr": m.get("ocr", True), "quality": m.get("quality"), "sample": m.get("sample")}
+
+
+def text_garbage(t):
+    """글자 인식이 깨진 정도: 한글·영문·숫자·흔한 기호가 아닌 글자 비율"""
+    t = re.sub(r"\s", "", t or "")
+    if not t:
+        return 0.0
+    ok = len(re.findall(r"[가-힣A-Za-z0-9.,:;()\[\]{}%+\-*/=<>'\"?!·•~→←↑↓$\\^_|&#@]", t))
+    return round(1 - ok / len(t), 3)
+
+
+def lecture_quality(m, span=None):
+    """재료가 쓸 만한지 Claude 가 판단할 수치와 경고 (본 실행 전에 꼭 볼 것)"""
+    from PIL import Image
+    kfs, segs = m["keyframes"], m.get("segments") or []
+    dur = span or m.get("duration") or 1
+    q = {"captures": len(kfs), "captures_per_min": round(len(kfs) / max(1.0, dur / 60), 2)}
+    warn = []
+    # 이웃한 캡처끼리 닮은 정도 (지워진 글씨가 적으면 사실상 같은 화면)
+    sim = 0
+    inks = []
+    for k in kfs:
+        try:
+            inks.append(_ink_hi(Image.open(k["path"])))
+        except Exception:
+            inks.append(None)
+    for a, b in zip(inks, inks[1:]):
+        if a is not None and b is not None:
+            gone = float((a & ~b).sum()) / max(1.0, float(a.sum()))
+            if gone < 0.08:
+                sim += 1
+    q["similar_neighbors"] = sim
+    texts = [k.get("ocr") or "" for k in kfs if k.get("ocr_by") not in (None, "none")]
+    if texts:
+        g = [text_garbage(t) for t in texts]
+        q["ocr_garbage_avg"] = round(sum(g) / len(g), 3)
+        q["ocr_empty"] = sum(1 for t in texts if len(t.strip()) < 5)
+        if q["ocr_garbage_avg"] > 0.15:
+            warn.append("화면 글자 인식이 많이 깨짐 (%.0f%%) → ocr=ai 나 ocr_prompt, 또는 size=1080 확인" % (q["ocr_garbage_avg"] * 100))
+        if q["ocr_empty"] > len(texts) / 2:
+            warn.append("글자가 거의 없는 캡처가 절반 넘음 (판서·그림 위주거나 사람 화면만 잡힘)")
+    if q["captures_per_min"] > 3:
+        warn.append("캡처가 많음 (분당 %.1f장) → 같은 화면이 반복되는지 모아 보기로 확인, tracker.novel·dedup_gone 올리기" % q["captures_per_min"])
+    if sim > max(2, len(kfs) // 4):
+        warn.append("이웃한 캡처 %d쌍이 거의 같음 → dedup_gone 올리기 또는 tracker.act 낮추기(움직이는 작은 창)" % sim)
+    if q["captures_per_min"] < 0.2 and dur > 300:
+        warn.append("캡처가 아주 적음 → 슬라이드를 놓쳤는지 확인 (tracker.change·removed 낮추기, 화면 대부분이 움직이면 mask=false)")
+    if segs:
+        chars = sum(len(x["text"]) for x in segs)
+        q["speech_chars_per_min"] = round(chars / max(1.0, dur / 60))
+        gaps = [b["start"] - a.get("end", a["start"]) for a, b in zip(segs, segs[1:])]
+        q["speech_gaps_over_60s"] = sum(1 for g in gaps if g > 60)
+        if q["speech_chars_per_min"] < 80:
+            warn.append("말이 아주 적음 (분당 %d자) → 소리 언어(lang)·자막 확인" % q["speech_chars_per_min"])
+    else:
+        warn.append("말(자막·받아 적기)이 없음")
+    q["warnings"] = warn
+    return q
 
 
 def ocr_all(j, kfs, p0=0.55, p1=0.95, engine="auto", prompt=None):
@@ -468,9 +546,11 @@ def task_lecture(j, a):
     """강의 영상 → 재료 (src: 화면을 읽을 영상, audio_src: 소리, segments: 이미 있는 자막)"""
     import glob
     src = a["src"]
-    key = "v_" + src_key(src, "lec4")
+    op0 = a.get("options") or {}
+    smp = op0.get("sample")
+    key = "v_" + src_key(src, "lec4") + ("_sample" if smp else "")
     d = os.path.join(LECT, key)
-    if os.path.exists(os.path.join(d, "material.json")) and not a.get("redo"):
+    if os.path.exists(os.path.join(d, "material.json")) and not a.get("redo") and not smp:
         m = load_material(key)
         return summary(key, m)
     os.makedirs(d, exist_ok=True)
@@ -485,7 +565,11 @@ def task_lecture(j, a):
     fps = float(op.get("fps") or (1.0 if dur < 7200 else 0.5))
     size = SIZES.get(str(op.get("size") or ("1080" if a.get("hd", True) else "720")), (1920, 1080)) if "SIZES" in globals() else (1920, 1080)
     prog(j, 0.02, "판서·슬라이드 장면 고르는 중")
-    raw, bad = scan_slides(j, src, dur, fps, d, size, kt=op.get("tracker"), chunks=op.get("chunks"))
+    wins = None
+    if op.get("sample"):  # 연습: 곳곳에서 짧게
+        sv = op["sample"] if isinstance(op["sample"], dict) else {}
+        wins = sample_windows(dur, int(sv.get("windows") or 3), float(sv.get("seconds") or 90))
+    raw, bad = scan_slides(j, src, dur, fps, d, size, kt=op.get("tracker"), chunks=op.get("chunks"), windows=wins)
     if op.get("dedup", True):
         kfs = dedup_keyframes(raw, d, bad, gone_max=float(op.get("dedup_gone") or 0.04), add_max=float(op.get("dedup_add") or 0.04))
     else:
@@ -494,7 +578,20 @@ def task_lecture(j, a):
     log("강의 장면", len(raw), "→", len(kfs), "장", round(t_scan, 1), "s")
     # 말
     segs = a.get("segments")
-    if not segs:
+    if segs and wins:
+        segs = [x for x in segs if any(w[0] <= x["start"] <= (w[1] or 1e12) for w in wins)]
+    if not segs and wins:
+        prog(j, 0.33, "말 받아 적는 중 (표본 구간만)")
+        segs = []
+        for w0, w1 in wins:
+            try:
+                segs += task_transcribe(j, {"src": a.get("audio_src") or src, "lang": a.get("lang"), "start": w0, "end": w1})["segments"]
+            except Cancelled:
+                raise
+            except Exception as e:
+                if "소리" not in str(e):
+                    raise
+    if not segs and not wins:
         prog(j, 0.33, "말 받아 적는 중 (Whisper)")
         try:
             res = task_transcribe(j, {"src": a.get("audio_src") or src, "lang": a.get("lang")})
@@ -512,9 +609,21 @@ def task_lecture(j, a):
     m = {"title": a.get("title") or "", "source": a.get("source") or src, "duration": dur, "segments": segs, "keyframes": kfs, "made": time.time(),
          "timing": {"scan_s": round(t_scan), "ocr_s": round(time.time() - t1), "total_s": round(time.time() - t0), "raw_frames": len(raw),
                     "llm_frames": sum(1 for k in kfs if k.get("ocr_by") == "llm")}}
+    span = sum((w[1] or dur) - w[0] for w in wins) if wins else dur
+    m["quality"] = lecture_quality(m, span)
+    if wins:
+        m["sample"] = {"windows": [[fmt_t(w[0]), fmt_t(w[1] or dur)] for w in wins], "seconds": round(span)}
     save_material(key, m)
     r = summary(key, m)
     r["timing"] = m["timing"]
+    r["quality"] = m["quality"]
+    if wins:
+        r["sample"] = m["sample"]
+        r["full_estimate_seconds"] = round(m["timing"]["total_s"] * dur / max(1.0, span))
+        r["note"] = "연습(표본) 결과입니다: 모아 보기·quality·lecture_part 로 자료가 쓸 만한지 판단 → 설정을 고쳐 다시 연습하거나, options 에서 sample 을 빼고 본 실행."
+        from PIL import Image
+        sp = os.path.join(CACHE, "sheet_%s.jpg" % uuid.uuid4().hex[:8])
+        r["sheet"] = contact_sheet([(Image.open(k["path"]), "#%d %s" % (k["n"], fmt_t(k["t"]))) for k in kfs[:24]], sp, cols=4, tile=300)
     return r
 
 

@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.56 (안내 고쳐 쓰기·세부값·실행 기록·자유 파이썬) · PC 리모컨 1.2.4 · 트레이 1.1.0
+- PC 묶음 2.1.57 (연습 먼저·품질 점검·하는 중 엿보기·설정 바꾸기·단계별 이어 하기) · PC 리모컨 1.2.4 · 트레이 1.1.0
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,14 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-18 오후 Claude 가 계속 지휘 + 연습 먼저 (PC 2.1.57) — 사용자: "훑어보기로 피드백해서 셋팅하고 다시 지시하는 식으로 Claude 가 계속 참견", "샘플을 먼저 만들고 분석해서 계속할지 손볼지 중간에 조율", "강의노트도 자료가 적절한지 반드시 판단하고 진행, 연습 충분히 하고 본게임"
+- 서버 안내(serverInstructions) 첫 항목을 작업 흐름으로: media_guide → video_survey → 연습(sample) → quality·모아 보기로 판단 → 고쳐 다시 연습 → 본 실행(예상 시간) → peek·tune → 확인 → 남기기. 안내 공통 원칙 0 도 같게.
+- 연습: lecture_prepare options.sample(true|{windows, seconds}), video_recipe sample — sample_windows(영상 곳곳 n곳 × seconds), 구간 없는 frames·track_text·transcribe·track 단계는 곳마다 돌려 합침.
+  결과에 sample 구간·full_estimate_seconds(본 실행 예상)·note. 강의 연습 재료는 key+"_sample" 따로.
+- 품질 점검: lecture_quality(분당 캡처·이웃한 캡처 닮음·글자 깨짐 비율 text_garbage·빈 글자·분당 말 글자·60초 넘는 말 끊김 → warnings), step_quality(frames·ocr·track_text·transcribe·track, 잠깐 나왔다 사라지는 번호 비율 등).
+- 하는 중 끼어들기: 도우미 peek_add(뽑은 장면 기록)·/job/peek(최근 n장 모아 보기·진행·지금 설정), /job/tune(설정 바꿈 → tune_of 로 KeyTracker.apply·SceneH threshold·min_gap 에 바로 적용). MCP ai_job(peek, n, tune).
+- 단계별 이어 하기: video_recipe(run=앞 실행) — 앞 결과를 그대로 쓰고 이 steps 만 (같은 id 는 바꿔 다시), result.json 에 src·asrc 저장.
 
 ## 2026-12-18 오후 프로그램 수정 없이 바꿔 쓰기 (PC 2.1.56) — 사용자: "효과적이지 못할 때 프로그램 수정 없이 AI 에게 지시할 명세를 다양화", 4번(코드 실행)은 "제한 걸지 말고 필요한 건 다 해도 돼"
 - 처리법 안내를 PC 문서로: dataDir/guide.json (고친 칸만 저장, 없으면 기본), media_guide(action=show·edit·append·history·revert·reset, section=common·종류·새 종류) — 다른 대화·ChatGPT·Gemini 도 같은 내용.

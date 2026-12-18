@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const appVersion = "2.1.56"
+const appVersion = "2.1.57"
 
 var (
 	logger *log.Logger
@@ -73,7 +73,9 @@ var protoVer string // 앱과 맞춘 MCP 판
 var supportedVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 
 const serverInstructions = `MineMedia: 이 PC의 TubeDeck(유튜브)·MineMusic(음악)·MineImageViewer(사진) 앱을 다루는 도구.
-- 영상·사진을 분석·정리하는 일은 시작하기 전에 media_guide(topic=영상 종류)를 한 번 부를 것: 종류별 처리 순서·예상 시간·사용자가 정해 둔 규칙(다른 대화에서 정한 것 포함)이 들어 있고, 그 규칙을 따를 것.
+- 영상 분석은 이 PC 의 AI 에게 통째로 맡기지 말고 Claude 가 계속 지휘할 것: ① media_guide(종류)로 처리법·사용자 규칙·지난 기록을 봄 ② video_survey 로 훑어봄(사용자가 방법을 말했으면 그 뜻대로 설정에 옮김)
+  ③ 설정을 정해 먼저 연습(sample: 곳곳 짧은 구간)으로 돌려 quality·모아 보기로 자료가 쓸 만한지 판단 → 고쳐서 다시 연습 → 괜찮으면 예상 시간을 말하고 본 실행 (길면 video_recipe run 으로 단계별) ④ 하는 중에 ai_job(peek)로 지금까지 결과를 보고 이상하면 ai_job(tune)으로 설정을 바꾸거나 취소 후 다시
+  ⑤ 결과를 직접 보고 확인 ⑥ 잘 된 설정은 media_log(note)·media_guide(append)·save_as 로 남김. 사용자가 말한 방법·규칙(media_rules)이 기본 처리법보다 우선.
   사용자가 '앞으로·항상' 이렇게 하라고 정하면 media_rules(add) 로 저장(다른 대화에서도 따름). 1분 넘게 걸릴 AI 일은 시작 전에 예상 시간을 말하고, 그만하라면 ai_cancel.
 - 오래 걸리는 AI 도구는 작업(task)으로 부를 수 있음: 바로 작업 번호를 주고 진행·끝을 알림으로 보냄 → 되묻지(ai_job 반복) 말고 끝 알림을 기다릴 것.
 - 꺼져 있는 앱은 도구를 부르면 창 없이 켜짐. 화면에 띄우는 도구(td_open·mm_play·photo_show)를 부를 때만 창이 열림.

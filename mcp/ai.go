@@ -792,13 +792,41 @@ func init() {
 			return ok("AI 실행 환경은 이미 준비돼 있습니다.")
 		}})
 
-	reg(&tool{Name: "ai_job", Title: "AI 일감 결과 받기", ReadOnly: true,
-		Desc:  "오래 걸리는 AI 일감(받아 적기·색인·생성 편집 등)의 결과를 받음. 다른 AI 도구가 '아직 하는 중'이라며 준 id 를 넣음.",
-		Props: []prop{{Name: "id", Type: "string"}, {Name: "wait", Type: "integer", Desc: "최대 몇 초 기다릴지 (기본 50)"}}, Required: []string{"id"},
+	reg(&tool{Name: "ai_job", Title: "AI 일감 결과 받기·엿보기·하는 중 설정 바꾸기",
+		Desc: "오래 걸리는 AI 일감(id)의 결과를 받음. 하는 중에 끼어들기: peek=true 면 기다리지 않고 지금까지 뽑은 장면(최근 n장 모아 보기)·진행·지금 설정을 바로 보여 줌 → " +
+			"캡처가 너무 많거나(같은 화면 반복) 적으면(놓침) tune 으로 설정을 바꾸면 지금부터 처리하는 장면에 바로 적용 " +
+			"(예: 강의 {\"tracker\":{\"act\":0.15,\"novel\":0.003}} · 순서표 frames 단계 {\"단계id\":{\"threshold\":0.4}} 또는 {\"단계id\":{\"tracker\":{…}}}). 처음부터 크게 잘못됐으면 ai_cancel 하고 설정을 바꿔 다시.",
+		Props: []prop{{Name: "id", Type: "string"}, {Name: "wait", Type: "integer", Desc: "최대 몇 초 기다릴지 (기본 50)"},
+			{Name: "peek", Type: "boolean", Desc: "기다리지 않고 지금까지의 장면·진행 보기"}, {Name: "n", Type: "integer", Desc: "peek 로 볼 최근 장면 수 (기본 16)"},
+			{Name: "tune", Type: "object", Desc: "하는 중에 바꿀 설정"}}, Required: []string{"id"},
 		run: func(a argMap) ([]any, error) {
 			id, err := a.need("id")
 			if err != nil {
 				return nil, err
+			}
+			if t, okk := a.m["tune"].(map[string]any); okk && len(t) > 0 {
+				var r map[string]any
+				if err := aiCall("POST", "/job/tune", map[string]any{"id": id, "values": t}, &r); err != nil {
+					return nil, err
+				}
+				if !a.bool("peek") {
+					return ok(r)
+				}
+			}
+			if a.bool("peek") {
+				var r map[string]any
+				if err := aiCall("GET", "/job/peek"+q("id", id, "n", fmt.Sprint(a.int("n", 16))), nil, &r); err != nil {
+					return nil, err
+				}
+				var out []any
+				if sp, _ := r["sheet"].(string); sp != "" {
+					if b, err := os.ReadFile(sp); err == nil {
+						out = append(out, imageC(b, "image/jpeg"))
+						os.Remove(sp)
+					}
+					delete(r, "sheet")
+				}
+				return append(out, textC(jsonText(r))), nil
 			}
 			return aiWait(id, time.Duration(max(1, min(a.int("wait", 50), 110)))*time.Second)
 		}})

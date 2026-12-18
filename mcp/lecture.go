@@ -75,12 +75,13 @@ func init() {
 	reg(&tool{Name: "lecture_prepare", Title: "강의노트 재료 만들기",
 		Desc: "강의 영상(유튜브·내 동영상·PC 파일) 또는 live_watch(lecture=true)로 지켜본 실시간 강의에서 강의노트 재료를 만듦: " +
 			"말(유튜브 자막이 있으면 그것, 없으면 Whisper) + 판서·슬라이드가 바뀔 때마다 캡처 + 캡처의 글자(이 PC의 AI 가 읽음, LaTeX 수식 포함). 모두 PC 에서 하므로 토큰이 들지 않음. " +
-			"끝나면 id·길이·캡처 수·부분 수를 줌 → lecture_part 로 부분마다 읽고 노트를 써서 notes_save. 오래 걸리면 ai_job 으로.",
+			"끝나면 id·길이·캡처 수·부분 수와 quality(분당 캡처·닮은 캡처·깨진 글자·말 양, 경고)를 줌 → 경고가 있으면 자료를 확인·설정을 고쳐 다시, 괜찮으면 lecture_part 로 부분마다 읽고 노트를 써서 notes_save. " +
+			"순서: options.sample 로 연습 → 판단·조정 → 본 실행. 오래 걸리면 ai_job(peek) 로 엿보기.",
 		Props: []prop{{Name: "video", Type: "string", Desc: "유튜브 영상 ID·주소 또는 'lv:…' (비우면 TubeDeck 에서 지금 보는 것)"},
 			{Name: "path", Type: "string", Desc: "PC 강의 영상 파일. " + pathHint}, {Name: "watch", Type: "string", Desc: "live_watch 지켜보기 번호 (실시간 강의)"},
 			{Name: "lang", Type: "string", Desc: "강의 언어 코드"}, {Name: "title", Type: "string"}, {Name: "redo", Type: "boolean", Desc: "다시 만들기"},
 			{Name: "options", Type: "object", Desc: "세부값 (결과가 나쁘면 바꿔서 redo): fps(기본 1) · size(720|1080) · chunks(동시에 받을 조각 수) · ocr(auto|fast|ai|none) · ocr_prompt(AI 로 읽을 때 지시) · " +
-				"dedup(false 면 안 합침) · dedup_gone·dedup_add(같은 화면 기준, 기본 0.04) · tracker={change·big·max_age·motion·still_need·wait_motion·same·removed·gone_abs·novel·dup·act·act_keep·act_all·cell_change·mask} (슬라이드 감지)"}},
+				"sample(연습: true 또는 {windows, seconds} — 곳곳 짧은 구간만 해서 quality·모아 보기·본 실행 예상 시간을 줌, 본 실행 전에 먼저 할 것) · dedup(false 면 안 합침) · dedup_gone·dedup_add(같은 화면 기준, 기본 0.04) · tracker={change·big·max_age·motion·still_need·wait_motion·same·removed·gone_abs·novel·dup·act·act_keep·act_all·cell_change·mask} (슬라이드 감지)"}},
 		run: func(a argMap) ([]any, error) {
 			if w := a.str("watch"); w != "" {
 				return aiRun("lecture_watch", map[string]any{"id": w, "title": a.str("title")}, 100*time.Second)

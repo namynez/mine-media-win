@@ -17,6 +17,10 @@ import (
 )
 
 const guideCommon = `[공통 원칙 — 모든 영상]
+0. 작업 흐름 (Claude 가 계속 지휘, 연습 먼저): 사용자의 요청·방법 → 훑어보기(video_survey) → 설정 정하기(이 안내·사용자 규칙·media_log 참고)
+   → 연습(sample: 영상 곳곳 짧은 구간) → 결과의 quality 경고·모아 보기를 직접 보고 "쓸 만한가" 판단 → 아니면 설정을 고쳐 다시 연습 (몇 번이든)
+   → 괜찮으면 본 실행 예상 시간을 알리고 실행 → 하는 중 ai_job(peek)로 엿보고 ai_job(tune)으로 바로잡기 → 결과 확인 → 필요하면 같은 run 으로 단계만 다시 → 잘 된 설정 남기기.
+   자료가 적절한지 판단하지 않고 다음 단계(노트 쓰기·편집)로 넘어가지 않음.
 1. 싼 것부터: 유튜브는 td_transcript(자막, 몇 초) → td_scenes(장면 한 장) → 필요한 시점만 td_frame. 이 PC의 AI 일감(media_*·lecture_prepare 등)은 그걸로 안 될 때만.
 2. 영상 길이보다 오래 걸릴 처리는 하지 않음. AI 일감은 시작하기 전에 예상 시간을 사용자에게 말하고, 질문에 필요한 범위만(start·end 로 구간 지정).
 3. 1분 넘게 걸리는 일은 id 를 받아 두고 ai_job 으로 결과를 받음. 사용자가 그만하라거나 다른 걸 원하면 ai_cancel.
@@ -42,6 +46,7 @@ var guideTopics = map[string]string{
 - 박힌 자막 전체 대사: video_recipe [track_text(화면 아래 자막 region, every 1)] — 받아 적기보다 정확. 장면 나누기는 frames(mode=scene).
 - 전체 장면 OCR·전체 프레임 분석은 하지 않음 (느리고 쓸모 적음).`,
 	"sports": `[스포츠]
+- 하이라이트 만들기: 연습(sample)으로 [sounds(Cheering·Applause) + track_text(점수판) + frames(scene)] → 고른 장면이 진짜 득점·명장면인지 모아 보기로 확인, 기준 조정 → 본 실행 → 구간 목록을 사용자에게 보여 주고 확정 → PC 파일이면 video_edit 로 이어 붙임.
 - 득점·하이라이트: media_sounds(Applause·Cheering·Crowd) 로 함성 구간 → td_frame 으로 점수판 확인. 해설 말은 td_transcript/media_transcribe.
 - 경기 흐름 전체: video_survey 로 점수판 영역(fixed_regions) → video_recipe [track_text(점수판 region, every 2) + sounds(Cheering)] → 점수가 바뀐 시각과 함성이 겹치는 곳이 득점.
 - 생중계 알림: live_watch(sound 함성 + text 점수판 낱말) — 다 보면 stop.`,

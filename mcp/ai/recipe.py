@@ -79,14 +79,25 @@ def parallel_frames(j, src, s, e, fps, size, make, label, p0, p1, keyonly=False)
 
 
 class _Saver:
+    j = None  # 엿보기·하는 중 설정 바꾸기용 일감
+    sid = ""  # 단계 id (설정은 tune[단계 id] 또는 tune 바로)
+
     def __init__(self, d, i, crop=None):
         self.d, self.i, self.crop, self.out = d, i, crop, []
+        self.tv = 0
+
+    def tuned(self):
+        tn, self.tv = tune_of(self.j, self.tv)
+        if tn is None:
+            return None
+        return tn.get(self.sid) if isinstance(tn.get(self.sid), dict) else tn
 
     def save(self, t, im):
         im = crop_frac(im, self.crop)
         p = os.path.join(self.d, "raw_%d_%08.1f.jpg" % (self.i, t))
         im.save(p, quality=88)
         self.out.append({"t": round(t, 1), "path": p})
+        peek_add(self.j, t, p)
 
 
 class IntervalH(_Saver):
@@ -113,6 +124,10 @@ class SceneH(_Saver):
             self.mask = m
 
     def feed(self, t, im):
+        tn = self.tuned()
+        if tn:
+            self.th = float(tn.get("threshold", self.th))
+            self.gap = tsec(tn.get("min_gap"), self.gap)
         s = _small(im)
         if self.prev is None:
             self.save(t, im)
@@ -136,6 +151,9 @@ class SlidesH(_Saver):
         self.tr = KeyTracker(**(kt or {}))
 
     def feed(self, t, im):
+        tn = self.tuned()
+        if tn and tn.get("tracker"):
+            self.tr.apply(tn["tracker"])
         for tt, ii in self.tr.feed(t, im):
             self.save(tt, ii)
 
@@ -153,10 +171,15 @@ def op_frames(j, ctx, st, p0, p1):
     d = os.path.join(ctx["dir"], st["id"])
     os.makedirs(d, exist_ok=True)
     mx = int(st.get("max") or 300)
+
+    def mk(h):
+        h.j, h.sid = j, st["id"]
+        return h
+
     if mode == "times":
         from concurrent.futures import ThreadPoolExecutor
         ts = [tsec(x) for x in (st.get("times") or [])][:mx]
-        sv = _Saver(d, 0, crop)
+        sv = mk(_Saver(d, 0, crop))
 
         def one(t):
             check_cancel(j)
@@ -170,13 +193,13 @@ def op_frames(j, ctx, st, p0, p1):
     else:
         if mode == "interval":
             every = max(0.5, tsec(st.get("every"), 10.0))
-            hs = parallel_frames(j, src, s, e, 1.0 / every, size, lambda i: IntervalH(d, i, crop), "장면 뽑는 중", p0, p1)
+            hs = parallel_frames(j, src, s, e, 1.0 / every, size, lambda i: mk(IntervalH(d, i, crop)), "장면 뽑는 중", p0, p1)
         elif mode == "scene":
             fps = float(st.get("fps") or 2.0)
-            hs = parallel_frames(j, src, s, e, fps, size, lambda i: SceneH(d, i, crop, float(st.get("threshold") or 0.3), tsec(st.get("min_gap"), 2.0), st.get("ignore")),
+            hs = parallel_frames(j, src, s, e, fps, size, lambda i: mk(SceneH(d, i, crop, float(st.get("threshold") or 0.3), tsec(st.get("min_gap"), 2.0), st.get("ignore"))),
                                  "장면 전환 찾는 중", p0, p1)
         elif mode == "slides":
-            hs = parallel_frames(j, src, s, e, float(st.get("fps") or 1.0), size, lambda i: SlidesH(d, i, crop, st.get("tracker")), "판서·슬라이드 고르는 중", p0, p1, keyonly=True)
+            hs = parallel_frames(j, src, s, e, float(st.get("fps") or 1.0), size, lambda i: mk(SlidesH(d, i, crop, st.get("tracker"))), "판서·슬라이드 고르는 중", p0, p1, keyonly=True)
         else:
             raise RuntimeError("frames 의 mode 는 interval·scene·slides·times 중 하나: %s" % mode)
         frames = sorted([f for h in hs for f in h.out], key=lambda f: f["t"])
@@ -447,6 +470,65 @@ OPS = {"python": op_python, "track": op_track, "frames": op_frames, "ocr": op_oc
        "find": op_find, "faces": op_faces, "ask": op_ask, "sheet": op_sheet}
 
 
+def step_quality(op, data, span):
+    """단계 결과가 쓸 만한지 판단할 수치·경고 (다음 단계·본 실행 전에 볼 것)"""
+    from PIL import Image
+    q, w = {}, []
+    mins = max(0.5, span / 60.0)
+    try:
+        if op == "frames":
+            fr = data["frames"]
+            q["count"], q["per_min"] = len(fr), round(len(fr) / mins, 2)
+            inks = [_ink_hi(Image.open(f["path"])) for f in fr[:200]]
+            sim = sum(1 for a, b in zip(inks, inks[1:]) if float((a & ~b).sum()) / max(1.0, float(a.sum())) < 0.08)
+            q["similar_neighbors"] = sim
+            if sim > max(2, len(fr) // 4):
+                w.append("이웃한 장면 %d쌍이 거의 같음 → dedup=true 또는 threshold 올리기" % sim)
+            if not fr:
+                w.append("장면을 하나도 못 뽑음 → mode·threshold·range 확인")
+        elif op == "ocr":
+            ts = [x["text"] for x in data["texts"]]
+            if ts:
+                g = [text_garbage(t) for t in ts]
+                q["garbage_avg"], q["empty"] = round(sum(g) / len(g), 3), sum(1 for t in ts if len(t.strip()) < 3)
+                if q["garbage_avg"] > 0.15:
+                    w.append("글자가 많이 깨짐 → region 을 좁히거나 engine=ai·prompt, size=1080")
+        elif op == "track_text":
+            tl = data["timeline"]
+            q["changes"], q["per_min"] = len(tl), round(len(tl) / mins, 2)
+            if tl:
+                g = [text_garbage(r["text"]) for r in tl]
+                q["garbage_avg"] = round(sum(g) / len(g), 3)
+                if q["garbage_avg"] > 0.15:
+                    w.append("영역 글자가 많이 깨짐 → region 을 글자만 꼭 맞게, size=1080")
+                if q["per_min"] > 20:
+                    w.append("너무 자주 바뀜 (분당 %.0f번) → 영역에 움직이는 그림이 섞였는지 확인, threshold 올리기" % q["per_min"])
+            else:
+                w.append("영역에서 글자를 못 읽음 → region·every 확인")
+        elif op == "transcribe":
+            c = sum(len(x["text"]) for x in data["segments"])
+            q["chars_per_min"] = round(c / mins)
+            if q["chars_per_min"] < 80:
+                w.append("말이 아주 적음 → lang·구간 확인")
+        elif op == "track":
+            for r in (data["track"].get("windows") or [data["track"]]):
+                objs = r.get("objects") or []
+                short = sum(1 for o in objs if o.get("frames", 0) < 3)
+                q["objects"] = q.get("objects", 0) + len(objs)
+                q["short_lived"] = q.get("short_lived", 0) + short
+            if q.get("objects") and q["short_lived"] > q["objects"] / 2:
+                w.append("잠깐 나왔다 사라지는 번호가 많음 (같은 대상인데 번호가 바뀌거나 잘못 찾음) → prompts 를 더 구체적으로, fps 올리기")
+            if not q.get("objects"):
+                w.append("대상을 못 찾음 → prompts(영어)·구간 확인")
+    except Exception as e:
+        q["error"] = str(e)[:120]
+    q["warnings"] = w
+    return q
+
+
+WINDOWED = ("frames", "track_text", "transcribe", "track")
+
+
 def summarize(op, data, limit=2500):
     """Claude 에게 바로 줄 짧은 요약 (자세한 건 recipe_result)"""
     if op == "frames":
@@ -485,11 +567,24 @@ def task_recipe(j, a):
     if not steps:
         raise RuntimeError("steps 가 비었습니다")
     src = a["src"]
-    run = time.strftime("%m%d_%H%M%S_") + uuid.uuid4().hex[:4]
+    prev = None
+    if a.get("run"):  # 이어 하기: 앞 실행의 결과를 그대로 쓰고 이 단계들만 (같은 id 는 바꿔 다시)
+        run = re.sub(r"[^\w]", "", a["run"])
+        pp = os.path.join(RUNS, run, "result.json")
+        if not os.path.exists(pp):
+            raise RuntimeError("그런 실행 기록이 없습니다: %s" % run)
+        prev = json.load(open(pp, encoding="utf-8"))
+        src = prev.get("src") or src
+    else:
+        run = time.strftime("%m%d_%H%M%S_") + uuid.uuid4().hex[:4]
     d = os.path.join(RUNS, run)
     os.makedirs(d, exist_ok=True)
-    dur = media_duration(src) or media_duration(a.get("audio_src") or src) or 0
-    ctx = {"src": src, "asrc": a.get("audio_src") or src, "dur": dur, "dir": d, "res": {}, "sheets": []}
+    dur = (prev or {}).get("duration") or media_duration(src) or media_duration(a.get("audio_src") or src) or 0
+    ctx = {"src": src, "asrc": (prev or {}).get("asrc") or a.get("audio_src") or src, "dur": dur, "dir": d, "res": dict((prev or {}).get("results") or {}), "sheets": []}
+    wins = None
+    if a.get("sample"):  # 연습: 영상 곳곳의 짧은 구간에서만 (구간을 정한 단계는 그대로)
+        sv = a["sample"] if isinstance(a["sample"], dict) else {}
+        wins = [(w0, w1 or dur) for w0, w1 in sample_windows(dur, int(sv.get("windows") or 3), float(sv.get("seconds") or 60))]
     out_steps, timing = [], {}
     n = len(steps)
     for i, st in enumerate(steps):
@@ -501,14 +596,43 @@ def task_recipe(j, a):
         t0 = time.time()
         p0, p1 = 0.02 + 0.96 * i / n, 0.02 + 0.96 * (i + 1) / n
         prog(j, p0, "%d/%d %s (%s)" % (i + 1, n, st["id"], op))
-        data, note = OPS[op](j, ctx, st, p0, p1)
+        if wins and op in WINDOWED and not st.get("range") and not (op == "frames" and st.get("mode") == "times"):
+            parts = []
+            for wi, (w0, w1) in enumerate(wins):  # 연습: 곳곳의 짧은 구간만
+                st2 = dict(st, range=[w0, w1], id="%s_w%d" % (st["id"], wi + 1))
+                dd, _ = OPS[op](j, ctx, st2, p0 + (p1 - p0) * wi / len(wins), p0 + (p1 - p0) * (wi + 1) / len(wins))
+                parts.append(dd)
+            if op == "frames":
+                fr = [f for dd in parts for f in dd["frames"]]
+                for k, f in enumerate(fr, 1):
+                    f["n"] = k
+                data = {"frames": fr}
+            elif op == "track_text":
+                data = {"timeline": [r for dd in parts for r in dd["timeline"]]}
+            elif op == "transcribe":
+                data = {"segments": [x for dd in parts for x in dd["segments"]]}
+            else:
+                data = {"track": {"windows": [dd["track"] for dd in parts]}}
+            note = "연습 %d곳" % len(wins)
+        else:
+            data, note = OPS[op](j, ctx, st, p0, p1)
         ctx["res"][st["id"]] = data
         timing[st["id"]] = round(time.time() - t0, 1)
-        out_steps.append({"id": st["id"], "op": op, "result": note, "seconds": timing[st["id"]], "summary": summarize(op, data)})
-    meta = {"run": run, "title": a.get("title"), "source": a.get("source") or src, "duration": dur, "steps": steps, "results": ctx["res"], "timing": timing,
-            "sheets": ctx["sheets"], "made": time.time()}
+        span = sum(w1 - w0 for w0, w1 in wins) if wins else ((lambda r: r[1] - r[0])(step_range(st, dur)) if dur else 60)
+        out_steps.append({"id": st["id"], "op": op, "result": note, "seconds": timing[st["id"]], "summary": summarize(op, data), "quality": step_quality(op, data, span)})
+    all_steps = [x for x in (prev or {}).get("steps", []) if x.get("id") not in {st.get("id") for st in steps}] + list(steps)
+    all_timing = dict((prev or {}).get("timing") or {})
+    all_timing.update(timing)
+    meta = {"run": run, "title": a.get("title") or (prev or {}).get("title"), "source": a.get("source") or (prev or {}).get("source") or src, "src": src, "asrc": ctx["asrc"],
+            "duration": dur, "steps": all_steps, "results": ctx["res"], "timing": all_timing, "sheets": ((prev or {}).get("sheets") or []) + ctx["sheets"], "made": time.time()}
     json.dump(meta, open(os.path.join(d, "result.json"), "w", encoding="utf-8"), ensure_ascii=False)
-    r = {"run": run, "duration": fmt_t(dur), "steps": out_steps, "total_seconds": round(sum(timing.values()), 1)}
+    r = {"run": run, "duration": fmt_t(dur), "steps": out_steps, "total_seconds": round(sum(timing.values()), 1),
+         "earlier_steps": [x.get("id") for x in (prev or {}).get("steps", []) if x.get("id") not in timing]}
+    if wins:
+        span = sum(w1 - w0 for w0, w1 in wins)
+        r["sample"] = {"windows": [[fmt_t(w0), fmt_t(w1)] for w0, w1 in wins], "seconds": round(span)}
+        r["full_estimate_seconds"] = round(r["total_seconds"] * dur / max(1.0, span))
+        r["note"] = "연습(표본) 결과: 단계마다 quality·모아 보기로 쓸 만한지 판단 → 설정을 고쳐 다시 연습(같은 run, 같은 id) 또는 sample 없이 본 실행."
     if ctx["sheets"]:
         sp = os.path.join(CACHE, "sheet_%s.jpg" % uuid.uuid4().hex[:8])
         shutil.copy(ctx["sheets"][0], sp)
