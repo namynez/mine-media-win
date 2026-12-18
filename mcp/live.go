@@ -539,7 +539,7 @@ func init() {
 		}})
 
 	reg(&tool{Name: "tts_voices", Title: "음성 합성 목소리",
-		Desc: "통역·해설·나레이션에 쓸 목소리. action: list(기본 목소리와 내 목소리) · add(녹음 파일로 목소리 만들기: name, path, start, length — 사용자 본인 목소리나 허락받은 목소리만, 다른 사람 흉내 금지) · remove.",
+		Desc: "통역·해설·나레이션에 쓸 목소리. action: list(기본 목소리·내 목소리·학습시킨 목소리 trained — trained 이름으로 읽으면 그 목소리로 다시 학습한 모델이 읽음, 더 비슷함) · add(녹음 파일로 목소리 만들기: name, path, start, length — 사용자 본인 목소리나 허락받은 목소리만, 다른 사람 흉내 금지) · remove.",
 		Props: []prop{{Name: "action", Type: "string", Enum: []string{"list", "add", "remove"}}, {Name: "name", Type: "string"}, {Name: "path", Type: "string", Desc: "녹음 파일 (6초 이상 말소리). " + pathHint},
 			{Name: "start", Type: "number", Desc: "녹음에서 쓸 시작 초"}, {Name: "length", Type: "number", Desc: "쓸 길이 초 (기본 40)"}},
 		run: func(a argMap) ([]any, error) {

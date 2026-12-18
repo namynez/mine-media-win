@@ -40,8 +40,8 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 아이폰: ios/ios-*/project.yml 의 MARKETING_VERSION·CURRENT_PROJECT_VERSION 올림. commit 끝에 `Co-Authored-By: Claude <noreply@anthropic.com>`, `git -c push.negotiate=true push`.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
-## 지금 버전 (2026-12-17)
-- PC 묶음 2.1.71 (새 녹화는 배속 1배로) · PC 리모컨 1.2.4 · 트레이 1.1.9
+## 지금 버전 (2026-12-19)
+- PC 묶음 2.1.72 (학습시킨 목소리 8523) · PC 리모컨 1.2.4 · 트레이 1.1.9
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,15 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-19 아침 학습시킨 목소리 (PC 2.1.72) — 8523 녹음(11,997개, 약 9시간)으로 XTTS v2 GPT 다시 학습, 사용자가 3바퀴판(5862)을 고름
+- live.py: voices\<이름>.json {checkpoint} 이 있으면 voice_model → tts_say 가 load_tts_ft(그 체크포인트, 나머지는 기본 XTTS 파일)로 읽음(get_model "tts@이름"). 기준 소리는 voices\<이름>.wav. voice_list 에 trained. remove 는 json 연결만 지움(모델 파일 그대로).
+- 등록: voices\8523 학습.json → C:\Work\8523_TTS\모델\8523_학습_5862.pth (학습 체크포인트에서 model 만 남긴 2.1GB, 원본 5.6GB 는 train 폴더에 그대로), voices\8523 학습.wav = 8523_기준_목소리.wav.
+- recipe.py run_python: 실패·취소 때 ns.clear + gc + cuda.empty_cache (받아 적기 중 그래픽카드 메모리 15.7GB 까지 찼던 원인).
+- 학습 코드 tools/voice/train_xtts_gpt.py (ai_python 으로 돌림, trainer.fit() 대신 _fit()). 이번 학습: batch 6·accum 4·lr 5e-6, 한 바퀴 1,953걸음 약 50분(예상 40분이라 한 건 틀림).
+  4바퀴째 걸음당 1.1초 → 5~9초로 느려지다 05:36 그래픽 드라이버 오류(nvlddmkm 153) 뒤 도우미가 조용히 꺼짐. 시험 loss 4.89(시작) → 2.258(1954) → 2.176(3908) → 2.132(5862). 다시 학습하면 batch 4 로.
+- 견본: C:\Work\8523_TTS\견본 (학습전·학습1954·학습5862 × 축구·강의), Whisper 로 다시 받아 적어 글자 빠짐 없음 확인. 학습판이 약 15% 빠르게 읽음.
+- wip-voice-train 가지는 main 에 합침 (가지는 남아 있음, 지워도 됨).
 
 ## 2026-12-18 밤 배속 초기화 (PC 2.1.71, 트레이 1.1.9) — 사용자: "새 녹화를 할 때는 배속을 1배로 초기화해 줘"
 - recOpen·[새 녹화] 모두 Speed 1 로 시작 ("재생에 맞춰"·"자동 자르기" 설정은 그대로 기억).
