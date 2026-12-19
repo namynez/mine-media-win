@@ -197,6 +197,7 @@
   .bar.can{cursor:pointer}
   .bar .tr{position:absolute;left:0;right:0;height:4px;border-radius:2px;background:rgba(255,255,255,.18)}
   .bar .bf{position:absolute;left:0;height:4px;border-radius:2px;background:rgba(255,255,255,.25);width:0}
+  .bar .gp{position:absolute;top:50%;width:2px;height:10px;margin:-5px 0 0 -1px;border-radius:1px;background:rgba(255,255,255,.75);pointer-events:none}
   .bar .pg{position:absolute;left:0;height:4px;border-radius:2px;background:var(--accent);width:0}
   .bar .kn{position:absolute;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#fff;left:0;opacity:0;transition:opacity .15s}
   .bar.can:hover .kn{opacity:1}
@@ -1525,6 +1526,7 @@ function computeNext(){
 }
 async function next(skipHist, opt){
   if (radioOn){ stepStation(1); return; }
+  if (!(opt && opt.auto) && gapStep(1)) return;   // 한 영상 여러 곡: 그 영상 안의 다음 곡으로
   let n = computeNext(); queuedNext = null;
   if (n >= songs.length && radioAuto && queue.kind !== 'chart' && cur >= 0 && songs[cur]){
     // 목록이 끝나면 마지막 곡과 비슷한 곡으로 이어서
@@ -1552,11 +1554,44 @@ async function next(skipHist, opt){
 }
 function prev(){
   if (radioOn){ stepStation(-1); return; }
+  if (gapStep(-1)) return;
   const el = A[ai];
   if (canSeek() && el.currentTime > 5){ el.currentTime = 0; return; }   // 곡 초반이 아니면 처음으로
   let p = cur - 1;
   while (hist.length){ const h = hist.pop(); if (h.q === queue.id){ p = h.i; break; } }
   playIndex(p >= 0 ? p : 0);
+}
+/* 한 영상에 여러 곡이 이어진 '영상 전체' 곡(챕터 없음, PC): 엔진이 곡 사이 조용한 곳을 찾음(/api/silence)
+   → 다음 곡·이전 곡 버튼(미디어 키·리모컨·트레이도)이 그 영상 안에서 건너뜀. 진행 막대에 곡 사이 표시. 마지막 곡에서 다음은 진짜 다음 곡. */
+let gapMarks = null;   // {key, pts:[다음 곡 시작 초], dur}
+function loadGaps(s, res, t){
+  gapMarks = null; drawGaps();
+  if (!s || !s.vid || +s.from || +s.to || s.local || document.body.classList.contains('remote')) return;
+  fetch('/api/silence?id=' + encodeURIComponent(res.id)).then(r => r.ok ? r.json() : null).then(j => {
+    if (t !== token || !j || !j.points || !j.points.length) return;
+    gapMarks = {key: keyOf(s), pts: j.points, dur: j.dur || 0}; drawGaps();
+    toast('이 영상에서 곡 ' + (j.points.length + 1) + '개를 찾았어요 · 다음 곡/이전 곡 버튼으로 건너뛰어요');
+  }).catch(() => {});
+}
+function gapPts(){ const s = songs[cur]; return gapMarks && s && gapMarks.key === keyOf(s) && canSeek() ? gapMarks.pts : null; }
+function drawGaps(){
+  const bar = $('bar'); bar.querySelectorAll('.gp').forEach(x => x.remove());
+  const s = songs[cur]; if (!gapMarks || !s || gapMarks.key !== keyOf(s)) return;
+  const d = gapMarks.dur || curDuration(); if (!(d > 0)) return;
+  for (const p of gapMarks.pts){ const g = document.createElement('div'); g.className = 'gp'; g.style.left = Math.min(100, p / d * 100) + '%'; bar.appendChild(g); }
+}
+function gapStep(dir){
+  const g = gapPts(); if (!g) return false;
+  const el = A[ai], t = el.currentTime, starts = [0, ...g];
+  let k = 0; for (let i = 0; i < starts.length; i++) if (starts[i] <= t + 0.5) k = i;
+  let to = null;
+  if (dir > 0){ if (k + 1 < starts.length) to = k + 1; }
+  else if (t - starts[k] > 5) to = k;          // 곡 초반이 아니면 그 곡 처음으로
+  else if (k > 0) to = k - 1;
+  if (to == null) return false;
+  el.currentTime = starts[to]; if (el.paused) el.play().catch(() => {});
+  toast('곡 ' + (to + 1) + ' / ' + starts.length);
+  return true;
 }
 function clearEl(el){ el.pause(); el.removeAttribute('src'); el.load(); }
 function canSeek(){ const el = A[ai]; return el.seekable && el.seekable.length > 0 && isFinite(el.duration) && el.duration > 0; }
@@ -1602,6 +1637,7 @@ async function playIndex(i, opt){
   catch(e){ if (t === token) failSkip(t, '찾지 못함: ' + e.message); return; }
   if (t !== token) return;
   curRes = res;
+  loadGaps(s, res, t);
   if (res.gain != null && !gainCache.has(res.id)) gainCache.set(res.id, res.gain);
   showNow(s, res);
   $('yt').textContent = ytLine(res);

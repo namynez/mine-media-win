@@ -43,9 +43,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-19)
-- PC 묶음 2.1.78 (TubeDeck → MineMusic 으로 듣기, MineMusic 유튜브 주소) · PC 리모컨 1.2.4 · 트레이 1.1.9
+- PC 묶음 2.1.79 (설정 메뉴 잘림, 한 영상 여러 곡 건너뛰기) · PC 리모컨 1.2.4 · 트레이 1.1.9
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.56 (57) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.35 (37)
+- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.35 (37)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -80,6 +80,14 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-19 저녁 설정 메뉴 잘림 · 한 영상 여러 곡 건너뛰기 (PC 2.1.79, 아이폰 TubeDeck 1.0.31) — 사용자: "영상재생시 톱니바퀴 메뉴가 화면을 벗어나 윗쪽이 잘린다, 스크롤 + 위쪽부터, 다른 버전들도 확인", "한 영상으로 된 노래를 MineMusic 으로 넘기면 다음 곡으로 넘기기 어렵다, 무음 구간을 찾아 다음곡·이전곡으로"
+- TubeDeck 설정 메뉴: .pl .menu 는 영상 칸 아래(58px)에 붙고 max-height 70vh(화면 기준)라 칸이 낮으면 위가 칸 밖(.pl overflow hidden)으로 잘림. player.js fitMenu: 열 때·창 크기 바뀔 때 offsetTop(애니메이션 영향 없음)으로 칸(칸이 화면 위로 밀렸으면 화면) 위 8px 안에 들어가게 max-height 를 줄이고 scrollTop 0. 최소 80px.
+  - 안드로이드 폰·TV 는 android.js 가 메뉴를 body 의 아래 시트(plSheet, 65vh)로 옮겨서 원래 안 잘림 → fitMenu 안 함(TDAndroid). 안드로이드 다시 빌드 안 함.
+  - 아이폰 사본(mine-media-ios/tubedeck)은 옛 판이라 통째 복사하지 않고 player.js 에 이 고침만 git apply.
+- MineMusic kpopplayer/silence.go: GET /api/silence?id= (PC 만, 폰은 빈 목록) → 받아 둔 소리를 ffmpeg 로 4kHz 한 채널 PCM → 0.1초 dB → 곡 크기(중앙값)-22dB(-62~-30 사이)보다 작은 구간이 0.6초 넘으면 후보, 30초 안 후보는 길고 조용한 쪽만, 처음·끝 10초 뺌 → 조용한 구간 끝 0.2초 앞 = 다음 곡 시작. seg/<ID>.sil.json 에 남김(v 바꾸면 다시 계산).
+  - 화면(index.html): 챕터 없는 '영상 전체' 곡(vid, from·to 없음)을 틀면 loadGaps → 찾으면 알림 "곡 N개", 진행 막대에 곡 사이 흰 줄(.gp). gapStep: 다음 곡 = 영상 안 다음 시작점(마지막 곡이면 진짜 다음 곡), 이전 곡 = 5초 넘게 들었으면 그 곡 처음, 아니면 앞 곡(첫 곡이면 진짜 이전 곡). 버튼·미디어 키·리모컨·Ctrl+→← 모두 next()/prev() 라 같이 됨. 곡이 끝나 넘어가는 자동 next 는 그대로.
+  - 시험: 가짜 메들리(분홍 잡음 45초 + 무음 1.5초 + 사인 50초(가운데 0.3초 작아짐) + 아주 작은 잡음 1.2초 + 갈색 잡음 60초) → 46.3·97.5초 (0.3초 작아짐은 안 잡힘). 리눅스 엔진에 그 파일을 받아 둔 영상으로 넣고 화면에서 다음·다음·이전·중간 이전 확인. 실제 메들리·라이브 영상(박수·말소리)에서 맞는지는 PC 확인.
 
 ## 2026-12-19 오후 TubeDeck → MineMusic 으로 듣기 · MineMusic 유튜브 주소 (PC 2.1.78) — 사용자: "tubedeck에서 듣던 걸 minemusic으로 넘겨 주게, 섹터(챕터)로 나뉜 영상이면 나눠서, 아니면 통째로, 메뉴에 'MineMusic으로 듣기'", "tubedeck에서 온 음원은 내 리스트 'TubeDeck'에", "PC만", "넣고 바로 재생이 기본, 넣기만 옵션", "minemusic에 유튜브 url 넣으면 음원만 뽑아 내도록"
 - MineMusic Song 에 vid·from·to (영상을 정해 둔 곡, 챕터 구간). songKey "V:vid@from", resolveSong 은 검색 없이 그 영상, songFromQuery·JS qs 도 vid/from/to. JS resolveSong(s.vid) → res.seg → srcOf '/api/seg?id&from&to'. mySong 이 vid 곡 필드를 지킴.

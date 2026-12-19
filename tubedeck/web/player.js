@@ -1385,6 +1385,13 @@ class Player {
     }
     this.el.appendChild(m);
     this.menuEl = m; this.menuOpen = true; this.ui();
+    // 영상 칸이 낮으면 메뉴 위쪽이 칸 밖으로 잘리던 것: 칸(과 화면) 안에 들어가게 높이를 줄이고, 넘치면 스크롤 (맨 위부터)
+    // 안드로이드 폰·TV 는 android.js 가 화면 아래 시트(plSheet)로 옮기므로 여기서 손대지 않음
+    if (!window.TDAndroid) {
+      this._menuFit = () => this.fitMenu(m);
+      this.fitMenu(m);
+      window.addEventListener('resize', this._menuFit);
+    }
     // PC: 마우스를 메뉴(와 ⚙ 버튼)에서 멀리 옮기면 잠시 뒤 저절로 닫힘 (⋮ 메뉴와 같게)
     if (!window.TDAndroid) {
       const btn = this.$('.b-set');
@@ -1397,7 +1404,18 @@ class Player {
       document.addEventListener('mousemove', this._menuMove, { passive: true });
     }
   }
+  fitMenu(m) {
+    if (this.menuEl !== m || !m.isConnected) return;
+    m.style.maxHeight = '';
+    const pad = 8;
+    const pr = this.el.getBoundingClientRect();
+    const topLimit = Math.max(0, -pr.top) + pad;           // 칸 위쪽 (칸이 화면 위로 밀려 있으면 화면 위쪽)
+    const over = topLimit - m.offsetTop;                   // offsetTop 은 .pl 기준, 애니메이션(transform)과 상관없음
+    if (over > 0) m.style.maxHeight = Math.max(80, m.offsetHeight - over) + 'px';
+    m.scrollTop = 0;
+  }
   closeMenu() {
+    if (this._menuFit) { window.removeEventListener('resize', this._menuFit); this._menuFit = null; }
     if (this._menuMove) { document.removeEventListener('mousemove', this._menuMove); this._menuMove = null; }
     clearTimeout(this._menuAwayT); this._menuAwayT = null;
     const was = this.menuOpen;

@@ -1,0 +1,200 @@
+package main
+
+// 한 영상에 여러 곡이 이어진 '영상 전체' 곡(챕터 없음): 곡 사이 조용한 곳을 찾아 다음 곡·이전 곡 버튼으로 건너뜀 (PC 만, ffmpeg)
+// GET /api/silence?id=<영상ID> → {"points":[초,...], "dur":초}
+//   points = 다음 곡이 시작하는 곳(조용한 구간이 끝나는 곳). 영상 처음·끝은 넣지 않음.
+// 소리를 4kHz 한 채널 PCM 으로 풀어 0.1초마다 크기(dB)를 재고, 곡 크기(중앙값)보다 한참 작은 구간을 찾음.
+// 결과는 seg/<ID>.sil.json 에 남겨 둠.
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"io"
+	"math"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"sync"
+	"time"
+)
+
+type silenceResult struct {
+	Points []float64 `json:"points"`
+	Dur    float64   `json:"dur"`
+	V      int       `json:"v"`
+}
+
+const silenceVer = 1
+
+var silMu sync.Map
+
+func silenceFile(id string) string { return filepath.Join(appDir, "seg", id+".sil.json") }
+
+func silencePoints(id string) (*silenceResult, error) {
+	cache := silenceFile(id)
+	if b, err := os.ReadFile(cache); err == nil {
+		var r silenceResult
+		if json.Unmarshal(b, &r) == nil && r.V == silenceVer {
+			return &r, nil
+		}
+	}
+	l, _ := silMu.LoadOrStore(id, &sync.Mutex{})
+	l.(*sync.Mutex).Lock()
+	defer l.(*sync.Mutex).Unlock()
+	if b, err := os.ReadFile(cache); err == nil {
+		var r silenceResult
+		if json.Unmarshal(b, &r) == nil && r.V == silenceVer {
+			return &r, nil
+		}
+	}
+	j := startAudio(id)
+	select {
+	case <-j.done:
+	case <-time.After(10 * time.Minute):
+		return nil, errors.New("영상 소리를 받는 데 너무 오래 걸려요")
+	}
+	if j.err != nil {
+		return nil, j.err
+	}
+	ff, err := lmEnsureFFmpeg()
+	if err != nil {
+		return nil, err
+	}
+	db, err := levelsDB(ff, j.path)
+	if err != nil {
+		return nil, err
+	}
+	r := &silenceResult{Points: findSongGaps(db, 0.1), Dur: float64(len(db)) * 0.1, V: silenceVer}
+	os.MkdirAll(filepath.Dir(cache), 0755)
+	if b, err := json.Marshal(r); err == nil {
+		os.WriteFile(cache, b, 0644)
+	}
+	return r, nil
+}
+
+// 0.1초마다 소리 크기 (dBFS)
+func levelsDB(ff, src string) ([]float64, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-loglevel", "error", "-i", src, "-map", "0:a:0", "-ac", "1", "-ar", "4000", "-f", "s16le", "-")
+	hideWindow(cmd)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	const win = 400 // 0.1초
+	buf := make([]byte, win*2)
+	var db []float64
+	for {
+		n, err := io.ReadFull(out, buf)
+		if n >= 2 {
+			var sum float64
+			k := n / 2
+			for i := 0; i < k; i++ {
+				v := float64(int16(binary.LittleEndian.Uint16(buf[i*2:]))) / 32768
+				sum += v * v
+			}
+			rms := math.Sqrt(sum / float64(k))
+			db = append(db, 20*math.Log10(rms+1e-6))
+		}
+		if err != nil {
+			break
+		}
+	}
+	if err := cmd.Wait(); err != nil && len(db) == 0 {
+		return nil, err
+	}
+	return db, nil
+}
+
+// 곡 사이 찾기: 곡 크기(중앙값)보다 22dB 넘게 작은(-62~-30dBFS 사이로 맞춤) 구간이 0.6초 넘게 이어지면 후보.
+// 너무 가까운 후보(30초 안)는 더 길고 조용한 쪽만 남김. 처음·끝 10초 안은 뺌.
+func findSongGaps(db []float64, step float64) []float64 {
+	n := len(db)
+	if n == 0 {
+		return nil
+	}
+	total := float64(n) * step
+	s := append([]float64(nil), db...)
+	sort.Float64s(s)
+	med := s[n/2]
+	th := math.Max(-62, math.Min(-30, med-22))
+	type cand struct{ start, end, score float64 }
+	var cs []cand
+	minRun := int(math.Ceil(0.6 / step))
+	for i := 0; i < n; {
+		if db[i] >= th {
+			i++
+			continue
+		}
+		j := i
+		sum := 0.0
+		for j < n && db[j] < th {
+			sum += db[j]
+			j++
+		}
+		if j-i >= minRun {
+			st, en := float64(i)*step, float64(j)*step
+			mean := sum / float64(j-i)
+			if st > 10 && en < total-10 {
+				cs = append(cs, cand{st, en, (en - st) + (th-mean)/10})
+			}
+		}
+		i = j
+	}
+	sort.Slice(cs, func(a, b int) bool { return cs[a].score > cs[b].score })
+	var keep []cand
+	for _, c := range cs {
+		ok := true
+		for _, k := range keep {
+			if math.Abs(c.end-k.end) < 30 {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			keep = append(keep, c)
+		}
+	}
+	var pts []float64
+	for _, k := range keep {
+		p := k.end - 0.2 // 다음 곡 첫소리 바로 앞
+		if p < k.start {
+			p = k.start
+		}
+		pts = append(pts, math.Round(p*10)/10)
+	}
+	sort.Float64s(pts)
+	return pts
+}
+
+func registerSilence(mux *http.ServeMux) {
+	mux.HandleFunc("/api/silence", func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		if !reVideoID.MatchString(id) {
+			http.Error(w, "bad", 400)
+			return
+		}
+		if !segOK() { // 폰: ffmpeg 없음
+			writeJSON(w, silenceResult{Points: []float64{}})
+			return
+		}
+		res, err := silencePoints(id)
+		if err != nil {
+			logf("곡 사이 찾기 %s: %v", id, err)
+			http.Error(w, err.Error(), 502)
+			return
+		}
+		if res.Points == nil {
+			res.Points = []float64{}
+		}
+		writeJSON(w, res)
+	})
+}
