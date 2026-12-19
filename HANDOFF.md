@@ -41,9 +41,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-19)
-- PC 묶음 2.1.75 (TubeDeck 녹화 단추·생방송 녹화 고침) · PC 리모컨 1.2.4 · 트레이 1.1.9
-- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.54 (55) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.33 (35)
+- PC 묶음 2.1.76 (MineMusic 내보내기) · PC 리모컨 1.2.4 · 트레이 1.1.9
+- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.55 (56) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.34 (36)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -78,6 +78,18 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-19 MineMusic 내보내기 (PC 2.1.76, 안드로이드 1.0.55, 아이폰 1.0.34) — 사용자: "지금 내 리스트에 저장할 때는 다른 플레이어에서는 플레이 못하잖아?", "내보내기 기능을 만들자" (음악 내보내기 허용으로 사용자 규칙을 바꿈)
+- 보관 파일은 앱 전용(PC AppData\…\audio\ID.webm, 안드로이드 앱 저장 공간, 아이폰 ID.caf)이라 내보내기를 따로 만듦.
+- kpopplayer/export.go: POST /api/export {List, Keys?, Fmt orig|m4a|mp3} → 일감, GET /api/export?id=, POST /api/export/cancel, GET /api/export/formats.
+  - orig(기본, 다시 압축 없음): WebM Opus → .opus (webmOpusPackets + writeOggOpus: OpusHead·OpusTags(TITLE·ARTIST·ALBUM·LYRICS·METADATA_BLOCK_PICTURE)), AAC → .m4a (m4aSetTags: moov 에 udta/meta/ilst(©nam ©ART ©alb ©lyr covr) 넣고 stco·co64·tfhd 위치를 옮김), 내 음악(local) 곡은 그대로 복사.
+    아이폰 CAF(Opus) 곡은 native 목록으로 넘겨 앱(WebScreen.swift exportM4A: AVAssetExportSession AppleM4A + 메타데이터)이 .m4a 로.
+  - m4a·mp3(PC 만, lmEnsureFFmpeg): Opus → AAC 256k 후 태그 직접 / MP3 320k(id3v2.3, 앨범 아트 attached_pic). 폰은 orig 만.
+  - 가사: 싱크 가사는 LRC 모양 그대로, 앨범 아트: cacheImage(Image·Thumb), 15초 안에 못 구하면 가사 없이.
+  - 저장: PC ~\Music\MineMusic 내보내기\<리스트>, 안드로이드 /storage/emulated/0/Music/MineMusic 내보내기/<리스트>(동기화 받기와 같은 방식으로 직접 씀), 아이폰 Documents/MineMusic 내보내기/<리스트>(파일 앱). 이름 "가수 - 제목", 고른 형식 파일이 이미 있으면 건너뜀.
+  - cafopus.go: webmOpusToCAF 를 webmOpusPackets 로 나눔, readOpusCAF(새·옛 모양) 추가.
+- 화면: 내 리스트 머리의 [내보내기](선택한 곡이 있으면 그 곡만) · 곡 ⋯ 메뉴 '내보내기 (음악 파일로)' → PC 는 형식 고르기 메뉴, 폰은 바로. 오른쪽 아래 진행 상자(#expBox, 취소·폴더 열기).
+- 시험: export_test.go(EXPORT_TEST_DIR 있을 때) — .opus·CAF→.opus·m4a 3가지(faststart·조각·moov 뒤) 태그·앨범 아트를 우리 태그 읽기와 ffprobe 로 확인, m4a 소리는 원본과 같은 PCM, .opus 는 같은 PCM(끝에 13ms 덧붙임만). PC 엔진으로 내 리스트 내보내기 3형식·건너뜀·화면 확인. 유튜브 실제 곡·안드로이드 Music 폴더 쓰기·아이폰 변환은 실기기 확인.
 
 ## 2026-12-19 MineMusic 벨소리 만들기 (안드로이드 1.0.54, 아이폰 1.0.33) — 사용자: "음악을 벨소리로 만들어 보자 안드로이드/아이폰", "하이라이트 구간을 먼저 추천해서 지정, 사용자가 구간 변경", "음원 리스트 메뉴에 넣고 누르면 편집 전용 탭으로, 탭은 평소에는 안 보이게"
 - 규칙 예외로 허락받음 (위 사용자 규칙 참고). PC 에는 없음(RT.can: 폰 앱 다리에 ringtone 이 있을 때만).

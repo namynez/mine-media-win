@@ -148,8 +148,17 @@ func mkvBlockFrames(b []byte) (track uint64, frames [][]byte, err error) {
 
 // WebM(Opus) → CAF(Opus). 실패하면 오류 (부르는 쪽이 AAC로 다시 받음)
 func webmOpusToCAF(w []byte) ([]byte, error) {
+	packets, ch, _, err := webmOpusPackets(w)
+	if err != nil {
+		return nil, err
+	}
+	return writeOpusCAF(packets, ch)
+}
+
+// WebM(Opus) → Opus 묶음들·채널 수·앞부분 건너뛰기(OpusHead) — 다시 압축 없이 옮겨 담을 때 씀
+func webmOpusPackets(w []byte) (packets [][]byte, chOut int, preSkipOut int, err error) {
 	if len(w) < 4 || !bytes.Equal(w[:4], []byte{0x1A, 0x45, 0xDF, 0xA3}) {
-		return nil, errors.New("WebM 아님")
+		return nil, 0, 0, errors.New("WebM 아님")
 	}
 	const (
 		idSegment, idTracks, idTrackEntry, idAudio = 0x18538067, 0x1654AE6B, 0xAE, 0xE1
@@ -165,7 +174,6 @@ func webmOpusToCAF(w []byte) ([]byte, error) {
 	}
 	var tracks []*trk
 	var cur *trk
-	var packets [][]byte
 	var pending [][]byte // 트랙 정보보다 먼저 나온 묶음 (보통 없음)
 	var pendTrack []uint64
 	opusTrack := uint64(0)
@@ -198,7 +206,7 @@ func webmOpusToCAF(w []byte) ([]byte, error) {
 		}
 		if unk || ds+int(sz) > len(w) || sz > math.MaxInt32 {
 			if id == idSimpleBlock || id == idBlock {
-				return nil, errors.New("묶음 크기 이상")
+				return nil, 0, 0, errors.New("묶음 크기 이상")
 			}
 			break // 끝부분이 잘림: 여기까지
 		}
@@ -223,7 +231,7 @@ func webmOpusToCAF(w []byte) ([]byte, error) {
 		case idSimpleBlock, idBlock:
 			tn, fr, err := mkvBlockFrames(d)
 			if err != nil {
-				return nil, err
+				return nil, 0, 0, err
 			}
 			if opusTrack == 0 {
 				for _, t := range tracks {
@@ -250,7 +258,7 @@ func webmOpusToCAF(w []byte) ([]byte, error) {
 		}
 	}
 	if ot == nil {
-		return nil, errors.New("Opus 소리가 없음")
+		return nil, 0, 0, errors.New("Opus 소리가 없음")
 	}
 	if len(pending) > 0 {
 		var pre [][]byte
@@ -262,21 +270,20 @@ func webmOpusToCAF(w []byte) ([]byte, error) {
 		packets = append(pre, packets...)
 	}
 	if len(packets) == 0 {
-		return nil, errors.New("Opus 묶음이 없음")
+		return nil, 0, 0, errors.New("Opus 묶음이 없음")
 	}
 	ch, preSkip := ot.ch, 312
 	if p := ot.priv; len(p) >= 19 && string(p[:8]) == "OpusHead" {
 		ch = int(p[9])
 		preSkip = int(binary.LittleEndian.Uint16(p[10:12]))
 		if p[18] != 0 && ch > 2 { // 여러 채널 묶음(서라운드)은 아이폰 기본 디코더가 따로 정보가 필요해서 안 함
-			return nil, fmt.Errorf("Opus %d채널은 지원 안 함", ch)
+			return nil, 0, 0, fmt.Errorf("Opus %d채널은 지원 안 함", ch)
 		}
 	}
 	if ch < 1 || ch > 2 {
-		return nil, fmt.Errorf("Opus %d채널은 지원 안 함", ch)
+		return nil, 0, 0, fmt.Errorf("Opus %d채널은 지원 안 함", ch)
 	}
-	_ = preSkip // 앞부분 건너뛰기는 쓰지 않음 (아이폰에서 되는 것으로 알려진 변환기와 같게. 6.5ms 정도라 들리지 않음)
-	return writeOpusCAF(packets, ch)
+	return packets, ch, preSkip, nil // CAF 로 옮길 때는 앞부분 건너뛰기를 쓰지 않음 (아이폰에서 되는 것으로 알려진 변환기와 같게. 6.5ms 정도라 들리지 않음)
 }
 
 const cafMark = "MineMusic caf 2" // 이 모양으로 만든 CAF (예전 모양은 고쳐 씀)
@@ -369,6 +376,14 @@ func writeOpusCAF(packets [][]byte, ch int) ([]byte, error) {
 // 예전 모양으로 만든 Opus CAF → 묶음들 (고쳐 쓰기용). 이미 새 모양이면 ok=false
 func readOldOpusCAF(b []byte) (packets [][]byte, ch int, ok bool) {
 	if len(b) < 8 || string(b[:4]) != "caff" || bytes.Contains(b[:min(len(b), 256)], []byte(cafMark)) {
+		return nil, 0, false
+	}
+	return readOpusCAF(b)
+}
+
+// Opus CAF(예전·새 모양 모두) → 묶음들
+func readOpusCAF(b []byte) (packets [][]byte, ch int, ok bool) {
+	if len(b) < 8 || string(b[:4]) != "caff" {
 		return nil, 0, false
 	}
 	be := binary.BigEndian

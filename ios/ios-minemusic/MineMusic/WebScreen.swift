@@ -42,6 +42,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         openTubeDeck: () => false,
         copy: (t) => post('copy', [String(t || '')]),
         ringtone: (j) => post('ringtone', [String(j || '')]), // 벨소리 만들기 → m4a → 공유 창(GarageBand)
+        exportM4A: (j) => post('exportM4A', [String(j || '')]), // 내보내기: Opus(CAF) 곡 → 태그 넣은 .m4a (파일 앱)
         quit: () => { },
       };
       // 아이폰은 확인 창(confirm·alert)이 떠 있는 동안 웹 오디오를 '중단'으로 바꾸고 다시 켜지 않음
@@ -262,6 +263,9 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         case "ringtone":
             if let str = a.first as? String, let d = str.data(using: .utf8),
                let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] { makeRingtone(j) }
+        case "exportM4A":
+            if let str = a.first as? String, let d = str.data(using: .utf8),
+               let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] { exportM4A(j) }
         case "saveImage":
             if let b = a.first as? String, let data = Data(base64Encoded: b), let img = UIImage(data: data) {
                 UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil) // 사진 앱에 저장 (처음 한 번 허락)
@@ -321,6 +325,57 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
                 vc.popoverPresentationController?.sourceRect = CGRect(x: self.web.bounds.midX, y: self.web.bounds.midY, width: 1, height: 1)
                 t.present(vc, animated: true)
                 self.rtDone(true, "만들었어요. 공유 창에서 GarageBand 를 고른 뒤, GarageBand 의 내 음악에서 이 곡을 길게 눌러 ‘공유’ › ‘벨소리’로 내보내면 설정 › 사운드 › 벨소리에서 고를 수 있어요")
+            }
+        }
+    }
+
+    // ---- 내보내기: Opus(CAF) 곡 → AAC .m4a (제목·가수·앨범·앨범 아트·가사) → 파일 앱의 MineMusic 내보내기 폴더 ----
+    private func expDone(_ ok: Bool, _ msg: String) {
+        let q = (try? JSONSerialization.data(withJSONObject: [msg])).flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
+        web.evaluateJavaScript("window.__expDone&&window.__expDone(\(ok), \(q)[0])", completionHandler: nil)
+    }
+
+    private func exportM4A(_ j: [String: Any]) {
+        let src = j["src"] as? String ?? "", out = j["out"] as? String ?? ""
+        let asset = AVURLAsset(url: URL(fileURLWithPath: src))
+        guard !out.isEmpty, FileManager.default.fileExists(atPath: src),
+              let ex = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+            expDone(false, "곡 파일을 열 수 없어요"); return
+        }
+        let outURL = URL(fileURLWithPath: out)
+        let tmp = outURL.deletingLastPathComponent().appendingPathComponent(".part-" + outURL.lastPathComponent)
+        try? FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: tmp)
+        func item(_ id: AVMetadataIdentifier, _ v: NSCopying & NSObjectProtocol, _ type: String? = nil) -> AVMetadataItem {
+            let m = AVMutableMetadataItem()
+            m.identifier = id
+            m.value = v
+            m.extendedLanguageTag = "und"
+            if let t = type { m.dataType = t }
+            return m
+        }
+        var meta: [AVMetadataItem] = []
+        let pairs: [(String, AVMetadataIdentifier)] = [("title", .commonIdentifierTitle), ("artist", .commonIdentifierArtist), ("album", .commonIdentifierAlbumName), ("lyrics", .iTunesMetadataLyrics)]
+        for (k, id) in pairs {
+            if let v = j[k] as? String, !v.isEmpty { meta.append(item(id, v as NSString)) }
+        }
+        if let c = j["cover"] as? String, let d = FileManager.default.contents(atPath: c) {
+            let png = d.count > 4 && d[1] == 0x50 && d[2] == 0x4E && d[3] == 0x47
+            meta.append(item(.commonIdentifierArtwork, d as NSData, png ? (kCMMetadataBaseDataType_PNG as String) : (kCMMetadataBaseDataType_JPEG as String)))
+        }
+        ex.outputURL = tmp
+        ex.outputFileType = .m4a
+        ex.metadata = meta
+        ex.exportAsynchronously { [weak self] in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                guard ex.status == .completed else {
+                    try? FileManager.default.removeItem(at: tmp)
+                    self.expDone(false, ex.error?.localizedDescription ?? "바꾸지 못했어요"); return
+                }
+                try? FileManager.default.removeItem(at: outURL)
+                do { try FileManager.default.moveItem(at: tmp, to: outURL); self.expDone(true, "") }
+                catch { self.expDone(false, error.localizedDescription) }
             }
         }
     }

@@ -627,6 +627,18 @@
   .rtGo button:disabled{opacity:.5}
   .rtMsg{font-size:13px;color:var(--sub);line-height:1.6;white-space:pre-line}
   .rtMsg.ok{color:#7ee2a2}.rtMsg.err{color:#ff8a80}
+
+  /* 내보내기 */
+  #expBox{position:fixed;right:16px;bottom:96px;z-index:60;width:min(380px,calc(100vw - 32px));background:var(--panel);border:1px solid #333947;border-radius:14px;padding:12px 14px;box-shadow:0 12px 40px #000a;font-size:13.5px;display:none}
+  #expBox.on{display:block}
+  #expBox .eh{display:flex;align-items:center;gap:8px;font-weight:800;margin-bottom:6px}
+  #expBox .eh .sp{flex:1}
+  #expBox .eb{height:6px;border-radius:3px;background:var(--panel2);overflow:hidden;margin:8px 0}
+  #expBox .eb i{display:block;height:100%;background:var(--accent);width:0;transition:width .3s}
+  #expBox .ec{color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #expBox .ee{color:#ff8a80;font-size:12.5px;max-height:90px;overflow:auto;white-space:pre-line;margin-top:6px}
+  #expBox button{padding:6px 12px;border-radius:14px;background:var(--panel2);border:1px solid var(--line);color:var(--text);font-size:12.5px}
+  #expBox .ea{display:flex;gap:8px;margin-top:8px}
 </style>
 </head>
 <body>
@@ -696,6 +708,7 @@
           <button id="bClrSel" style="display:none" title="선택 해제">✕</button>
           <button id="bAddAll" style="display:none" title="이 화면의 곡을 모두 내 리스트에 담기">＋ 전체 담기</button>
           <button id="bRefresh">새로고침</button>
+          <button id="bExport" style="display:none" title="다른 플레이어에서 듣게 음악 파일로 저장 (제목·가수·앨범 아트·가사 포함)">내보내기</button>
           <button id="bClearMy" style="display:none">비우기</button>
         </div>
       </div>
@@ -744,6 +757,7 @@
 <div class="lyrBig" id="lyrBig"><div class="lbBg" id="lbBg"></div><div class="lbHead"><div class="lbT"><b id="lbTitle"></b><span id="lbArtist"></span></div><span class="sp"></span><button id="lbMinus" title="글자 작게">가−</button><button id="lbPlus" title="글자 크게">가+</button><button id="lbClose" title="닫기 (Esc)">✕</button></div><div class="lbSlot" id="lbSlot"></div></div>
 <div class="pmenu" id="pmenu"></div>
 <div class="toast" id="toast"></div>
+<div id="expBox"></div>
 <div class="overlay" id="ov">
   <div class="spin" id="ovSpin"></div>
   <h2 id="ovTitle">준비 중…</h2>
@@ -1034,6 +1048,7 @@ function setHead(){
   $('bClrSel').style.display = browse && sel.size ? '' : 'none';
   $('bRefresh').style.display = view.kind === 'chart' ? '' : 'none';
   $('bClearMy').style.display = view.kind === 'my' && n ? '' : 'none';
+  $('bExport').style.display = view.kind === 'my' && n && !REMOTE ? '' : 'none';
   if (view.kind === 'hist') $('hmeta').textContent = view.meta || '';
   if (view.kind === 'local'){ const t = Math.round(view.totalDur || 0), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60); $('hmeta').textContent = n ? n + '곡 · ' + (window.ANDROID ? '폰' : 'PC') + '에 저장된 음악' + (t ? ' · ' + (h ? h + '시간 ' : '') + (m ? m + '분' : (h ? '' : t + '초')) : '') : ''; }
   if (view.kind === 'onair') $('hmeta').textContent = '방송사 실시간 라디오 · 누르면 바로 들어요';
@@ -2317,6 +2332,7 @@ function songMenu(s, at){
   if (s.artistId) items.push({ic: ICO.artist, label: '가수 페이지', fn: () => { if (tab !== 'search' && tab !== 'my' && tab !== 'hist' && tab !== 'top100' && tab !== 'genre') setTab('search'); openArtist(s.artistId, s.artist); }});
   if (s.albumId) items.push({ic: ICO.album, label: '앨범 보기', fn: () => openAlbum(s.albumId)});
   items.push('-', {ic: '⟳', label: '곡 다시 받기', fn: () => refetchSong(s)});
+  if (!REMOTE) items.push({ic: '⤓', label: '내보내기 (음악 파일로)', fn: () => setTimeout(() => EXP.pick([s], at, s.title), 0)});
   if (RT.can()) items.push({ic: '🔔', label: '벨소리 만들기', fn: () => RT.open(s)});
   popMenu(at, items);
 }
@@ -2511,6 +2527,71 @@ const RT = {
     } catch(e){ this.busy = false; this.render(); this.setMsg('만들지 못했어요: ' + e.message, 'err'); }
   },
 };
+
+
+/* ---------- 내보내기: 다른 플레이어에서 듣게 음악 파일로 ----------
+   원본 그대로(기본, 다시 압축 없음): Opus → .opus · AAC → .m4a (아이폰은 .m4a 로) / PC 는 '호환성 우선 .m4a'·'MP3' 도.
+   제목·가수·앨범·앨범 아트·가사를 파일 안에 넣음. 같은 이름 파일이 있으면 건너뜀 */
+const EXP = {
+  job: null, t: null, fmts: null,
+  async formats(){ if (!this.fmts) this.fmts = await fetch('/api/export/formats').then(r => r.json()).catch(() => ({formats: ['orig']})); return this.fmts; },
+  async pick(songs, at, title){
+    const f = await this.formats(), list = view.kind === 'my' ? view.id : 'my';
+    const keys = songs ? songs.map(keyOf) : [];
+    if ((f.formats || []).length <= 1){ this.start(list, keys, 'orig'); return; } // 폰: 원본 그대로 (아이폰 Opus 곡은 .m4a 로)
+    popMenu(at, [{head: '내보내기 · ' + (title || (keys.length ? keys.length + '곡' : '리스트 전체')) + ' — 형식'},
+      {ic: '★', label: '원본 그대로 (추천) — Opus는 .opus, AAC는 .m4a · 음질 손실 없음', fn: () => this.start(list, keys, 'orig')},
+      {ic: '♪', label: '호환성 우선 .m4a — 아이폰·차량 등 어디서나 (Opus는 AAC 256k로)', fn: () => this.start(list, keys, 'm4a')},
+      {ic: '♪', label: 'MP3 320k — 오래된 기기·차량용 (다시 압축)', fn: () => this.start(list, keys, 'mp3')}], true);
+  },
+  async start(list, keys, fmt){
+    if (this.job && this.job.state === 'running'){ toast('내보내는 중이에요. 끝나면 다시 해 주세요'); return; }
+    try {
+      const j = await jpost('/api/export', {List: list, Keys: keys, Fmt: fmt});
+      this.job = {id: j.id, state: 'running', total: keys.length || 0, done: 0, dir: j.dir};
+      this.render(); this.poll();
+    } catch(e){ toast('내보내지 못했어요: ' + e.message); }
+  },
+  async poll(){
+    clearTimeout(this.t);
+    if (!this.job) return;
+    try { const d = await fetch('/api/export?id=' + this.job.id).then(r => r.json()); this.job = Object.assign(this.job, d); } catch(e){}
+    if (this.job.state === 'running'){ this.render(); this.t = setTimeout(() => this.poll(), 700); return; }
+    if ((this.job.native || []).length && !this.job.nativeDone) await this.runNative();
+    this.render();
+  },
+  // 아이폰: Opus(CAF) 곡은 앱이 AAC .m4a 로 바꿈 (하나씩)
+  async runNative(){
+    const list = this.job.native; this.job.nativeAt = 0;
+    for (const n of list){
+      this.job.cur = '아이폰용 .m4a 로 바꾸는 중 · ' + (n.artist ? n.artist + ' - ' : '') + n.title; this.render();
+      const r = await new Promise(res => { window.__expDone = (ok, m) => res({ok, m}); try { MMAndroid.exportM4A(JSON.stringify(n)); } catch(e){ res({ok: false, m: e.message}); } setTimeout(() => res({ok: false, m: '시간 초과'}), 180000); });
+      this.job.nativeAt++;
+      if (r.ok) this.job.made++; else (this.job.errs = this.job.errs || []).push((n.artist ? n.artist + ' - ' : '') + n.title + ': ' + (r.m || '실패'));
+    }
+    this.job.nativeDone = true; this.job.cur = '';
+  },
+  render(){
+    const B = $('expBox'), j = this.job;
+    if (!j){ B.classList.remove('on'); return; }
+    const run = j.state === 'running' || (j.native && j.native.length && !j.nativeDone);
+    const tot = (j.total || 0), done = (j.done || 0);
+    const pct = tot ? Math.round(done / tot * 100) : 0;
+    const where = window.MMiOS ? '파일 앱 › 나의 iPhone › MineMusic › MineMusic 내보내기' : window.ANDROID ? '폰의 Music › MineMusic 내보내기 (다른 음악 앱에도 보여요)' : (j.dir || '');
+    B.innerHTML = `<div class="eh"><span>⤓ ${run ? '내보내는 중' : j.state === 'cancelled' ? '내보내기 멈춤' : '내보내기 끝'}</span><span class="sp"></span><span>${done}/${tot}</span></div>
+      <div class="eb"><i style="width:${run ? pct : 100}%"></i></div>
+      <div class="ec">${run ? esc2(j.cur || '준비 중…') : `${j.made || 0}곡 저장${j.skipped ? ' · 이미 있어 건너뜀 ' + j.skipped : ''}${(j.errs || []).length ? ' · 실패 ' + j.errs.length : ''}`}</div>
+      <div class="ec" title="${esc2(where)}">${esc2(where)}</div>
+      ${(j.errs || []).length ? `<div class="ee">${esc2(j.errs.slice(0, 20).join('\n'))}</div>` : ''}
+      <div class="ea">${run ? '<button class="ex">취소</button>' : `${!window.ANDROID && j.last ? '<button class="eo">폴더 열기</button>' : ''}<button class="ec2">닫기</button>`}</div>`;
+    B.classList.add('on');
+    const x = B.querySelector('.ex'); if (x) x.onclick = () => fetch('/api/export/cancel', {method: 'POST', body: JSON.stringify({ID: j.id})});
+    const o = B.querySelector('.eo'); if (o) o.onclick = () => fetch('/api/lm/reveal?path=' + encodeURIComponent(j.last));
+    const c = B.querySelector('.ec2'); if (c) c.onclick = () => { this.job = null; this.render(); };
+  },
+};
+const esc2 = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+$('bExport').onclick = e => { e.stopPropagation(); const songs = sel.size ? [...sel].sort((a, b) => a - b).map(i => view.songs[i]) : null; EXP.pick(songs, e.currentTarget, sel.size ? sel.size + '곡' : view.title); };
 
 /* ---------- 재생 대기열 ---------- */
 function queueSong(s, nextUp){
