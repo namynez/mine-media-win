@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 type Mark struct {
@@ -69,7 +71,8 @@ func hasTitles(m []Mark) bool {
 	return false
 }
 
-// 이대로 써도 되는지: 끝까지 분석했거나, 시간표가 영상 끝 10분 안까지 덮음 (길이를 모르면 제목 있는 시간표는 그대로)
+// 구간 분석을 이미 했는지 (2026-12-19 사용자: "구간 분석은 기본으로, 제목은 확인되면 붙이고 아니면 곡 정보 없음, 계속 업데이트")
+// 시간표(설명란·댓글)만 있는 것은 임시 — 분석으로 경계를 다시 잡음. 폰에서는 제목 없는 곡이 든 목록이면 어디선가(PC) 분석한 것으로 봄
 func marksComplete(id string, m []Mark, dur float64) bool {
 	marksMu.Lock()
 	_, done := marksDoneLocked()[id]
@@ -77,22 +80,132 @@ func marksComplete(id string, m []Mark, dur float64) bool {
 	if done {
 		return true
 	}
-	if len(m) < 2 {
-		return false
-	}
-	if dur <= 0 {
-		return hasTitles(m)
-	}
-	return lastMarkT(m) >= dur-600
+	return onAndroid && len(m) >= 2 && hasUntitled(m)
 }
 
-// 시간표(앞부분) + 그 뒤는 조용한 곳 (마지막 시간표 곡 시작 60초 뒤부터)
-func mergeTimedGaps(timed []Mark, points []float64) []Mark {
-	out := append([]Mark{}, timed...)
-	last := lastMarkT(timed)
+func hasUntitled(m []Mark) bool {
+	for _, x := range m {
+		if x.Title == "" {
+			return true
+		}
+	}
+	return false
+}
+
+func titledCount(m []Mark) int {
+	n := 0
+	for _, x := range m {
+		if x.Title != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// 어느 쪽이 나은지: 제목이 더 많은 쪽, 같으면 곡이 더 많은 쪽
+func betterMarks(a, b []Mark) bool {
+	if ta, tb := titledCount(a), titledCount(b); ta != tb {
+		return ta > tb
+	}
+	return len(a) > len(b)
+}
+
+// 분석한 경계(0 + points)를 뼈대로, 제목 있는 시간표·찾아 둔 제목을 붙임:
+// 경계와 20초 안이면 그 경계에 제목, 아니면(조용함 없이 이어진 곳) 시간표 시각을 경계로 더함
+func mergeMarks(points []float64, titled []Mark) []Mark {
+	const near = 20.0
+	base := []Mark{{T: 0}}
 	for _, p := range points {
-		if p > last+60 {
-			out = append(out, Mark{T: p})
+		if p-base[len(base)-1].T >= near {
+			base = append(base, Mark{T: p})
+		}
+	}
+	ts := append([]Mark{}, titled...)
+	sort.SliceStable(ts, func(a, b int) bool { return ts[a].T < ts[b].T })
+	for _, tm := range ts {
+		if tm.Title == "" {
+			continue
+		}
+		bi, bd := -1, near
+		for i, b := range base {
+			if d := math.Abs(b.T - tm.T); d <= bd {
+				bi, bd = i, d
+			}
+		}
+		if bi >= 0 {
+			if base[bi].Title == "" {
+				base[bi].Title = tm.Title
+			}
+			continue
+		}
+		base = append(base, Mark{T: tm.T, Title: tm.Title})
+		sort.SliceStable(base, func(a, b int) bool { return base[a].T < base[b].T })
+	}
+	return base
+}
+
+// 제목 다시 보기 (하루 한 번): 설명란·댓글·음악 칸이 새로 생겼거나 바뀌었으면 빈 곡에 붙임
+var marksChecked map[string]int64
+
+func marksCheckedPath() string { return filepath.Join(appDir, "marks-checked.json") }
+
+func titleRecheckDue(id string) bool {
+	marksMu.Lock()
+	defer marksMu.Unlock()
+	if marksChecked == nil {
+		marksChecked = map[string]int64{}
+		if b, err := os.ReadFile(marksCheckedPath()); err == nil {
+			json.Unmarshal(b, &marksChecked)
+		}
+	}
+	if time.Now().Unix()-marksChecked[id] < 24*3600 {
+		return false
+	}
+	marksChecked[id] = time.Now().Unix()
+	if b, err := json.Marshal(marksChecked); err == nil {
+		os.WriteFile(marksCheckedPath(), b, 0644)
+	}
+	return true
+}
+
+func titleRecheck(id string, dur float64) {
+	m, ok := marksGet(id)
+	if !ok || !hasUntitled(m) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	in, err := ytVideoInfoX(ctx, id)
+	if err != nil {
+		return
+	}
+	timed, titles, _ := trackSources(ctx, in, dur)
+	var pts []float64
+	for _, x := range m[1:] {
+		pts = append(pts, x.T)
+	}
+	nm := mergeMarks(pts, append(append([]Mark{}, m...), timed...))
+	nm = untimedTitles(nm, titles, in.Music)
+	if betterMarks(nm, m) {
+		marksPut(id, nm)
+		logf("곡 제목 다시 보기 %s: 제목 %d → %d곡", id, titledCount(m), titledCount(nm))
+	}
+}
+
+// 시각 없는 제목 목록(설명란·고정 댓글 번호 목록, 유튜브 '음악' 칸)은 곡 수가 같고 아직 제목이 하나도 없을 때만 차례로
+func untimedTitles(m []Mark, titles []string, music []ytMusic) []Mark {
+	if len(m) < 2 || titledCount(m) > 0 {
+		return m
+	}
+	out := append([]Mark{}, m...)
+	switch {
+	case len(titles) == len(m):
+		for i := range out {
+			out[i].Title = titles[i]
+		}
+	case len(music) == len(m):
+		for i := range out {
+			out[i].Title = music[i].Title + " - " + music[i].Artist
 		}
 	}
 	return out
@@ -146,16 +259,27 @@ func fillMarks(ss []Song) {
 	marksMu.Lock()
 	defer marksMu.Unlock()
 	all := marksLoadLocked()
-	if len(all) == 0 {
-		return
-	}
+	dirty := false
 	for i := range ss {
 		s := &ss[i]
 		if s.Vid == "" || s.From != 0 || s.To != 0 {
 			continue
 		}
-		if m := all[s.Vid]; len(m) >= 2 { // 이 기기가 아는 것이 늘 최신 (더 찾았으면 바꿈)
-			s.Marks = m
+		m := all[s.Vid]
+		switch {
+		case len(m) >= 2 && !betterMarks(s.Marks, m):
+			s.Marks = m // 이 기기가 아는 게 같거나 나음
+		case len(s.Marks) >= 2 && betterMarks(s.Marks, m): // 리스트(동기화로 받은 것)가 더 나음: 이 기기에도 남김
+			all[s.Vid] = s.Marks
+			dirty = true
+		}
+	}
+	if dirty {
+		if b, err := json.Marshal(all); err == nil {
+			tmp := marksPath() + ".tmp"
+			if os.WriteFile(tmp, b, 0644) == nil {
+				os.Rename(tmp, marksPath())
+			}
 		}
 	}
 }

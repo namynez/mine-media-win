@@ -194,52 +194,30 @@ func analyzeMarks(id string, dur float64) ([]Mark, float64, error) {
 	return gapMarks(id, res.Points, res.Dur), res.Dur, nil
 }
 
-// 곡 사이 시각들 → 곡 구간 (영상 정보에 시간표가 있으면 그게 우선) + 저장
+// 곡 사이 시각들(분석) → 곡 구간: 분석한 경계가 뼈대, 제목은 시간표(챕터·설명란·댓글)·찾아 둔 제목에서 (mergeMarks),
+// 남은 빈 곡은 시각 없는 목록이 곡 수와 맞을 때만. 제목 없는 곡은 화면에 '곡 정보 없음' → AI(PC)·다음 다시 보기로 채워 감
 func gapMarks(id string, points []float64, dur float64) []Mark {
 	defer marksDonePut(id, dur)
 	if segOK() {
 		defer func() { go songIDKick(id) }() // 제목 없는 곡이 남으면 AI(있으면)로 가사 찾기 (PC)
 	}
-	var timed []Mark
+	var titled []Mark
+	if m, ok := marksGet(id); ok { // 전에 알던 제목(시간표·AI·동기화로 받은 것)
+		titled = append(titled, m...)
+	}
 	var titles []string
 	var music []ytMusic
-	from := "저장해 둔 시간표"
-	if m, ok := marksGet(id); ok && len(m) >= 2 && hasTitles(m) {
-		timed = m
-	} else {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		in, err := ytVideoInfoX(ctx, id)
-		if err == nil {
-			timed, titles, from = trackSources(ctx, in, dur)
-			music = in.Music
-		}
-		cancel()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	if in, err := ytVideoInfoX(ctx, id); err == nil {
+		var timed []Mark
+		timed, titles, _ = trackSources(ctx, in, dur)
+		titled = append(titled, timed...)
+		music = in.Music
 	}
-	if timed != nil {
-		// 시간표가 영상 앞부분만 덮으면(예: 7시간 반 영상에 댓글 시간표 34곡 = 1시간 47분) 그 뒤는 조용한 곳으로
-		if dur > 0 && lastMarkT(timed) < dur-600 {
-			timed = mergeTimedGaps(timed, points)
-		}
-		marksPut(id, timed)
-		logf("곡 구간 %s: %s %d곡 (영상 %.0f초)", id, from, len(timed), dur)
-		return timed
-	}
-	m := []Mark{{T: 0}}
-	for _, p := range points {
-		m = append(m, Mark{T: p})
-	}
-	if len(m) >= 2 && len(titles) == len(m) {
-		for i := range m {
-			m[i].Title = titles[i]
-		}
-	} else if len(m) >= 2 && len(music) == len(m) { // 유튜브 '음악' 칸(최대 10곡)이 곡 수와 같으면 차례로
-		for i := range m {
-			m[i].Title = music[i].Title + " - " + music[i].Artist
-		}
-	}
-
+	cancel()
+	m := untimedTitles(mergeMarks(points, titled), titles, music)
 	marksPut(id, m)
-	logf("곡 구간 %s: 조용한 곳 %d곡 (제목 %v)", id, len(m), len(titles) == len(m))
+	logf("곡 구간 %s: 분석 %d곡 (제목 %d곡, 영상 %.0f초)", id, len(m), titledCount(m), dur)
 	return m
 }
 
@@ -268,6 +246,9 @@ func registerSilence(mux *http.ServeMux) {
 		if !segOK() {
 			m, ok := marksGet(id)
 			if ok && marksComplete(id, m, want) {
+				if hasUntitled(m) && titleRecheckDue(id) { // 폰도 하루 한 번 제목 다시 보기 (설명란·댓글·음악 칸)
+					go titleRecheck(id, want)
+				}
 				marksReply(w, m, 0)
 				return
 			}
@@ -278,6 +259,12 @@ func registerSilence(mux *http.ServeMux) {
 			return
 		}
 		m, dur, err := analyzeMarks(id, want)
+		if err == nil && hasUntitled(m) && titleRecheckDue(id) { // 빈 곡이 있으면 하루 한 번 제목 다시 보기
+			go titleRecheck(id, want)
+		}
+		if err == nil && hasUntitled(m) {
+			go songIDKick(id)
+		}
 		if err != nil {
 			logf("곡 사이 찾기 %s: %v", id, err)
 			http.Error(w, err.Error(), 502)

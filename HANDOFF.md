@@ -46,9 +46,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-19)
-- PC 묶음 2.1.85 (영상 길이를 웹 재생 정보로) · PC 리모컨 1.2.4 · 트레이 1.1.9
-- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.62 (63) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.40 (42)
+- PC 묶음 2.1.86 (구간 분석이 기본, 제목은 확인된 것만) · PC 리모컨 1.2.4 · 트레이 1.1.9
+- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.63 (64) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.41 (43)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -83,6 +83,13 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-19 저녁 구간 분석이 기본 (PC 2.1.86, 안드로이드 MineMusic 1.0.63, 아이폰 MineMusic 1.0.41) — 사용자: "구간 분석은 기본적으로 하자. 구간을 나눠 놓고 곡 제목은 확인되면 붙이고, 안 되면 곡 정보 없음으로 두고 계속 업데이트"
+- 규칙(이전: 시간표가 있으면 분석 안 함 → 시간표가 앞부분만이면 곡이 사라지는 문제의 뿌리): 6분 넘는 '영상 전체' 곡은 늘 분석(PC ffmpeg·폰 앱). marksComplete = marks-done(분석함) 이거나, 폰에서 제목 없는 곡이 든 목록(어디선가 분석한 것, 예: PC 에서 동기화).
+- mergeMarks(points, titled): 분석 경계(0+points, 20초 안 경계는 하나로)가 뼈대. 제목 있는 시간표·전에 알던 제목(AI·동기화)은 20초 안 경계에 붙이고, 멀면(조용함 없이 이어짐) 그 시각을 경계로 더함. 남은 곳은 시각 없는 목록(번호 목록·음악 칸)이 곡 수와 같고 제목이 하나도 없을 때만(untimedTitles). gapMarks 는 이걸로 (mergeTimedGaps 지움).
+- 계속 채우기: /api/silence 가 빈 곡이 있으면 하루 한 번 titleRecheck(설명란·댓글·음악 칸 다시, marks-checked.json) + songIDKick(PC AI). fillMarks: 리스트와 이 기기 저장 중 나은 쪽(betterMarks: 제목 많은 쪽, 같으면 곡 많은 쪽), 리스트가 나으면 이 기기 저장도 바꿈. mergeSongs 도 betterMarks.
+- 화면: 저장된 목록 먼저, 길이 모르면 재생기 길이 때 다시, 6분 이하는 한 곡. 엔진 답이 다르면 바꾸고 "곡 구간을 다시 나눴어요 · N곡 (제목 M곡)". 제목 없는 곡은 '곡 정보 없음'(기울임), 제목 칸은 영상 제목 + '영상 속 곡 i / n · 곡 정보 없음', lyrSrc '(제목 확인 M곡)'.
+- 시험: TestPartialTimed(mergeMarks·betterMarks). PC: 시간표 3곡(0·100·412) + 분석 → 7곡, 100→101.5·412→405.8 로 붙음, 나머지 곡 정보 없음. 폰: PC 에서 분석한 목록(빈 곡 있음)은 다시 분석 안 함(앱 호출 0), 시간표만 있으면 앱 분석(1) → 7곡.
 
 ## 2026-12-19 저녁 폰에서 유튜브 주소 곡 목록이 34곡만 (PC 2.1.85, 안드로이드 MineMusic 1.0.62, 아이폰 MineMusic 1.0.40) — 사용자: "안드로이드에서 최신가요 url 을 검색해 선택했는데 34개만, 구간 표시도 안 나옴, 34개 이후는 다음 재생 파일로", "피시버전도 동일"
 - 원인(폰): /api/yturl 의 길이·크기는 ytxAudioSize(ANDROID_VR player) 에서만 → 이 영상은 VR 이 LOGIN_REQUIRED("봇이 아님을 확인") → 길이 0 → 화면이 댓글 시간표(34곡, 1:47:34 까지)가 앞부분만인 걸 몰라 분석 안 함, 진행 막대 곡 경계도 길이를 몰라 안 그림. (사용자 PC 에서 같은 요청으로 확인: VR LOGIN_REQUIRED, WEB·MWEB 은 UNPLAYABLE 이지만 videoDetails.lengthSeconds 27253 줌.) 봇 확인을 피하는 건 하지 않음.

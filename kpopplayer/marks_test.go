@@ -54,10 +54,19 @@ func TestPartialTimed(t *testing.T) {
 	if len(m) != 5 || m[2].Title != "이 지금" || m[3].T != 7409 || m[3].Title != "하루 끝" {
 		t.Fatal("U+2028 줄 나누기")
 	}
-	timed := []Mark{{0, "a"}, {200, "b"}, {400, "c"}}
-	got := mergeTimedGaps(timed, []float64{205, 430, 470, 650, 900})
+	// 분석 경계가 뼈대: 시간표 시각이 20초 안이면 그 경계에 제목, 멀면(조용함 없이 이어짐) 시간표 시각을 경계로
+	got := mergeMarks([]float64{205, 430, 650, 900}, []Mark{{0, "a"}, {200, "b"}, {400, "c"}, {655, "d"}})
 	t.Logf("%+v", got)
-	if len(got) != 6 || got[3].T != 470 || got[5].T != 900 || got[3].Title != "" {
-		t.Fatal("시간표 뒤를 조용한 곳으로")
+	want := []Mark{{0, "a"}, {205, "b"}, {400, "c"}, {430, ""}, {650, "d"}, {900, ""}}
+	if len(got) != len(want) {
+		t.Fatal("개수")
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("%d: %+v", i, got[i])
+		}
+	}
+	if !betterMarks([]Mark{{0, "a"}, {10, ""}}, []Mark{{0, ""}, {10, ""}, {20, ""}}) {
+		t.Fatal("제목이 많은 쪽이 나음")
 	}
 }

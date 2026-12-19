@@ -760,8 +760,8 @@ func mergeSongs(a, b []Song) []Song {
 		at[songKey(s)] = i
 	}
 	for _, s := range b {
-		if i, ok := at[songKey(s)]; ok && len(s.Marks) > len(out[i].Marks) {
-			out[i].Marks = s.Marks // 곡 구간을 더 많이 찾은 쪽을 살림
+		if i, ok := at[songKey(s)]; ok && betterMarks(s.Marks, out[i].Marks) {
+			out[i].Marks = s.Marks // 제목을 더 많이 찾은 쪽(같으면 곡이 많은 쪽)을 살림
 		}
 		if !seen[songKey(s)] {
 			seen[songKey(s)] = true
