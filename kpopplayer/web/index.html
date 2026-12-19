@@ -1450,7 +1450,14 @@ async function setupGraph(){
   } catch(e){ graphOK = false; }
   return graphOK;
 }
-function measure(id){
+/* 음량 측정이 메모리를 터뜨리던 것: 전에는 화면이 곡 파일을 통째로 받아 소리로 풀었음(1시간 ≈ 1.4GB) → 긴 음원을 자주 바꾸면 'Out of memory'.
+   이제 PC 는 엔진이 ffmpeg 로 조금씩 풀며 잼(/api/loud), 아이폰은 원래대로 앱이 조금씩 읽으며 잼.
+   화면에서 직접 재는 건(안드로이드·ffmpeg 없는 PC) 10분 이하 곡만, 한 번에 하나. 넘긴 곡의 측정은 멈춤(연결을 붙잡지 않게) */
+const loudCtl = new Map();          // 영상 ID → AbortController (엔진 측정 요청)
+function abortMeasures(keep){ for (const [id, c] of loudCtl) if (!keep.includes(id)){ c.abort(); loudCtl.delete(id); } }
+let decodeChain = Promise.resolve();
+const DECODE_MAX = 600;             // 화면에서 직접 풀어 재는 곡 길이 한도(초)
+function measure(id, dur){
   if (gainCache.has(id)) return Promise.resolve(gainCache.get(id));
   if (measuring.has(id)) return measuring.get(id);
   const p = (async () => {
@@ -1462,7 +1469,26 @@ function measure(id){
       fetch('/api/gain?id=' + id + '&db=' + gdb, {method: 'POST'}).catch(() => {});
       return gdb;
     }
-    if (!actx) return null;
+    if (!window.ANDROID){
+      const c = new AbortController(); loudCtl.set(id, c);
+      try {
+        const r = await fetch('/api/loud?id=' + encodeURIComponent(id), {signal: c.signal});
+        if (r.ok) return (await r.json()).db;
+        if (r.status !== 503) return null;          // 503 = 엔진에 ffmpeg 없음 → 아래(짧은 곡만)
+      } catch(e){ return null; }
+      finally { if (loudCtl.get(id) === c) loudCtl.delete(id); }
+    }
+    if (!actx || !(dur > 0) || dur > DECODE_MAX) return null;   // 긴 곡·길이 모름: 재지 않음 (보정 없이)
+    const prev = decodeChain; let release; decodeChain = new Promise(r => release = r);
+    await prev;
+    try { return await decodeMeasure(id); } finally { release(); }
+  })().then(v => { if (v != null) gainCache.set(id, v); measuring.delete(id); return v; },
+            () => { measuring.delete(id); return null; });
+  measuring.set(id, p);
+  return p;
+}
+async function decodeMeasure(id){
+  {
     const buf = await fetch('/stream?id=' + id).then(r => { if (!r.ok) throw new Error(); return r.arrayBuffer(); });
     const ab = await actx.decodeAudioData(buf);
     const ch = ab.numberOfChannels, n = ab.length, block = Math.floor(ab.sampleRate * 0.4), step = 4;
@@ -1487,10 +1513,7 @@ function measure(id){
     gdb = Math.round(gdb * 10) / 10;
     fetch('/api/gain?id=' + id + '&db=' + gdb, {method: 'POST'}).catch(() => {});
     return gdb;
-  })().then(v => { if (v != null) gainCache.set(id, v); measuring.delete(id); return v; },
-            () => { measuring.delete(id); return null; });
-  measuring.set(id, p);
-  return p;
+  }
 }
 function applyGain(idx, gdb, smooth){
   if (window.MMNative){ MMNative.gain(idx, normOn && gdb != null ? gdb : 0, !!smooth); return; }
@@ -1719,6 +1742,7 @@ async function playIndex(i, opt){
   catch(e){ if (t === token) failSkip(t, '찾지 못함: ' + e.message); return; }
   if (t !== token) return;
   curRes = res;
+  abortMeasures([res.id]);          // 넘긴 곡들의 음량 측정은 멈춤
   loadGaps(s, res, t);
   if (res.gain != null && !gainCache.has(res.id)) gainCache.set(res.id, res.gain);
   showNow(s, res);
@@ -1741,7 +1765,7 @@ async function playIndex(i, opt){
   if ((normOn || eqKey !== 'flat' || (typeof NG !== 'undefined' && NG.on)) && await setupGraph()){
     if (!res.local && !gainCache.has(res.id)){
       setStatus('음량 맞추는 중…', 'busy');
-      const m = measure(res.id);
+      const m = measure(res.id, res.seg ? 0 : res.duration);
       await Promise.race([m, new Promise(r => setTimeout(r, 3000))]);
       if (t !== token) return;
       m.then(v => { if (t === token && curRes && curRes.id === res.id){ applyGain(ai, v, true); $('yt').textContent = ytLine(res); } });
@@ -1824,7 +1848,7 @@ function preloadNext(){
     other.load();
     preId = res.id;
     if (res.gain != null) gainCache.set(res.id, res.gain);
-    else if (normOn && graphOK && !res.local) measure(res.id);   // 다음 곡 음량도 미리 측정
+    else if (normOn && graphOK && !res.local) measure(res.id, res.seg ? 0 : res.duration);   // 다음 곡 음량도 미리 측정
   }).catch(() => { preId = null; });
 }
 
