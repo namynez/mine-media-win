@@ -1,6 +1,7 @@
 import SwiftUI
 import WebKit
 import UIKit
+import AVFoundation
 
 struct WebScreen: UIViewRepresentable {
     func makeCoordinator() -> WebController { WebController() }
@@ -233,6 +234,8 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
             UIPasteboard.general.string = a.first as? String
         case "open":
             if let s = a.first as? String, let u = URL(string: s) { UIApplication.shared.open(u) }
+        case "gapLevels": // 구간 분석: 엔진이 받아 둔 소리(m4a)의 0.1초마다 크기 → __gapPart / __gapDone
+            if let p = a.first as? String, let k = a.count > 1 ? (a[1] as? NSNumber)?.intValue : nil { gapLevels(path: p, k: k) }
         case "mm": // 'MineMusic으로 듣기': minemusic://add?d=... 로 MineMusic 앱을 띄움 (앱이 없으면 알림)
             if let s = a.first as? String, let u = URL(string: s) {
                 UIApplication.shared.open(u, options: [:]) { [weak self] ok in
@@ -253,6 +256,48 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
                 UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil) // 사진 앱에 저장 (처음 한 번 허락)
             }
         default: break
+        }
+    }
+}
+
+// 구간 분석 재료 (MineMusic 아이폰 NativeAudio.swift gapFile 과 같은 방식 — 고치면 양쪽 같이)
+extension WebController {
+    func gapLevels(path: String, k: Int) {
+        let send: (String) -> Void = { [weak self] js in DispatchQueue.main.async { self?.web.evaluateJavaScript(js, completionHandler: nil) } }
+        DispatchQueue.global(qos: .utility).async {
+            guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)) else {
+                return send("window.__gapDone&&window.__gapDone(\(k),null,'열지 못함')")
+            }
+            let fmt = file.processingFormat, ch = Int(fmt.channelCount)
+            let win = AVAudioFrameCount(max(1, fmt.sampleRate / 10))
+            guard let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: win * 20) else {
+                return send("window.__gapDone&&window.__gapDone(\(k),null,'메모리')")
+            }
+            var out = ""
+            out.reserveCapacity(1 << 16)
+            var sum = 0.0, cnt = 0
+            var sent = 0, inOut = 0 // 넘긴 칸 수, out 에 든 칸 수 (5분 = 3000칸마다 먼저 넘김)
+            while file.framePosition < file.length {
+                do { try file.read(into: buf, frameCount: win * 20) } catch { break }
+                let n = Int(buf.frameLength)
+                guard n > 0, let data = buf.floatChannelData else { break }
+                for i in 0..<n {
+                    var s2 = 0.0
+                    for c in 0..<ch { let x = Double(data[c][i]); s2 += x * x }
+                    sum += s2 / Double(max(1, ch)); cnt += 1
+                    if cnt >= Int(win) {
+                        if !out.isEmpty { out.append(",") }
+                        out.append(String(Int((10 * log10(sum / Double(cnt) + 1e-12)).rounded())))
+                        sum = 0; cnt = 0
+                        inOut += 1
+                        if inOut >= 3000 {
+                            send("window.__gapPart&&window.__gapPart(\(k),\(sent),'\(out)')")
+                            sent += inOut; inOut = 0; out = ""
+                        }
+                    }
+                }
+            }
+            send(out.isEmpty && sent == 0 ? "window.__gapDone&&window.__gapDone(\(k),null,'소리 없음')" : "window.__gapDone&&window.__gapDone(\(k),'\(out)','')")
         }
     }
 }

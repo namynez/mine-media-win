@@ -47,9 +47,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.92 (폰 TubeDeck → MineMusic 넘기기) · PC 리모컨 1.2.4 · 트레이 1.1.10
-- TubeDeck 안드로이드 1.5.15 (129) · MineMusic 안드로이드 1.0.67 (68) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.32 (34) · MineMusic 1.0.45 (47)
+- PC 묶음 2.1.93 (폰 TubeDeck 구간 분석) · PC 리모컨 1.2.4 · 트레이 1.1.10
+- TubeDeck 안드로이드 1.5.16 (130) · MineMusic 안드로이드 1.0.67 (68) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.33 (35) · MineMusic 1.0.45 (47)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -84,6 +84,15 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 새벽 3단계: 폰 TubeDeck 자체 구간 분석 (PC 2.1.93 · 안드로이드 TD 1.5.16 · 아이폰 TD 1.0.33)
+- tubedeck/segs_phone.go: POST /api/segments(폰) → fastPlayer·fastMasterBody 의 HLS 에서 소리 재생목록(segAudioCands = MineMusic ytxAudioCandidates 순서: AAC-LC 234 먼저, 소리가 따로 없으면 가장 작은 묶음) → offHlsMedia 조각 → 4개씩 나란히 받되 순서대로 풀어(segFetchM4A) seg/<id>.m4a 에 바로 씀 (m4aStream: ftyp·mdat·끝에 moov, 메모리는 조각 몇 개 + 프레임 크기 목록). TS·ADTS(ID3)·fMP4 모두, TS 가 혼자 안 풀리면 다음 조각과 붙여 다시.
+  - tubedeck/aacmux.go 는 kpopplayer/aacmux.go 그대로 복사 (고치면 양쪽). findSongGaps 도 silence.go 와 같은 것을 segs_phone.go 에 (고치면 양쪽).
+  - 다 받으면 job state "levels" + path → 화면 player.js segMeasure: 안드로이드 TDAndroid.gapLevels(path,k)(GapLevels.java = mmandroid 것 복사) · 아이폰 td 'gapLevels'(WebScreen.swift extension, MineMusic NativeAudio gapFile 과 같음) → __gapPart(5분씩)·__gapDone(꼬리, err).
+  - POST /api/segments/levels?id= {step,db,partial} → partial 은 끝 1분 빼고 임시 구간(job.marks·upto, GET 으로 보임), 마지막은 segments.json 에 저장·소리 파일 지움·done. {fail} → error. 하루 넘은 seg/ 파일은 시작할 때 지움. 받아 둔 파일이 있으면 바로 levels.
+  - 제목은 안 붙임('곡 N'). 'MineMusic으로 듣기'로 넘기면 MineMusic 이 저장·하루 한 번 제목 다시 보기.
+  - 메뉴: segCan() (PC 이거나 폰 앱에 gapLevels 가 있을 때) → 폰에도 '구간 분석'. 시작 알림에 받을 크기(길이×16.3KB/s).
+- 시험(리눅스): ffmpeg 로 만든 메들리 HLS(TS·fMP4) → httptest 로 segFetchM4A → ffprobe 길이 710.5초 맞음 (segs_phone_test.go, HLST=/tmp/hlst). TD_ANDROID=1 엔진 + node 로 가짜 앱(5분씩 넘김) → 임시 3곡→6곡 → 끝 7곡 (MineMusic 분석과 같음). 실제 유튜브 조각·안드로이드 MediaCodec·아이폰 AVAudioFile 은 폰에서 확인.
 
 ## 2026-12-20 새벽 2단계: 폰 TubeDeck → MineMusic 넘기기 (PC 2.1.92 · 안드로이드 TD 1.5.15·MM 1.0.67 · 아이폰 TD 1.0.32·MM 1.0.45)
 - 폰 사본 tubedeck 을 처음으로 지금 판(2.1.92) 통째로 복사 (2.1.78~ 의 MineMusic으로 듣기·녹화·mcp·segs 코드 들어감. 녹화·AI 자막은 Rec.can()/aitrans 가 폰에서 꺼 둠).

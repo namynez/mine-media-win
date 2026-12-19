@@ -23,6 +23,38 @@ const fmtTime = (s) => {
   const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
   return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0');
 };
+// 폰 구간 분석: 엔진이 받아 둔 소리를 앱이 앞에서부터 5분어치씩 풀어 0.1초마다 크기를 넘겨 줌(__gapPart) → 15초에 한 번까지
+// 엔진에 '지금까지'를 보내 임시 구간, 다 풀면(__gapDone) 마지막으로 보내 구간 확정. 영상을 바꿔도 끝까지 (한 영상은 한 번에 하나)
+const segMeasuring = new Set(); let segSeq = 0; const segPartCb = {}, segDoneCb = {};
+window.__gapPart = (k, start, csv) => { const f = segPartCb[k]; if (f) f(start, csv); };
+window.__gapDone = (k, s, err) => { const f = segDoneCb[k]; delete segPartCb[k]; delete segDoneCb[k]; if (f) f(s, err); };
+function segMeasure(id, path) {
+  if (!path || segMeasuring.has(id)) return;
+  const nat = window.TDAndroid && TDAndroid.gapLevels ? 'android' : window.TDiOS ? 'ios' : '';
+  if (!nat) return;
+  segMeasuring.add(id);
+  const lv = []; let lastPost = 0, lastLen = 0, posting = Promise.resolve();
+  const post = (b) => posting = posting.then(() => fetch('/api/segments/levels?id=' + id, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).catch(() => null));
+  const k = ++segSeq;
+  const end = (tail, err) => {
+    clearTimeout(guard);
+    if (tail) lv.push(...tail.split(','));
+    if (lv.length >= 100) post({ step: 0.1, db: lv.join(',') });
+    else post({ fail: err || '소리를 풀지 못했어요' });
+    posting.then(() => segMeasuring.delete(id));
+  };
+  const guard = setTimeout(() => { if (segDoneCb[k]) window.__gapDone(k, null, '시간이 너무 오래 걸려요'); }, 25 * 60e3);
+  segPartCb[k] = (start, csv) => {
+    const a = csv ? csv.split(',') : [];
+    for (let i = 0; i < a.length; i++) lv[start + i] = a[i];
+    if (Date.now() - lastPost > 15000 && lv.length - lastLen >= 1200) { lastPost = Date.now(); lastLen = lv.length; post({ step: 0.1, db: lv.join(','), partial: true }); }
+  };
+  segDoneCb[k] = end;
+  try {
+    if (nat === 'android') TDAndroid.gapLevels(path, k);
+    else webkit.messageHandlers.td.postMessage({ m: 'gapLevels', a: [path, k] });
+  } catch (e) { window.__gapDone(k, null, String(e && e.message || e)); }
+}
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3];
 const SB_NAMES = { sponsor: '협찬', selfpromo: '자기 홍보', interaction: '구독·좋아요 요청', intro: '인트로', outro: '아웃트로', preview: '미리보기', music_offtopic: '음악 아닌 부분', filler: '잡담' };
 
@@ -1032,6 +1064,8 @@ class Player {
   // ---- 구간 분석: 한 영상에 여러 곡이 든 경우 곡 경계 (PC 는 MineMusic 엔진이 분석, 결과는 MineMusic 에도 남음) ----
   //  진행 막대에 경계, 시간 옆에 지금 곡 이름, 다음·이전 단추(미디어 키·Shift+N/P)는 다음·이전 구간으로 (마지막 구간에서 다음은 다음 영상)
   segOK() { return this.mode === 'main' && this.info && !this.info.live && !this.info.tv && /^[A-Za-z0-9_-]{11}$/.test(this.info.id || '') && (this.duration() || this.info.duration || 0) > 360; }
+  // 폰: 엔진이 받은 소리를 앱이 재야 함 (안드로이드 TDAndroid.gapLevels · 아이폰 td 'gapLevels'). PC 는 MineMusic 엔진이 다 함
+  segCan() { return !this.mmPhone() || !!((window.TDAndroid && TDAndroid.gapLevels) || window.TDiOS); }
   segLabel(m, i) { return m.title || (m.c ? '곡 정보 없음' : '곡 ' + (i + 1)); }
   segApply(r) {
     if (!r) return;
@@ -1040,13 +1074,14 @@ class Player {
   }
   async segPeek() {
     const id = this.info.id;
-    try { const r = await API.get('/api/segments?id=' + id, { timeout: 8000 }); if (this.info && this.info.id === id) { this.segApply(r); if (r.state === 'working') this.segPoll(id); } } catch (e) { }
+    try { const r = await API.get('/api/segments?id=' + id, { timeout: 8000 }); if (this.info && this.info.id === id) { this.segApply(r); if (r.state === 'working' || r.state === 'levels') this.segPoll(id); } } catch (e) { }
   }
   async segStart() {
     const id = this.info.id, d = Math.round(this.duration() || this.info.duration || 0);
     try {
       const r = await API.send('/api/segments?id=' + id + '&dur=' + d, {});
-      this.segApply(r); toast('구간 분석을 시작했어요 · 긴 영상은 소리를 받는 데 몇 분 걸려요');
+      this.segApply(r);
+      toast(this.mmPhone() && r.state !== 'levels' ? '구간 분석을 시작했어요 · 소리만 약 ' + Math.max(1, Math.round(d * 16.3 / 1000)) + 'MB 받아요 (Wi-Fi 권장)' : '구간 분석을 시작했어요 · 긴 영상은 소리를 받는 데 몇 분 걸려요', { ms: 4500 });
       this.segPoll(id);
     } catch (e) { toast('구간 분석을 하지 못했어요: ' + e.message, { err: true }); }
   }
@@ -1058,9 +1093,10 @@ class Player {
       if (!this.info || this.info.id !== id) return;
       const was = this.segSt && this.segSt.state;
       this.segApply(r);
+      if (r.state === 'levels') { segMeasure(id, r.path); return this.segPoll(id); }   // 폰: 앱이 크기를 재는 중 (임시 구간이 앞에서부터)
       if (r.state === 'working') return this.segPoll(id);
-      if (r.state === 'error' && was === 'working') return toast(r.msg || '구간 분석에 실패했어요', { err: true });
-      if (r.state === 'done' && was === 'working') toast(this.segs.length >= 2 ? '구간 ' + this.segs.length + '곡을 찾았어요 · 다음/이전 단추가 구간으로 움직여요' : (r.msg || '곡 사이를 찾지 못했어요'));
+      if (r.state === 'error' && (was === 'working' || was === 'levels')) return toast(r.msg || '구간 분석에 실패했어요', { err: true });
+      if (r.state === 'done' && (was === 'working' || was === 'levels')) toast(this.segs.length >= 2 ? '구간 ' + this.segs.length + '곡을 찾았어요 · 다음/이전 단추가 구간으로 움직여요' : (r.msg || '곡 사이를 찾지 못했어요'));
       // 제목 없는 곡이 있으면 한동안 30초마다 다시 (MineMusic AI 가 찾는 대로)
       if (this.segs.some(m => !m.title) && (this._segRe = (this._segRe || 0) + 1) < 40) this.segT = setTimeout(() => this.segPoll(id, true), 26000);
     }, quiet ? 4000 : 4000);
@@ -1372,10 +1408,10 @@ class Player {
         const abK = !this.ab ? '꺼짐' : this.ab.b === undefined ? 'A ' + fmtTime(this.ab.a) + ' → B?' : fmtTime(this.ab.a) + ' ~ ' + fmtTime(this.ab.b);
         add(`${ic('replay')}구간 반복 (A-B)<span class="k">${abK}</span>`, () => { this.abStep(); this.closeMenu(); });
       }
-      if (this.segOK() && !this.mmPhone() && !(this.chapters.length >= 2)) {
+      if (this.segOK() && this.segCan() && !(this.chapters.length >= 2)) {
         const st = this.segSt || {}, n = this.segs.length;
-        const k = st.state === 'working' ? (st.bytes ? '받는 중 ' + Math.round(st.bytes / 1e6) + 'MB' : (st.msg || '분석 중…')) : n >= 2 ? n + '곡 · 제목 ' + this.segs.filter(m => m.title).length + '곡' : st.state === 'error' ? '실패 · 다시' : '여러 곡이 든 영상의 곡 경계 찾기';
-        add(`${ic('queue')}구간 분석<span class="k">${k}</span>`, () => { this.closeMenu(); if (st.state !== 'working' && !(n >= 2 && st.state === 'done')) this.segStart(); else toast(n >= 2 ? '구간 ' + n + '곡 · 다음/이전 단추로 구간을 옮겨 다녀요' : '구간을 찾는 중이에요'); });
+        const k = st.state === 'working' ? (st.bytes ? '받는 중 ' + Math.round(st.bytes / 1e6) + 'MB' : (st.msg || '분석 중…')) : st.state === 'levels' ? '곡 사이 찾는 중' + (st.upto ? ' (' + fmtTime(st.upto) + '까지)' : '') : n >= 2 ? n + '곡 · 제목 ' + this.segs.filter(m => m.title).length + '곡' : st.state === 'error' ? '실패 · 다시' : '여러 곡이 든 영상의 곡 경계 찾기';
+        add(`${ic('queue')}구간 분석<span class="k">${k}</span>`, () => { this.closeMenu(); if (st.state !== 'working' && st.state !== 'levels' && !(n >= 2 && st.state === 'done')) this.segStart(); else toast(n >= 2 ? '구간 ' + n + '곡 · 다음/이전 단추로 구간을 옮겨 다녀요' : '구간을 찾는 중이에요'); });
       }
       if (this.mode === 'main' && this.mmOK()) {
         add(`${ic('headphones')}MineMusic으로 듣기<span class="k">${(this.chapters || []).length >= 2 ? '챕터 ' + this.chapters.length + '곡으로' : '영상 전체 한 곡'} · ${S.mmPlay === false ? '넣기만' : '바로 재생'}</span>`, () => { this.closeMenu(); this.toMineMusic(); });

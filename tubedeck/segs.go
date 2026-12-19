@@ -7,7 +7,7 @@ package main
 //     'MineMusic으로 듣기' 때 그대로 이어짐. MineMusic 이 꺼져 있으면 창 없이 켬(mmEnsure).
 // 폰: segs_phone.go (TubeDeck 이 직접)
 //
-// GET  /api/segments?id=        → {state: idle|working|done|error, marks:[{t,title,c,ai}], msg, bytes}
+// GET  /api/segments?id=        → {state: idle|working|levels|done|error, marks:[{t,title,c,ai}], msg, bytes, path, upto}
 //                                  (처음 물으면 이미 아는 구간을 줌: PC 는 MineMusic 이 켜져 있을 때만)
 // POST /api/segments?id=&dur=   → 분석 시작
 
@@ -37,6 +37,9 @@ type segJob struct {
 	marks []segMark
 	dur   float64
 	at    time.Time
+	bytes int64   // 폰: 받은 소리 크기
+	path  string  // 폰: state "levels" 일 때 앱이 잴 소리 파일
+	upto  float64 // 폰: 임시 구간이 덮는 곳(초)
 }
 
 var segJobs sync.Map // 영상 ID → *segJob
@@ -48,7 +51,17 @@ func (j *segJob) view() map[string]any {
 	if m == nil {
 		m = []segMark{}
 	}
-	return map[string]any{"state": j.state, "msg": j.msg, "marks": m}
+	out := map[string]any{"state": j.state, "msg": j.msg, "marks": m}
+	if j.bytes > 0 {
+		out["bytes"] = j.bytes
+	}
+	if j.path != "" {
+		out["path"] = j.path
+	}
+	if j.upto > 0 {
+		out["upto"] = j.upto
+	}
+	return out
 }
 
 func mmGetJSON(path string, timeout time.Duration, v any) error {
@@ -116,6 +129,7 @@ func segStartPC(id string, dur float64) *segJob {
 }
 
 func registerSegments(mux *http.ServeMux) {
+	registerSegPhone(mux)
 	mux.HandleFunc("/api/segments", func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("id")
 		if !validID(id) {
@@ -124,7 +138,7 @@ func registerSegments(mux *http.ServeMux) {
 		}
 		if r.Method == http.MethodPost {
 			dur, _ := strconv.ParseFloat(r.URL.Query().Get("dur"), 64)
-			if v, ok := segJobs.Load(id); ok && v.(*segJob).view()["state"] == "working" {
+			if v, ok := segJobs.Load(id); ok && (v.(*segJob).view()["state"] == "working" || v.(*segJob).view()["state"] == "levels") {
 				writeJSON(w, v.(*segJob).view())
 				return
 			}

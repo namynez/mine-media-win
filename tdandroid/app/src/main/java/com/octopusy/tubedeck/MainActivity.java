@@ -599,6 +599,27 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public int tvMargin() { return tvMarginPref(); }
 
+        /** 구간 분석: 엔진이 받아 둔 소리(m4a)의 0.1초마다 크기 → 화면(__gapPart 조금씩, __gapDone 남은 꼬리) → 엔진이 곡 사이를 찾음 */
+        @JavascriptInterface
+        public void gapLevels(String path, int k) {
+            new Thread(() -> {
+                String r = null, err = "";
+                try {
+                    long t0 = System.currentTimeMillis();
+                    r = GapLevels.levels(path, (start, csv) -> {
+                        final String pj = "window.__gapPart&&window.__gapPart(" + k + "," + start + "," + JSONObject.quote(csv) + ")";
+                        ui.post(() -> js(pj));
+                    });
+                    appLog("gapLevels " + (System.currentTimeMillis() - t0) + "ms " + r.length() + "B");
+                } catch (Throwable e) {
+                    err = String.valueOf(e.getMessage());
+                    appLog("gapLevels: " + e);
+                }
+                final String dj = "window.__gapDone&&window.__gapDone(" + k + "," + (r == null ? "null" : JSONObject.quote(r)) + "," + JSONObject.quote(err) + ")";
+                ui.post(() -> js(dj));
+            }, "gapLevels").start();
+        }
+
         /** 'MineMusic으로 듣기': 영상 정보(+구간)를 MineMusic 앱으로 넘겨 그 앱을 띄움. 앱이 없으면 false */
         @JavascriptInterface
         public boolean toMineMusic(String json) {
