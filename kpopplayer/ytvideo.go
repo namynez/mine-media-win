@@ -327,15 +327,23 @@ func registerYTVideo(mux *http.ServeMux) {
 			logf("유튜브 주소 %s: %v", id, err)
 		}
 		out := map[string]any{"id": id, "title": title, "channel": ch, "chapters": len(chs)}
-		dur := 0.0
+		c1, cancel1 := context.WithTimeout(r.Context(), 8*time.Second)
+		dur := ytxLength(c1, id) // 영상 길이 (곡 구간이 영상 앞부분만 덮는지 알려면 필요)
+		cancel1()
 		if onAndroid { // 폰: 받게 될 소리 파일 크기를 미리 (영상 전체를 받으므로 긴 영상은 큼)
 			c2, cancel2 := context.WithTimeout(r.Context(), 10*time.Second)
 			aac, lq, d, err := ytxAudioSize(c2, id)
 			cancel2()
+			if err != nil && dur > 0 { // VR 이 봇 확인으로 막힘: 길이로 어림 (AAC 약 128k · 절약 약 48k)
+				aac, lq, d, err = int64(dur*128000/8*1.02), int64(dur*48000/8*1.02), dur, nil
+				out["est"] = true
+			}
 			if err != nil {
 				logf("유튜브 주소 %s 크기: %v", id, err)
 			} else {
-				dur = d
+				if dur == 0 {
+					dur = d
+				}
 				out["size"], out["sizeLQ"], out["dur"], out["lowQ"] = aac, lq, d, cellLowQ()
 				if findAudioFile(id) != "" {
 					out["have"] = true // 이미 받아 둠

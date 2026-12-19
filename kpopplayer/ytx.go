@@ -775,6 +775,17 @@ func ytxVRPlayer(ctx context.Context, id string) (map[string]any, error) {
 	return j, nil
 }
 
+// 영상 길이(초): 웹 재생 정보의 videoDetails.lengthSeconds (재생 주소는 안 써서 재생 가능 여부와 상관없이 옴)
+// 폰의 VR 클라이언트가 봇 확인(LOGIN_REQUIRED)으로 막혀 길이를 모르던 것 → 이걸로 (2026-12-19 확인: WEB 은 UNPLAYABLE 이어도 길이를 줌)
+func ytxLength(ctx context.Context, id string) float64 {
+	j, err := ytxPost(ctx, false, "player", map[string]any{"videoId": id, "contentCheckOk": true, "racyCheckOk": true})
+	if err != nil {
+		return 0
+	}
+	v, _ := strconv.ParseFloat(xstr(j, "videoDetails", "lengthSeconds"), 64)
+	return v
+}
+
 // 폰이 받을 소리 파일 크기 (AAC 약 128k · 절약 음질 약 48k) 와 길이 — 유튜브 주소로 찾을 때 미리 알려 줌
 func ytxAudioSize(ctx context.Context, id string) (aac, lq int64, dur float64, err error) {
 	j, err := ytxVRPlayer(ctx, id)
