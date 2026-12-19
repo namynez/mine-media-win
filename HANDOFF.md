@@ -46,9 +46,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-19)
-- PC 묶음 2.1.84 (곡 이름 찾기: 유튜브 음악 칸·AI 가사) · PC 리모컨 1.2.4 · 트레이 1.1.9
-- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.61 (62) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.39 (41)
+- PC 묶음 2.1.85 (영상 길이를 웹 재생 정보로) · PC 리모컨 1.2.4 · 트레이 1.1.9
+- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.62 (63) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.40 (42)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -83,6 +83,13 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-19 저녁 폰에서 유튜브 주소 곡 목록이 34곡만 (PC 2.1.85, 안드로이드 MineMusic 1.0.62, 아이폰 MineMusic 1.0.40) — 사용자: "안드로이드에서 최신가요 url 을 검색해 선택했는데 34개만, 구간 표시도 안 나옴, 34개 이후는 다음 재생 파일로", "피시버전도 동일"
+- 원인(폰): /api/yturl 의 길이·크기는 ytxAudioSize(ANDROID_VR player) 에서만 → 이 영상은 VR 이 LOGIN_REQUIRED("봇이 아님을 확인") → 길이 0 → 화면이 댓글 시간표(34곡, 1:47:34 까지)가 앞부분만인 걸 몰라 분석 안 함, 진행 막대 곡 경계도 길이를 몰라 안 그림. (사용자 PC 에서 같은 요청으로 확인: VR LOGIN_REQUIRED, WEB·MWEB 은 UNPLAYABLE 이지만 videoDetails.lengthSeconds 27253 줌.) 봇 확인을 피하는 건 하지 않음.
+- PC: 사용자 PC 기록을 보니 MineMusic 엔진이 17:46 에 켠 2.1.82 그대로(다시 켠 기록·marks-done.json 없음) → 2.1.83~ 가 아직 안 돌았음. 설치할 때 트레이에서 MineMusic 을 끝내고 설치하라고 안내.
+- 고침: ytxLength(WEB player 의 videoDetails.lengthSeconds) → /api/yturl 이 모든 기기에서 곡 Dur 를 채움. 폰 크기는 VR 이 막히면 길이로 어림(AAC 128k·절약 48k, est). 화면: 곡 구간이 있는데 길이를 모르면 재생기 durationchange 때 다시 봄(예전에 담은 곡), durationchange 마다 drawGaps.
+- 시험: MM_ANDROID=1 + 가짜 MMAndroid.gapLevels, 길이 없는 곡 + 앞 2곡 시간표 → 재생기 길이로 다시 봄 → 폰 분석 → 7곡·경계 6개·마지막 곡에서 이전.
+- 실수: 첫 push(e17cdf3)는 버전을 안 올린 채 올라가 2.1.84·1.0.61·1.0.39 번호로 한 번 더 빌드됨 → 바로 2.1.85·1.0.62·1.0.40 으로 다시 올림 (Release 의 2.1.84 는 그 전 것이라 그대로 맞음).
 
 ## 2026-12-19 저녁 제목 없는 곡의 이름 찾기 (PC 2.1.84, 안드로이드 MineMusic 1.0.61, 아이폰 MineMusic 1.0.39) — 사용자: "곡정보가 없을 때 어떤 곡인지 검색할 수 있을까?" → 1(유튜브 음악 칸, 모든 기기) + 2(AI 가사, PC·AI 있을 때), "1번 먼저 부족하면 PC 는 2번", "가사만 보면 부른 사람이 다를 수도"
 - 실제 유튜브 응답(사용자 PC AI 도우미 ai_python 으로 읽기만): '음악' 칸 = engagementPanels › structuredDescriptionContentRenderer › horizontalCardListRenderer(header richListHeaderRenderer "음악") › cards[].videoAttributeViewModel{title, subtitle(가수)}. **최대 10곡**(WEB·MWEB·ANDROID·TV 같음), 앞 10곡과 순서 같음(아이유 52곡 영상). '최신가요' 7시간 반 영상엔 음악 칸 없음. 같은 모양의 '챕터' 칸 카드는 macroMarkersListItemRenderer 라 구분됨.
