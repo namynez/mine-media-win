@@ -46,9 +46,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-19)
-- PC 묶음 2.1.87 (폰 분석을 앞에서부터 조금씩) · PC 리모컨 1.2.4 · 트레이 1.1.9
-- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.64 (65) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.42 (44)
+- PC 묶음 2.1.88 (큰 음원 받는 동안 기다림·탭, TubeDeck 넘김 때 리스트 보이기) · PC 리모컨 1.2.4 · 트레이 1.1.9
+- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.65 (66) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.43 (45)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -83,6 +83,13 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-19 밤 큰 음원 받는 동안 (PC 2.1.88, 안드로이드 MineMusic 1.0.65, 아이폰 MineMusic 1.0.43) — 사용자: "tubedeck 에서 넘어오면 오른쪽 리스트가 내 리스트여야 하는데 TOP100", "버퍼링 동안 다른 탭을 누르면 업데이트가 안 됨", "크기가 커서 버퍼링이 오래 걸리는데 재생하면 다음 곡으로 넘어가 버림"
+- PC 기록(읽기 전용): 사용자 PC 는 2.1.84 로 돌고 있었음. ep1gAo8brgE 177.7MB 받는 데 273초 → handleStream 150초 제한(504)·화면 45초 멈춤 감시 → 다음 곡. (AI 곡 이름 찾기는 실제 크리스마스 메들리에서 돌아감: 대체로 맞고, 0:00·0:49 같은 곡 두 번, 56:12 Busta Rhymes 처럼 틀린 것도 있음 → 기준 손볼 거리)
+- 넘어가던 것: handleStream·segFile 기다림 30분. 화면 stallChk: 6초부터 4초마다 /api/audio/progress(새, state ready|downloading|error|none, PC 는 .part 크기) → 받는 중이면 "큰 음원을 받는 중… NMB (다 받으면 재생해요)" 로 기다림, 1분 반 넘게 안 늘면(크기 모르면 30분) 다음 곡, error 면 바로 다음 곡, 그 밖은 45초 규칙 그대로.
+- 탭이 안 바뀌던 것(브라우저 한 주소당 연결 6개): /stream·/api/loud·/api/silence 가 받기 끝날 때까지 연결을 붙잡음(+리모컨·미니 등 오래 걸린 연결) → audioReady(id): 3초마다 /api/audio/progress 로 물어보고 다 받은 뒤에 /api/loud·/api/silence.
+- 오른쪽 리스트: MCPOPS.load 가 queue kind my 이고 id 'list:…' 면 loadAllLists 후 listId·setTab('my') (TubeDeck 넘김의 mmUIPlay 가 이걸 씀).
+- 시험: /stream 을 70초 붙잡고 progress 가 늘게 → 10·50초에 그 곡 그대로 "큰 음원을 받는 중… 15·115MB", 70초 뒤 재생. TOP 100 보던 중 load(list:…) → my 탭·그 리스트.
 
 ## 2026-12-19 밤 느린 폰: 앞에서부터 조금씩 분석 (PC 2.1.87, 안드로이드 MineMusic 1.0.64, 아이폰 MineMusic 1.0.42) — 사용자: "속도가 느린 안드로이드·아이폰은 노래를 들려주면서 분석이 가능한가?" → "1번(받는 대로 앞에서부터 나눠 분석) 시작"
 - 확인: 폰은 재생 자체가 다 받은 뒤 시작(handleStream 이 startAudio 끝까지 기다림, 150초) → 재생할 때는 파일이 이미 다 있음. 그래서 받는 중 파일을 읽을 필요는 없고, 푸는 시간만 나눠 보여 주면 됨.

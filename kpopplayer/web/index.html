@@ -1453,6 +1453,18 @@ async function setupGraph(){
   } catch(e){ graphOK = false; }
   return graphOK;
 }
+/* 큰 음원을 받는 동안 엔진 요청(음량·곡 구간)이 연결을 붙잡고 기다리면 브라우저 연결(6개)이 차서 다른 탭이 안 바뀜
+   → 받기가 끝날 때까지 몇 초마다 짧게 물어본 뒤에 요청 */
+async function audioReady(id, alive){
+  for (let i = 0; i < 900; i++){
+    if (alive && !alive()) return false;
+    let v = null; try { v = await fetch('/api/audio/progress?id=' + encodeURIComponent(id)).then(r => r.json()); } catch(e){ return false; }
+    if (v.state === 'ready' || v.state === 'none') return true;
+    if (v.state === 'error') return false;
+    await new Promise(r => setTimeout(r, 3000));
+  }
+  return false;
+}
 /* 음량 측정이 메모리를 터뜨리던 것: 전에는 화면이 곡 파일을 통째로 받아 소리로 풀었음(1시간 ≈ 1.4GB) → 긴 음원을 자주 바꾸면 'Out of memory'.
    이제 PC 는 엔진이 ffmpeg 로 조금씩 풀며 잼(/api/loud), 아이폰은 원래대로 앱이 조금씩 읽으며 잼.
    화면에서 직접 재는 건(안드로이드·ffmpeg 없는 PC) 10분 이하 곡만, 한 번에 하나. 넘긴 곡의 측정은 멈춤(연결을 붙잡지 않게) */
@@ -1475,6 +1487,7 @@ function measure(id, dur){
     if (!window.ANDROID){
       const c = new AbortController(); loudCtl.set(id, c);
       try {
+        if (!(await audioReady(id, () => !c.signal.aborted))) return null;   // 다 받은 뒤에 (연결을 붙잡지 않게)
         const r = await fetch('/api/loud?id=' + encodeURIComponent(id), {signal: c.signal});
         if (r.ok) return (await r.json()).db;
         if (r.status !== 503) return null;          // 503 = 엔진에 ffmpeg 없음 → 아래(짧은 곡만)
@@ -1639,7 +1652,7 @@ function loadGaps(s, res, t){
   }
   if (d <= 360) return;   // 짧은 영상은 한 곡
   const before = JSON.stringify(s.marks || []), had = hasMarks(s) ? s.marks.length : 0;
-  fetch('/api/silence?id=' + encodeURIComponent(res.id) + '&dur=' + Math.round(d)).then(r => r.ok ? r.json() : null).then(async j => {
+  audioReady(res.id, () => t === token).then(ok => ok ? fetch('/api/silence?id=' + encodeURIComponent(res.id) + '&dur=' + Math.round(d)).then(r => r.ok ? r.json() : null) : null).then(async j => {   // 다 받은 뒤에
     if (j && j.need === 'levels') j = await phoneGaps(s, res, t);   // 폰: 앱이 소리를 재서 엔진에
     if (!j || !j.marks || j.marks.length < 2 || JSON.stringify(j.marks) === before) return;
     s.marks = j.marks;                       // 지금 목록의 곡에도 (리스트 파일은 엔진이 채움)
@@ -1881,7 +1894,23 @@ async function playIndex(i, opt){
   el.volume = old ? 0 : volume();
   if (old){ ramp(old, old.volume, 0, xfSec, () => { if (old !== A[ai]) clearEl(old); }); }
   setStatus(res.local ? (res.tx ? '변환하는 중… (처음 한 번만)' : '파일 여는 중…') : '오디오 불러오는 중…', 'busy');
-  stallTimer = setTimeout(() => { if (t === token && el.currentTime < 0.5) failSkip(t, '응답이 없어 다음 곡으로 넘어갑니다'); }, 45000);
+  // 소리가 안 나오면: 큰 음원을 받는 중이면(받은 양이 늘고 있으면) 진행을 보여 주며 기다림, 1분 반 넘게 안 늘면 다음 곡
+  // (전에는 45초에 무조건 다음 곡 → 수백 MB 영상은 받다가 넘어갔음)
+  const st0 = Date.now(); let lastB = -1, lastGrow = Date.now();
+  const stallChk = async () => {
+    if (t !== token || el.currentTime >= 0.5 || !el.paused && el.readyState >= 3) return;
+    let v = null;
+    if (!res.local) { try { v = await fetch('/api/audio/progress?id=' + encodeURIComponent(res.id)).then(r => r.json()); } catch(e){} }
+    if (t !== token || el.currentTime >= 0.5) return;
+    if (v && v.state === 'downloading'){
+      if (v.bytes > lastB){ lastB = v.bytes; lastGrow = Date.now(); }
+      setStatus('큰 음원을 받는 중… ' + (v.bytes > 0 ? Math.round(v.bytes / 1e6) + 'MB ' : '') + '(다 받으면 재생해요)', 'busy');
+      if (Date.now() - lastGrow < 90000 || !(v.bytes > 0) && Date.now() - st0 < 30 * 60000){ stallTimer = setTimeout(stallChk, 4000); return; }
+    } else if (v && v.state === 'error'){ return failSkip(t, '소리를 받지 못해 다음 곡으로 넘어갑니다'); }
+    if (Date.now() - st0 < 45000){ stallTimer = setTimeout(stallChk, 4000); return; }
+    failSkip(t, '응답이 없어 다음 곡으로 넘어갑니다');
+  };
+  stallTimer = setTimeout(stallChk, 6000);
   // 음량 평준화: 처음 듣는 곡이면 재생 전에 측정 (최대 3초 기다림, 늦으면 재생하면서 부드럽게 맞춤)
   if ((normOn || eqKey !== 'flat' || (typeof NG !== 'undefined' && NG.on)) && await setupGraph()){
     if (!res.local && !gainCache.has(res.id)){

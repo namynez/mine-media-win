@@ -57,6 +57,12 @@
       if (x.queue && x.queue.id === queue.id && cur >= 0) hist.push({ q: queue.id, i: cur }); else hist = [];
       songs = x.songs; queue = x.queue || { id: 'mcp', title: 'Claude가 고른 곡', kind: 'now' };
       playIndex(+x.i || 0);
+      // 내 리스트에서 트는 것(TubeDeck 에서 넘긴 'TubeDeck' 리스트 등)이면 오른쪽도 그 리스트로 (전에는 보던 TOP 100 그대로였음)
+      const lid = queue.kind === 'my' && String(queue.id).startsWith('list:') ? String(queue.id).slice(5) : '';
+      if (lid) (async () => {
+        try { await loadAllLists(); } catch (e) { }
+        if (lists.some(l => l.id === lid)) { listId = lid; store.set('listId', listId); setTab('my'); refreshAddButtons(); }
+      })();
       return new Promise(r => setTimeout(() => r(state()), 400));
     },
     enqueue(x) { for (const s of (x.songs || [])) queueSong(s, !!x.next); return { done: (x.songs || []).length + '곡 넣음', count: songs.length }; },

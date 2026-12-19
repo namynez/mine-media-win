@@ -157,7 +157,7 @@ func handleStream(w http.ResponseWriter, r *http.Request) {
 	case <-j.done:
 	case <-r.Context().Done():
 		return
-	case <-time.After(150 * time.Second):
+	case <-time.After(30 * time.Minute): // 큰 영상(수백 MB)은 받는 데 몇 분 걸림 — 전에는 150초에 끊겨 다음 곡으로 넘어갔음
 		http.Error(w, "timeout", 504)
 		return
 	}
@@ -248,4 +248,48 @@ func prefetchSong(song Song) {
 		return
 	}
 	startAudio(res.ID)
+}
+
+// 받기 진행: 화면이 큰 음원을 받는 동안 연결을 붙잡지 않고 몇 초마다 물어봄
+// GET /api/audio/progress?id= → {"state":"ready|downloading|error|none","bytes":받은 만큼(PC, 알면)}
+func registerAudioProgress(mux *http.ServeMux) {
+	mux.HandleFunc("/api/audio/progress", func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		if !reVideoID.MatchString(id) {
+			http.Error(w, "bad id", 400)
+			return
+		}
+		st := "none"
+		audioMu.Lock()
+		j, ok := audioJobs[id]
+		audioMu.Unlock()
+		if ok {
+			select {
+			case <-j.done:
+				if j.err == nil && fileExists(j.path) {
+					st = "ready"
+				} else {
+					st = "error"
+				}
+			default:
+				st = "downloading"
+			}
+		} else if findAudioFile(id) != "" {
+			st = "ready"
+		}
+		var n int64
+		if st == "downloading" {
+			if es, err := os.ReadDir(audioDir()); err == nil {
+				for _, e := range es {
+					nm := e.Name()
+					if strings.HasPrefix(nm, id+".") && (strings.Contains(nm, ".part") || strings.HasSuffix(nm, ".ytdl")) {
+						if fi, err := e.Info(); err == nil {
+							n += fi.Size()
+						}
+					}
+				}
+			}
+		}
+		writeJSON(w, map[string]any{"state": st, "bytes": n})
+	})
 }

@@ -239,7 +239,7 @@ func segFile(id string, from, to float64) (string, error) {
 	j := startAudio(id)
 	select {
 	case <-j.done:
-	case <-time.After(5 * time.Minute):
+	case <-time.After(30 * time.Minute): // 큰 영상은 받는 데 몇 분
 		return "", errors.New("영상 소리를 받는 데 너무 오래 걸려요")
 	}
 	if j.err != nil {
