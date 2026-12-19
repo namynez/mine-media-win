@@ -272,6 +272,8 @@ func testPageFor(path string) string {
 		name = "album_search.html"
 	case strings.HasPrefix(path, "/search/song/"):
 		name = "melon_search.html"
+	case strings.HasPrefix(path, "/search/lyric/"):
+		name = "lyric_search.html"
 	case strings.HasPrefix(path, "/artist/songPaging"):
 		name = "artist_songs.html"
 	case strings.HasPrefix(path, "/artist/albumPaging"):

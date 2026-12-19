@@ -92,7 +92,10 @@ func ytURLID(u string) string {
 type ytInfo struct {
 	Title, Channel, Desc, CommentsTok string
 	Chs                               []ytChapter
+	Music                             []ytMusic // 설명란 '음악' 칸 (유튜브가 알아낸 곡, 앞에서부터 최대 10곡)
 }
+
+type ytMusic struct{ Title, Artist string }
 
 func ytVideoInfo(ctx context.Context, id string) (title, channel string, chs []ytChapter, desc string, err error) {
 	in, err := ytVideoInfoX(ctx, id)
@@ -106,6 +109,18 @@ func ytVideoInfoX(ctx context.Context, id string) (in ytInfo, err error) {
 	j, err := ytxPost(ctx, false, "next", map[string]any{"videoId": id})
 	if err != nil {
 		return in, err
+	}
+	// '음악' 칸: structuredDescriptionContentRenderer 의 horizontalCardListRenderer 중 videoAttributeViewModel 카드(제목·가수)
+	// (같은 모양의 '챕터' 칸 카드는 macroMarkersListItemRenderer 라 걸리지 않음)
+	var hcs []any
+	xcollect(j, "horizontalCardListRenderer", 0, &hcs)
+	for _, hc := range hcs {
+		for _, c := range xarr(hc, "cards") {
+			t, a := xstr(c, "videoAttributeViewModel", "title"), xstr(c, "videoAttributeViewModel", "subtitle")
+			if t != "" {
+				in.Music = append(in.Music, ytMusic{Title: t, Artist: a})
+			}
+		}
 	}
 	var secs []any
 	xcollect(j, "itemSectionRenderer", 0, &secs)

@@ -65,6 +65,8 @@
   .lyrBig .lbSlot .lyr.tracks p{justify-content:center}
   .lyrBig .lbSlot .lyr.tracks p .tt{margin-left:18px}
   .ytSize{margin:6px 12px 10px;padding:9px 12px;border-radius:10px;background:rgba(255,181,71,.1);color:var(--warn);font-size:13px;line-height:1.5}
+  .sidBtn{margin-left:8px;padding:2px 9px;border-radius:7px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-size:12px;cursor:pointer}
+  .sidBtn:disabled{opacity:.5}
   .lyr .msg{color:var(--sub);font-size:14px;padding-top:30px;text-align:center}
 
   /* ===== 오른쪽: 차트 ===== */
@@ -1671,6 +1673,7 @@ async function phoneGaps(s, res, t){
 function applyMarks(s, marks, dur, found){
   gapMarks = {key: keyOf(s), marks, dur}; drawGaps();
   showTrackList(s, marks);
+  songIdWatch(s);
   if (found) toast('이 영상에서 곡 ' + marks.length + '개를 찾았어요 · 다음 곡/이전 곡 버튼으로 건너뛰어요', 3500);
 }
 function gapStarts(){ const s = songs[cur]; return gapMarks && s && gapMarks.key === keyOf(s) && canSeek() ? gapMarks.marks.map(m => +m.t || 0) : null; }
@@ -1699,17 +1702,66 @@ function showTrackList(s, marks){
   box.scrollTop = 0;
   syncLyrics(true);
 }
+/* 제목 없는 곡('곡 N')의 이름을 AI(PC 의 MineMedia AI·Whisper)로 가사에서 찾기 — 엔진 /api/songid
+   모델이 있으면 엔진이 저절로 하고 여기서는 진행만 보여 주며 찾은 제목을 바로 넣음, 모델이 없으면 [AI로 곡 이름 찾기] 단추 */
+let sidTimer = null;
+function songIdWatch(s){
+  clearTimeout(sidTimer);
+  if (!s || !s.vid || !hasMarks(s) || !s.marks.some(m => !m.title) || window.ANDROID || window.MMNative) return;
+  const id = s.vid, k = keyOf(s), t = token;
+  let lastFound = -1, busy = false;
+  const tick = async (start) => {
+    if (t !== token || !gapMarks || gapMarks.key !== k) return;
+    let v; try { v = await fetch('/api/songid?id=' + encodeURIComponent(id), {method: start ? 'POST' : 'GET'}).then(r => r.json()); } catch(e){ return; }
+    if (t !== token) return;
+    const src = $('lyrSrc'); src.querySelectorAll('.sidBtn,.sidMsg').forEach(x => x.remove());
+    if (!v || v.avail === 'none') return;
+    if (v.state === 'idle' && busy){ busy = false; await refreshTitles(s, t); }   // 끝남: 찾은 제목 넣기
+    if (v.state === 'idle' && v.total > 0 && v.avail === 'ready' && !start){ return tick(true); }   // 모델이 있으면 저절로
+    if (v.state === 'idle'){
+      if (v.total > 0 && v.avail === 'model'){
+        const b = document.createElement('button'); b.className = 'sidBtn'; b.textContent = 'AI로 곡 이름 찾기';
+        b.title = '제목 없는 곡의 가운데를 AI가 받아 적어 멜론 가사로 찾아요 (처음엔 받아 적기 모델 약 3GB를 받아요)';
+        b.onclick = () => { b.disabled = true; tick(true); }; src.appendChild(b);
+      }
+      return;
+    }
+    busy = true;
+    const m = document.createElement('span'); m.className = 'sidMsg';
+    m.textContent = v.state === 'queued' ? ' · AI 곡 이름 찾기 기다리는 중' : ' · AI로 곡 이름 찾는 중 ' + (v.done || 0) + '/' + (v.total || '?') + (v.found ? ' (찾음 ' + v.found + ')' : '');
+    src.appendChild(m);
+    if (v.found !== lastFound && lastFound >= 0) await refreshTitles(s, t);
+    lastFound = v.found || 0;
+    sidTimer = setTimeout(() => tick(false), 8000);
+  };
+  tick(false);
+}
+// 엔진이 찾은 제목을 지금 목록에 넣음 (재생 위치·스크롤은 그대로)
+async function refreshTitles(s, t){
+  let j; try { j = await fetch('/api/silence?id=' + encodeURIComponent(s.vid) + '&dur=' + Math.round(curDuration())).then(r => r.json()); } catch(e){ return; }
+  if (t !== token || !j || !j.marks || j.marks.length !== s.marks.length) return;
+  s.marks = j.marks; gapMarks.marks = j.marks;
+  const box = $('lyr'), top = box.scrollTop, ps = box.querySelectorAll('p');
+  j.marks.forEach((m, i) => {
+    if (!m.title || !ps[i] || !lyr || !lyr.synced[i]) return;
+    lyr.synced[i].text = m.title; lyr.named = true;
+    const tn = ps[i].querySelector('.tn'), tt = ps[i].querySelector('.tt');
+    ps[i].textContent = ''; ps[i].append(tn, document.createTextNode(m.title), tt);
+  });
+  box.scrollTop = top; trackShown = -2; showTrackTitle(lyrIdx);
+}
 // 지금 곡 제목 (작은 재생기·가사 크게 보기·창 제목·알림)
 let trackShown = -2;
 function showTrackTitle(k){
   const s = songs[cur]; if (!s || !lyr || !lyr.tracks) return;
   if (k === trackShown) return; trackShown = k;
   const n = lyr.synced.length, i = Math.max(0, k), name = lyr.synced[i].text;
-  const title = lyr.named ? name : s.title, sub = (i + 1) + ' / ' + n + (lyr.named ? ' · ' + s.title : '');
+  const named = !!(gapMarks && gapMarks.marks[i] && gapMarks.marks[i].title);   // 이 곡에 제목이 있는지 (곡마다 다를 수 있음)
+  const title = named ? name : s.title, sub = (i + 1) + ' / ' + n + (named ? ' · ' + s.title : '');
   $('title').textContent = title; $('album').textContent = '영상 속 곡 ' + sub;
   $('lbTitle').textContent = title; $('lbArtist').textContent = (s.artist ? s.artist + ' · ' : '') + '곡 ' + sub;
   $('mt').textContent = title;
-  if (typeof NG !== 'undefined' && lyr.named){ $('ngT').textContent = title; $('ngA').textContent = (s.artist ? s.artist + ' · ' : '') + s.title; setTimeout(() => NG.marquee(), 50); }
+  if (typeof NG !== 'undefined' && named){ $('ngT').textContent = title; $('ngA').textContent = (s.artist ? s.artist + ' · ' : '') + s.title; setTimeout(() => NG.marquee(), 50); }
   document.title = title + ' - ' + (s.artist || '') + ' · 차트플레이어';
   if ('mediaSession' in navigator && navigator.mediaSession.metadata){
     try { const md = navigator.mediaSession.metadata; navigator.mediaSession.metadata = new MediaMetadata({title, artist: md.artist, album: s.title, artwork: md.artwork}); } catch(e){}
@@ -1717,7 +1769,7 @@ function showTrackTitle(k){
   publish(true);
 }
 // 영상 속 곡 이름 (제목이 있는 곡 목록일 때만, 아니면 '')
-function trackName(s){ return s && lyr && lyr.tracks && lyr.named && gapMarks && gapMarks.key === keyOf(s) && lyrIdx >= 0 ? lyr.synced[lyrIdx].text : ''; }
+function trackName(s){ return s && lyr && lyr.tracks && gapMarks && gapMarks.key === keyOf(s) && lyrIdx >= 0 && gapMarks.marks[lyrIdx] && gapMarks.marks[lyrIdx].title ? lyr.synced[lyrIdx].text : ''; }
 function gapStep(dir){
   const starts = gapStarts(); if (!starts) return false;
   const el = A[ai], t = el.currentTime;
@@ -1728,7 +1780,7 @@ function gapStep(dir){
   else if (k > 0) to = k - 1;
   if (to == null) return false;
   el.currentTime = starts[to]; if (el.paused) el.play().catch(() => {});
-  const nm = lyr && lyr.tracks && lyr.named ? ' · ' + lyr.synced[to].text : '';
+  const nm = gapMarks && gapMarks.marks[to] && gapMarks.marks[to].title ? ' · ' + gapMarks.marks[to].title : '';
   toast('곡 ' + (to + 1) + ' / ' + starts.length + nm);
   syncLyrics(true);
   return true;

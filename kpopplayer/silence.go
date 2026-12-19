@@ -197,8 +197,12 @@ func analyzeMarks(id string, dur float64) ([]Mark, float64, error) {
 // 곡 사이 시각들 → 곡 구간 (영상 정보에 시간표가 있으면 그게 우선) + 저장
 func gapMarks(id string, points []float64, dur float64) []Mark {
 	defer marksDonePut(id, dur)
+	if segOK() {
+		defer func() { go songIDKick(id) }() // 제목 없는 곡이 남으면 AI(있으면)로 가사 찾기 (PC)
+	}
 	var timed []Mark
 	var titles []string
+	var music []ytMusic
 	from := "저장해 둔 시간표"
 	if m, ok := marksGet(id); ok && len(m) >= 2 && hasTitles(m) {
 		timed = m
@@ -207,6 +211,7 @@ func gapMarks(id string, points []float64, dur float64) []Mark {
 		in, err := ytVideoInfoX(ctx, id)
 		if err == nil {
 			timed, titles, from = trackSources(ctx, in, dur)
+			music = in.Music
 		}
 		cancel()
 	}
@@ -227,7 +232,12 @@ func gapMarks(id string, points []float64, dur float64) []Mark {
 		for i := range m {
 			m[i].Title = titles[i]
 		}
+	} else if len(m) >= 2 && len(music) == len(m) { // 유튜브 '음악' 칸(최대 10곡)이 곡 수와 같으면 차례로
+		for i := range m {
+			m[i].Title = music[i].Title + " - " + music[i].Artist
+		}
 	}
+
 	marksPut(id, m)
 	logf("곡 구간 %s: 조용한 곳 %d곡 (제목 %v)", id, len(m), len(titles) == len(m))
 	return m

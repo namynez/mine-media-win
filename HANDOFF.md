@@ -46,9 +46,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-19)
-- PC 묶음 2.1.83 (앞부분만 덮는 시간표 채우기, 영상 곡 임시 저장 보호) · PC 리모컨 1.2.4 · 트레이 1.1.9
-- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.60 (61) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.38 (40)
+- PC 묶음 2.1.84 (곡 이름 찾기: 유튜브 음악 칸·AI 가사) · PC 리모컨 1.2.4 · 트레이 1.1.9
+- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.61 (62) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.39 (41)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -83,6 +83,16 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-19 저녁 제목 없는 곡의 이름 찾기 (PC 2.1.84, 안드로이드 MineMusic 1.0.61, 아이폰 MineMusic 1.0.39) — 사용자: "곡정보가 없을 때 어떤 곡인지 검색할 수 있을까?" → 1(유튜브 음악 칸, 모든 기기) + 2(AI 가사, PC·AI 있을 때), "1번 먼저 부족하면 PC 는 2번", "가사만 보면 부른 사람이 다를 수도"
+- 실제 유튜브 응답(사용자 PC AI 도우미 ai_python 으로 읽기만): '음악' 칸 = engagementPanels › structuredDescriptionContentRenderer › horizontalCardListRenderer(header richListHeaderRenderer "음악") › cards[].videoAttributeViewModel{title, subtitle(가수)}. **최대 10곡**(WEB·MWEB·ANDROID·TV 같음), 앞 10곡과 순서 같음(아이유 52곡 영상). '최신가요' 7시간 반 영상엔 음악 칸 없음. 같은 모양의 '챕터' 칸 카드는 macroMarkersListItemRenderer 라 구분됨.
+- 1번: ytInfo.Music. gapMarks 에서 시간표·번호 목록이 없고 곡 수 == 음악 칸 수면 차례로 "제목 - 가수". 아니면 2번의 후보로만.
+- 2번 kpopplayer/songid.go (PC, aiAvail: %LOCALAPPDATA%\MineMedia\ai\setup-state.json ready + ..\MineMediaMCP.exe 있음 → prefetch-done.json 에 whisper 면 "ready", 아니면 "model", 그 밖 "none"):
+  gapMarks 끝에 songIDKick(ready 면 저절로). 곡마다(40초 넘는 곡) 시작+max(10, 길이×0.4) 부터 28초 → AI 도우미(127.0.0.1:37891, 꺼져 있으면 MineMediaMCP.exe --ai-serve) /job transcribe → 줄 3개로 멜론 가사 검색(/search/lyric/index.htm, dl.cntt_lyric · data-song-no · span.odd_span · span.atist a) + 음악 칸 → 후보 10개의 전체 가사(getLyrics)와 3글자 조각 겹침 → 점수 ≥0.35 이고 (+차트 0.1, 음악 칸 0.1, 여러 줄에서 걸림 최대 0.1) ≥0.55 일 때만.
+  가사 같은 다른 가수(점수 차 0.08 안): 차트에 있는 쪽 → 음악 칸 가수 → 영상 제목·설명란에 나오는 가수 순으로 하나, 못 고르면 제목만(제목도 다르면 빈칸).
+  해 본 곡은 songid-tried.json (다시 안 함), 찾은 제목은 marks.json → 리스트·동기화. AI 도우미 오류면 그 자리에서 멈춤(남은 곡은 다음에).
+  GET/POST /api/songid?id= {avail, state idle|queued|running, done, total, found}. 화면 songIdWatch: 8초마다 진행 표시, 찾으면/끝나면 refreshTitles(재생·스크롤 그대로 제목만), 모델 없으면 [AI로 곡 이름 찾기] 단추(처음 약 3GB). showTrackTitle·trackName 은 곡마다 제목 유무로.
+- 시험(사용자 PC 에서 미리): 7시간 반 영상 5곳 Whisper 받아 적기 + 멜론 가사 검색 → 받아 적기는 잘 됨, 점수 0.3 대는 아무 곡이라 기준을 높게. 리눅스: TestIdentifySong(가수 여럿 → 제목만, 영상 제목·음악 칸 가수로 고름, 안 맞으면 빈칸), 가짜 AI 도우미·멜론 페이지로 저절로/단추 두 경우 끝까지.
 
 ## 2026-12-19 저녁 곡 목록 줄어듦 · 다시 버퍼링 (PC 2.1.83, 안드로이드 MineMusic 1.0.60, 아이폰 MineMusic 1.0.38) — 사용자: "최신가요가 164곡이었는데 업데이트 후 34곡", "임시 저장한 것 같은데 다시 버퍼링, 공간이 부족해서?"
 - PC 데이터(사용자 허락, 읽기 전용 ~\AppData\Local\KpopChartPlayer)로 확인: '최신가요' = TubeDeck 리스트의 7시간 반 영상(NaPcZJaNqas, 27253초). 2.1.79 조용한 곳 분석은 164곡, 2.1.82 는 댓글 시간표(34곡, 1:47:34 까지)가 우선이라 뒤 6시간이 사라짐. 다른 영상(YVf7kQhkWFk) 댓글은 U+2028 로 두 곡이 한 줄에 붙음.
