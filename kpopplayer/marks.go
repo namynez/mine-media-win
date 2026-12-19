@@ -23,6 +23,8 @@ import (
 type Mark struct {
 	T     float64 `json:"t"`
 	Title string  `json:"title,omitempty"`
+	Chk   bool    `json:"c,omitempty"`  // 이 곡을 하나씩 확인함(AI) — 제목이 없으면 화면에 '곡 정보 없음', 확인 전이면 '곡 N'
+	AI    bool    `json:"ai,omitempty"` // 제목을 AI 가 찾음 (설명란·댓글 시간표에서 온 것과 구분)
 }
 
 var marksMu sync.Mutex
@@ -92,6 +94,16 @@ func hasUntitled(m []Mark) bool {
 	return false
 }
 
+func checkedCount(m []Mark) int {
+	n := 0
+	for _, x := range m {
+		if x.Title != "" || x.Chk {
+			n++
+		}
+	}
+	return n
+}
+
 func titledCount(m []Mark) int {
 	n := 0
 	for _, x := range m {
@@ -102,10 +114,13 @@ func titledCount(m []Mark) int {
 	return n
 }
 
-// 어느 쪽이 나은지: 제목이 더 많은 쪽, 같으면 곡이 더 많은 쪽
+// 어느 쪽이 나은지: 제목이 더 많은 쪽 → 확인한 곡이 더 많은 쪽 → 곡이 더 많은 쪽
 func betterMarks(a, b []Mark) bool {
 	if ta, tb := titledCount(a), titledCount(b); ta != tb {
 		return ta > tb
+	}
+	if ca, cb := checkedCount(a), checkedCount(b); ca != cb {
+		return ca > cb
 	}
 	return len(a) > len(b)
 }
@@ -123,22 +138,25 @@ func mergeMarks(points []float64, titled []Mark) []Mark {
 	ts := append([]Mark{}, titled...)
 	sort.SliceStable(ts, func(a, b int) bool { return ts[a].T < ts[b].T })
 	for _, tm := range ts {
-		if tm.Title == "" {
-			continue
-		}
 		bi, bd := -1, near
 		for i, b := range base {
 			if d := math.Abs(b.T - tm.T); d <= bd {
 				bi, bd = i, d
 			}
 		}
-		if bi >= 0 {
-			if base[bi].Title == "" {
-				base[bi].Title = tm.Title
+		if tm.Title == "" { // 확인했지만 못 찾은 곡: 그 표시만 옮김
+			if tm.Chk && bi >= 0 {
+				base[bi].Chk = true
 			}
 			continue
 		}
-		base = append(base, Mark{T: tm.T, Title: tm.Title})
+		if bi >= 0 {
+			if base[bi].Title == "" {
+				base[bi].Title, base[bi].AI, base[bi].Chk = tm.Title, tm.AI, tm.Chk || tm.AI
+			}
+			continue
+		}
+		base = append(base, Mark{T: tm.T, Title: tm.Title, AI: tm.AI, Chk: tm.Chk})
 		sort.SliceStable(base, func(a, b int) bool { return base[a].T < base[b].T })
 	}
 	return base
@@ -265,11 +283,13 @@ func fillMarks(ss []Song) {
 		if s.Vid == "" || s.From != 0 || s.To != 0 {
 			continue
 		}
-		m := all[s.Vid]
+		m, has := all[s.Vid]
 		switch {
+		case !onAndroid && has && len(m) >= 2:
+			s.Marks = m // PC: 분석·AI 를 하는 곳이라 이 기기 기록이 기준 (리스트 속 옛 사본이 지운 제목을 되살리지 않게)
 		case len(m) >= 2 && !betterMarks(s.Marks, m):
-			s.Marks = m // 이 기기가 아는 게 같거나 나음
-		case len(s.Marks) >= 2 && betterMarks(s.Marks, m): // 리스트(동기화로 받은 것)가 더 나음: 이 기기에도 남김
+			s.Marks = m // 폰: 이 기기가 아는 게 같거나 나음
+		case len(s.Marks) >= 2 && betterMarks(s.Marks, m): // 리스트(동기화로 받은 것)가 더 나음 (폰, 또는 PC 가 처음 보는 영상): 이 기기에도 남김
 			all[s.Vid] = s.Marks
 			dirty = true
 		}

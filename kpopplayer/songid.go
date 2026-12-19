@@ -224,59 +224,102 @@ func inChart(s Song) bool {
 	return false
 }
 
-// 받아 적은 줄들 → "제목 - 가수" (확실하지 않으면 "")
-// 가사가 같은 다른 가수 곡(리메이크·커버)이 함께 걸리면: 차트에 있는 쪽 → 유튜브 '음악' 칸 가수 → 영상 제목·설명란에 나오는 가수
-// 순으로 하나를 고르고, 그래도 못 고르면 가수 없이 제목만
-func identifySong(lines []string, in ytInfo) (string, float64) {
-	music := in.Music
-	heard := strings.Join(lines, " ")
+// 제목 꼬리 떼기: (Feat. …)·(Prod. …)·(Album Version (Explicit))·(Remastered)·[From "…"] 같은 것 (2026-12-19 사용자: "노래 제목만")
+var reTitleTail = regexp.MustCompile(`(?i)\s*[\(\[](?:[^()\[\]]|\([^()]*\))*?\b(?:feat|ft\.|prod|with |explicit|clean|remaster|album version|radio edit|single version|bonus|from )(?:[^()\[\]]|\([^()]*\))*[\)\]]`)
+
+func cleanTitle(t string) string {
+	for i := 0; i < 3; i++ {
+		n := reTitleTail.ReplaceAllString(t, "")
+		if n == t {
+			break
+		}
+		t = n
+	}
+	return strings.TrimSpace(t)
+}
+
+// 받아 적은 두 군데(곡의 35%·70%) → 제목 (확실하지 않으면 "")
+//
+//	· 후보: 멜론 가사 검색(군데마다 줄 2개) + 유튜브 뮤직 검색(가장 긴 줄) + 유튜브 '음악' 칸
+//	· 후보마다 전체 가사와 겹침: 두 군데 모두 글이 있으면 둘 다 0.2 넘어야, 합친 겹침 ≥0.4, (+차트·음악 칸·여러 줄에서 걸림) ≥0.55
+//	· 같은 제목(가수만 다른 것)은 한 후보로 봄. 다른 제목의 2등과 0.08 안이면 애매 → ""
+func identifySong(wins [][]string, in ytInfo) (string, float64) {
+	var heardAll []string
+	var texts []string
+	for _, w := range wins {
+		t := strings.Join(w, " ")
+		texts = append(texts, t)
+		heardAll = append(heardAll, w...)
+	}
+	heard := strings.Join(heardAll, " ")
 	if len([]rune(norm(heard))) < 12 { // 연주곡·말소리 조금
 		return "", 0
 	}
 	type cand struct {
-		s           Song
-		hits        int
-		fromMusic   bool
-		score, best float64
+		s         Song
+		hits      int
+		fromMusic bool
+		raw, fin  float64
 	}
 	cs := map[string]*cand{}
 	add := func(s Song, music bool) {
-		k := norm(s.Title) + "|" + norm(s.Artist)
+		s.Title = cleanTitle(s.Title)
+		k := norm(s.Title) // 제목만 (가수가 달라도 같은 곡으로)
+		if k == "" {
+			return
+		}
 		if c, ok := cs[k]; ok {
 			c.hits++
 			c.fromMusic = c.fromMusic || music
+			if c.s.SongID == "" && s.SongID != "" {
+				c.s = s
+			}
 			return
 		}
 		cs[k] = &cand{s: s, hits: 1, fromMusic: music}
 	}
-	for _, m := range music {
+	for _, m := range in.Music {
 		add(Song{Title: m.Title, Artist: m.Artist}, true)
 	}
-	q := 0
-	for _, ln := range lines {
-		r := []rune(strings.TrimSpace(ln))
-		if len([]rune(norm(ln))) < 6 {
-			continue
+	longest := ""
+	for _, w := range wins {
+		q := 0
+		for _, ln := range w {
+			if len([]rune(norm(ln))) < 6 {
+				continue
+			}
+			if len([]rune(ln)) > len([]rune(longest)) {
+				longest = ln
+			}
+			r := []rune(strings.TrimSpace(ln))
+			if len(r) > 30 {
+				r = r[:30]
+			}
+			for _, s := range melonLyricSearch(string(r)) {
+				add(s, false)
+			}
+			if q++; q >= 2 {
+				break
+			}
 		}
-		if len(r) > 30 {
-			r = r[:30]
+	}
+	if longest != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if ys, err := ytxMusicSearch(ctx, longest, 3); err == nil {
+			for _, y := range ys {
+				add(Song{Title: y.Title, Artist: strings.TrimSuffix(y.Channel, " - Topic")}, false)
+			}
 		}
-		for _, s := range melonLyricSearch(string(r)) {
-			add(s, false)
-		}
-		if q++; q >= 3 {
-			break
-		}
+		cancel()
 	}
 	var list []*cand
 	for _, c := range cs {
 		list = append(list, c)
 	}
 	sort.SliceStable(list, func(a, b int) bool { return list[a].hits > list[b].hits })
-	if len(list) > 10 {
-		list = list[:10]
+	if len(list) > 12 {
+		list = list[:12]
 	}
-	var best *cand
 	for _, c := range list {
 		l, err := getLyrics(c.s, 0)
 		if err != nil || l == nil {
@@ -288,7 +331,16 @@ func identifySong(lines []string, in ytInfo) (string, float64) {
 				text += x.Text + " "
 			}
 		}
-		raw := lyricOverlap(heard, text)
+		ok := true
+		for _, t := range texts { // 두 군데 모두 맞아야 (글이 충분한 군데만)
+			if len([]rune(norm(t))) >= 15 && lyricOverlap(t, text) < 0.2 {
+				ok = false
+			}
+		}
+		c.raw = lyricOverlap(heard, text)
+		if !ok {
+			c.raw = math.Min(c.raw, 0.3)
+		}
 		bonus := 0.0
 		if inChart(c.s) {
 			bonus += 0.1
@@ -297,72 +349,31 @@ func identifySong(lines []string, in ytInfo) (string, float64) {
 			bonus += 0.1
 		}
 		bonus += math.Min(0.1, 0.05*float64(c.hits-1))
-		c.score, c.best = raw, raw+bonus
-		if best == nil || c.best > best.best {
-			best = c
-		}
+		c.fin = c.raw + bonus
 	}
-	if best == nil || best.score < 0.35 || best.best < 0.55 {
-		if best != nil {
-			logf("곡 이름 찾기: 애매함 %.2f/%.2f %s - %s (%s)", best.score, best.best, best.s.Title, best.s.Artist, heard)
+	sort.SliceStable(list, func(a, b int) bool { return list[a].fin > list[b].fin })
+	if len(list) == 0 || list[0].raw < 0.4 || list[0].fin < 0.55 {
+		if len(list) > 0 {
+			logf("곡 이름 찾기: 애매함 %.2f/%.2f %s (%s)", list[0].raw, list[0].fin, list[0].s.Title, heard)
 		}
 		return "", 0
 	}
-	// 가사가 거의 같은(점수 차 0.08 안) 다른 가수 후보
-	var same []*cand
-	for _, c := range list {
-		if c.score > 0 && best.score-c.score < 0.08 && norm(c.s.Artist) != norm(best.s.Artist) {
-			same = append(same, c)
-		}
+	if len(list) > 1 && list[0].fin-list[1].fin < 0.08 {
+		logf("곡 이름 찾기: 1·2등이 비슷함 %s %.2f / %s %.2f", list[0].s.Title, list[0].fin, list[1].s.Title, list[1].fin)
+		return "", 0
 	}
-	pick := best
-	if len(same) > 0 {
-		all := append([]*cand{best}, same...)
-		ctxText := norm(in.Title + " " + in.Desc)
-		tests := []func(c *cand) bool{
-			func(c *cand) bool { return inChart(c.s) },
-			func(c *cand) bool { return c.fromMusic },
-			func(c *cand) bool { a := norm(c.s.Artist); return len([]rune(a)) >= 2 && strings.Contains(ctxText, a) },
-		}
-		pick = nil
-		for _, ok := range tests {
-			var hit []*cand
-			for _, c := range all {
-				if ok(c) {
-					hit = append(hit, c)
-				}
-			}
-			if len(hit) == 1 {
-				pick = hit[0]
-				break
-			}
-		}
-		if pick == nil { // 가수를 못 고름: 제목만 (제목도 다르면 애매함)
-			for _, c := range same {
-				if norm(c.s.Title) != norm(best.s.Title) {
-					logf("곡 이름 찾기: 가사가 같은 다른 곡 %s / %s", best.s.Title, c.s.Title)
-					return "", 0
-				}
-			}
-			logf("곡 이름 찾기: 가수 여럿 (%s) → 제목만", best.s.Title)
-			return best.s.Title, best.best
-		}
-	}
-	name := pick.s.Title
-	if pick.s.Artist != "" {
-		name += " - " + pick.s.Artist
-	}
-	return name, pick.best
+	return list[0].s.Title, list[0].fin
 }
 
 // ---- 일 순서 ----
 type songIDView struct {
-	Avail string `json:"avail"`
-	State string `json:"state"` // idle | queued | running
-	Done  int    `json:"done"`
-	Total int    `json:"total"`
-	Found int    `json:"found"`
-	Msg   string `json:"msg,omitempty"`
+	Avail string  `json:"avail"`
+	State string  `json:"state"` // idle | queued | running
+	Done  int     `json:"done"`
+	Total int     `json:"total"`
+	Found int     `json:"found"`
+	Cur   float64 `json:"cur"` // 지금 확인 중인 곡의 시작(초), 없으면 -1
+	Msg   string  `json:"msg,omitempty"`
 }
 
 var sid = struct {
@@ -373,6 +384,8 @@ var sid = struct {
 	tried   map[string][]float64
 }{}
 
+// 2.1.84~88 의 첫 AI(한 군데·가수까지)가 해 본 곡 기록 → 새 방식으로 다시: 그때 붙인 제목은 지우고 해 본 표시도 지움
+// (설명란·댓글에서 온 제목은 그 기록에 없으므로 그대로)
 func sidTriedPath() string { return filepath.Join(appDir, "songid-tried.json") }
 
 func sidTriedLocked() map[string][]float64 {
@@ -385,30 +398,62 @@ func sidTriedLocked() map[string][]float64 {
 	return sid.tried
 }
 
-func sidWasTried(id string, t float64) bool {
-	for _, x := range sidTriedLocked()[id] {
-		if math.Abs(x-t) < 0.5 {
-			return true
+func sidMigrate(id string) {
+	sid.Lock()
+	old := sidTriedLocked()[id]
+	if len(old) > 0 {
+		delete(sid.tried, id)
+		if bb, err := json.Marshal(sid.tried); err == nil {
+			os.WriteFile(sidTriedPath(), bb, 0644)
 		}
 	}
-	return false
+	sid.Unlock()
+	if len(old) == 0 {
+		return
+	}
+	m, ok := marksGet(id)
+	if !ok {
+		return
+	}
+	m = append([]Mark{}, m...)
+	n := 0
+	for i := range m {
+		for _, t := range old {
+			if math.Abs(m[i].T-t) < 0.5 && !m[i].AI {
+				if m[i].Title != "" {
+					n++
+				}
+				m[i].Title, m[i].Chk = "", false
+			}
+		}
+	}
+	marksPut(id, m)
+	logf("곡 이름 찾기 %s: 예전 AI 결과 %d곡을 지우고 새로 확인", id, n)
 }
 
-// 아직 안 해 본 제목 없는 곡들
-func sidTodo(id string) []int {
+// 아직 확인 안 한 곡(제목 없고 확인 표시 없음)의 시작 시각, 차례대로
+func sidTodo(id string) []float64 {
+	sidMigrate(id)
 	m, ok := marksGet(id)
 	if !ok || len(m) < 2 {
 		return nil
 	}
-	sid.Lock()
-	defer sid.Unlock()
-	var out []int
-	for i, x := range m {
-		if x.Title == "" && !sidWasTried(id, x.T) {
-			out = append(out, i)
+	var out []float64
+	for _, x := range m {
+		if x.Title == "" && !x.Chk {
+			out = append(out, x.T)
 		}
 	}
 	return out
+}
+
+func markAt(m []Mark, t float64) int {
+	for i, x := range m {
+		if math.Abs(x.T-t) < 0.5 {
+			return i
+		}
+	}
+	return -1
 }
 
 // 분석이 끝난 뒤: 모델이 있으면 저절로
@@ -473,7 +518,7 @@ func sidRun(id string) error {
 	j := startAudio(id)
 	select {
 	case <-j.done:
-	case <-time.After(15 * time.Minute):
+	case <-time.After(30 * time.Minute):
 		return errors.New("소리를 받는 데 너무 오래 걸려요")
 	}
 	if j.err != nil {
@@ -490,15 +535,15 @@ func sidRun(id string) error {
 		}
 	}
 	sid.Lock()
-	sid.prog.Total = len(todo)
+	sid.prog.Total, sid.prog.Cur = len(todo), -1
 	sid.Unlock()
-	logf("곡 이름 찾기 %s: %d곡", id, len(todo))
-	for n, i := range todo {
+	logf("곡 이름 찾기 %s: %d곡 차례로", id, len(todo))
+	for n, t0 := range todo {
 		m, _ := marksGet(id)
-		if i >= len(m) || m[i].Title != "" {
+		i := markAt(m, t0)
+		if i < 0 || m[i].Title != "" || m[i].Chk {
 			continue
 		}
-		t0 := m[i].T
 		end := dur
 		if i+1 < len(m) {
 			end = m[i+1].T
@@ -506,38 +551,58 @@ func sidRun(id string) error {
 		if end <= t0 {
 			end = t0 + 180
 		}
+		sid.Lock()
+		sid.prog.Cur = t0
+		sid.Unlock()
 		name := ""
-		if end-t0 >= 40 { // 너무 짧은 건(인트로 등) 건너뜀
-			a := t0 + math.Max(10, (end-t0)*0.4)
-			b := math.Min(a+28, end-3)
-			c2, cancel2 := context.WithTimeout(context.Background(), 10*time.Minute)
-			lines, err := aiTranscribe(c2, j.path, a, b)
-			cancel2()
-			if err != nil {
-				return err // AI 도우미 문제: 남은 곡은 다음에 (해 본 곡으로 치지 않음)
+		if L := end - t0; L >= 40 { // 너무 짧은 건(인트로 등) 확인만
+			var wins [][]string
+			for _, f := range []float64{0.35, 0.7} {
+				if f == 0.7 && L < 70 {
+					break
+				}
+				a := t0 + math.Max(8, L*f-12)
+				b := math.Min(a+25, end-2)
+				c2, cancel2 := context.WithTimeout(context.Background(), 10*time.Minute)
+				lines, err := aiTranscribe(c2, j.path, a, b)
+				cancel2()
+				if err != nil {
+					return err // AI 도우미 문제: 이 곡부터 다음에 (확인 표시 안 함)
+				}
+				wins = append(wins, lines)
 			}
-			name, _ = identifySong(lines, in)
+			name, _ = identifySong(wins, in)
+		}
+		// 결과 넣기 (그사이 목록이 바뀌었을 수 있어 시각으로 다시 찾음)
+		cur, ok := marksGet(id)
+		k := markAt(cur, t0)
+		if ok && k >= 0 && cur[k].Title == "" {
+			cur = append([]Mark{}, cur...)
+			cur[k].Chk = true
+			if name != "" {
+				cur[k].Title, cur[k].AI = name, true
+				// 한 곡이 둘로 나뉘었던 것(옆 곡과 같은 제목): 하나로 합침
+				switch {
+				case k > 0 && norm(cur[k-1].Title) == norm(name):
+					cur = append(cur[:k], cur[k+1:]...)
+					logf("곡 이름 찾기 %s: %s 는 앞 곡과 같은 곡 → 합침", id, fmtClock(t0))
+				case k+1 < len(cur) && norm(cur[k+1].Title) == norm(name):
+					cur = append(cur[:k+1], cur[k+2:]...)
+				}
+				logf("곡 이름 찾기 %s: %s → %s", id, fmtClock(t0), name)
+			}
+			marksPut(id, cur)
 		}
 		sid.Lock()
-		tr := sidTriedLocked()
-		tr[id] = append(tr[id], t0)
-		if bb, err := json.Marshal(sid.tried); err == nil {
-			os.WriteFile(sidTriedPath(), bb, 0644)
-		}
 		sid.prog.Done = n + 1
 		if name != "" {
 			sid.prog.Found++
 		}
 		sid.Unlock()
-		if name != "" {
-			if cur, ok := marksGet(id); ok && i < len(cur) && math.Abs(cur[i].T-t0) < 0.5 && cur[i].Title == "" {
-				cur = append([]Mark{}, cur...)
-				cur[i].Title = name
-				marksPut(id, cur)
-				logf("곡 이름 찾기 %s: %s → %s", id, fmtClock(t0), name)
-			}
-		}
 	}
+	sid.Lock()
+	sid.prog.Cur = -1
+	sid.Unlock()
 	return nil
 }
 

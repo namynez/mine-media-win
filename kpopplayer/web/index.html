@@ -62,7 +62,9 @@
   .lyr.tracks p .tt{margin-left:auto;padding-left:14px;flex:none;font-size:.62em;font-weight:500;opacity:.7;font-variant-numeric:tabular-nums}
   .lyr.tracks p.act{color:var(--accent);transform:none}
   .lyr.tracks p.act .tn::before{content:'▶ ';font-size:.8em}
-  .lyr.tracks p.noinfo{font-weight:500;font-style:italic}
+  .lyr.tracks p.noinfo{font-weight:500;font-style:italic;opacity:.75}
+  .lyr.tracks p.unchk{font-weight:500;opacity:.6}
+  .lyr.tracks p.checking::after{content:' · 확인 중…';font-size:.6em;font-weight:500;color:var(--accent)}
   .lyrBig .lbSlot .lyr.tracks p{justify-content:center}
   .lyrBig .lbSlot .lyr.tracks p .tt{margin-left:18px}
   .ytSize{margin:6px 12px 10px;padding:9px 12px;border-radius:10px;background:rgba(255,181,71,.1);color:var(--warn);font-size:13px;line-height:1.5}
@@ -1727,24 +1729,32 @@ function drawGaps(){
   const d = gapMarks.dur || curDuration(); if (!(d > 0)) return;
   for (const m of gapMarks.marks.slice(1)){ const g = document.createElement('div'); g.className = 'gp'; g.style.left = Math.min(100, m.t / d * 100) + '%'; bar.appendChild(g); }
 }
-// 가사 칸에 곡 목록: 가사처럼 시간에 맞춰 강조·스크롤(syncLyrics), 누르면 그 곡으로
+// 곡 이름 표시: 제목 · 확인했지만 못 찾음 = '곡 정보 없음' · 아직 확인 전 = '곡 N' (2026-12-19 사용자)
+const trackLabel = (m, i) => m.title || (m.c ? '곡 정보 없음' : '곡 ' + (i + 1));
+// 곡 길이 (다음 곡 시작 - 이 곡 시작, 마지막은 영상 끝까지)
+function trackLen(marks, i){
+  const a = +marks[i].t || 0, b = i + 1 < marks.length ? +marks[i + 1].t : ((gapMarks && gapMarks.dur) || curDuration() || 0);
+  return b > a ? b - a : 0;
+}
+// 가사 칸에 곡 목록: 가사처럼 시간에 맞춰 강조·스크롤(syncLyrics), 누르면 그 곡으로 · 오른쪽은 곡 길이
 function showTrackList(s, marks){
   lyrToken++; lyrIdx = -1; curLyric = ''; trackShown = -2;
   const named = marks.some(m => m.title);
-  lyr = {tracks: true, named, synced: marks.map((m, i) => ({t: +m.t || 0, text: m.title || '곡 정보 없음'}))};
+  lyr = {tracks: true, named, synced: marks.map((m, i) => ({t: +m.t || 0, text: trackLabel(m, i)}))};
   lyrOffset = 0; $('lyOff').textContent = '0.0초';
   const box = $('lyr'); box.innerHTML = ''; box.classList.add('tracks');
   lyr.synced.forEach((l, i) => {
     const p = document.createElement('p');
     const n = document.createElement('span'); n.className = 'tn'; n.textContent = i + 1;
-    const tt = document.createElement('span'); tt.className = 'tt'; tt.textContent = fmt(l.t);
+    const tt = document.createElement('span'); tt.className = 'tt'; const L = trackLen(marks, i); tt.textContent = L > 0 ? fmt(L) : '';
+    tt.title = fmt(l.t) + '부터';
     p.append(n, document.createTextNode(l.text), tt);
-    if (!marks[i].title) p.classList.add('noinfo');
+    if (!marks[i].title) p.classList.add(marks[i].c ? 'noinfo' : 'unchk');
     p.onclick = () => { const el = A[ai]; if (canSeek()){ el.currentTime = l.t; if (el.paused) el.play().catch(() => {}); syncLyrics(true); } };
     box.appendChild(p);
   });
-  const nt = marks.filter(m => m.title).length;
-  $('lyrSrc').textContent = '· 이 영상의 곡 ' + marks.length + '개' + (nt === marks.length ? '' : ' (제목 확인 ' + nt + '곡)');
+  const nt = marks.filter(m => m.title).length, nc = marks.filter(m => m.title || m.c).length;
+  $('lyrSrc').textContent = '· 이 영상의 곡 ' + marks.length + '개' + (nt === marks.length ? '' : ' (제목 ' + nt + '곡' + (nc > nt ? ' · 확인 ' + nc + '/' + marks.length : '') + ')');
   box.scrollTop = 0;
   syncLyrics(true);
 }
@@ -1762,7 +1772,7 @@ function songIdWatch(s){
     if (t !== token) return;
     const src = $('lyrSrc'); src.querySelectorAll('.sidBtn,.sidMsg').forEach(x => x.remove());
     if (!v || v.avail === 'none') return;
-    if (v.state === 'idle' && busy){ busy = false; await refreshTitles(s, t); }   // 끝남: 찾은 제목 넣기
+    if (v.state === 'idle' && busy){ busy = false; await refreshTitles(s, t, -1); }   // 끝남: 찾은 제목 넣기
     if (v.state === 'idle' && v.total > 0 && v.avail === 'ready' && !start){ return tick(true); }   // 모델이 있으면 저절로
     if (v.state === 'idle'){
       if (v.total > 0 && v.avail === 'model'){
@@ -1774,27 +1784,46 @@ function songIdWatch(s){
     }
     busy = true;
     const m = document.createElement('span'); m.className = 'sidMsg';
-    m.textContent = v.state === 'queued' ? ' · AI 곡 이름 찾기 기다리는 중' : ' · AI로 곡 이름 찾는 중 ' + (v.done || 0) + '/' + (v.total || '?') + (v.found ? ' (찾음 ' + v.found + ')' : '');
+    m.textContent = v.state === 'queued' ? ' · AI 곡 이름 찾기 기다리는 중' : ' · AI가 차례로 확인 중 ' + (v.done || 0) + '/' + (v.total || '?') + (v.found ? ' (찾음 ' + v.found + ')' : '');
     src.appendChild(m);
-    if (v.found !== lastFound && lastFound >= 0) await refreshTitles(s, t);
-    lastFound = v.found || 0;
+    const sig = (v.found || 0) + ':' + (v.done || 0), cur = v.state === 'running' ? v.cur : -1;
+    if (sig !== lastFound && lastFound !== -1) await refreshTitles(s, t, cur); else markChecking(cur);
+    lastFound = sig;
     sidTimer = setTimeout(() => tick(false), 8000);
   };
   tick(false);
 }
-// 엔진이 찾은 제목을 지금 목록에 넣음 (재생 위치·스크롤은 그대로)
-async function refreshTitles(s, t){
+// 엔진이 찾은 제목을 지금 목록에 넣음 (재생 위치·스크롤은 그대로) — 같은 곡이 합쳐져 곡 수가 바뀌면 다시 그림
+async function refreshTitles(s, t, cur){
   let j; try { j = await fetch('/api/silence?id=' + encodeURIComponent(s.vid) + '&dur=' + Math.round(curDuration())).then(r => r.json()); } catch(e){ return; }
-  if (t !== token || !j || !j.marks || j.marks.length !== s.marks.length) return;
-  s.marks = j.marks; gapMarks.marks = j.marks;
-  const box = $('lyr'), top = box.scrollTop, ps = box.querySelectorAll('p');
-  j.marks.forEach((m, i) => {
-    if (!m.title || !ps[i] || !lyr || !lyr.synced[i]) return;
-    lyr.synced[i].text = m.title; lyr.named = true;
-    const tn = ps[i].querySelector('.tn'), tt = ps[i].querySelector('.tt');
-    ps[i].textContent = ''; ps[i].append(tn, document.createTextNode(m.title), tt); ps[i].classList.remove('noinfo');
-  });
+  if (t !== token || !j || !j.marks || j.marks.length < 2) return;
+  const box = $('lyr'), top = box.scrollTop;
+  if (j.marks.length !== s.marks.length){
+    s.marks = j.marks; applyMarks(s, j.marks, gapMarks ? gapMarks.dur : 0, false);
+  } else {
+    s.marks = j.marks; gapMarks.marks = j.marks;
+    const ps = box.querySelectorAll('p');
+    j.marks.forEach((m, i) => {
+      if (!ps[i] || !lyr || !lyr.synced[i]) return;
+      const lab = trackLabel(m, i); lyr.synced[i].text = lab; if (m.title) lyr.named = true;
+      const tn = ps[i].querySelector('.tn'), tt = ps[i].querySelector('.tt');
+      ps[i].textContent = ''; ps[i].append(tn, document.createTextNode(lab), tt);
+      ps[i].classList.toggle('noinfo', !m.title && !!m.c); ps[i].classList.toggle('unchk', !m.title && !m.c);
+    });
+    const nt = j.marks.filter(m => m.title).length, nc = j.marks.filter(m => m.title || m.c).length;
+    const src = $('lyrSrc'), keep = [...src.querySelectorAll('.sidBtn,.sidMsg,.gapMsg')];
+    src.textContent = '· 이 영상의 곡 ' + j.marks.length + '개' + (nt === j.marks.length ? '' : ' (제목 ' + nt + '곡' + (nc > nt ? ' · 확인 ' + nc + '/' + j.marks.length : '') + ')');
+    keep.forEach(x => src.appendChild(x));
+  }
+  markChecking(cur);
   box.scrollTop = top; trackShown = -2; showTrackTitle(lyrIdx);
+}
+// 지금 확인 중인 곡 표시
+function markChecking(cur){
+  const box = $('lyr'); box.querySelectorAll('p.checking').forEach(p => p.classList.remove('checking'));
+  if (!(cur >= 0) || !gapMarks) return;
+  const i = gapMarks.marks.findIndex(m => Math.abs((+m.t || 0) - cur) < 0.5);
+  const p = box.querySelectorAll('p')[i]; if (p) p.classList.add('checking');
 }
 // 지금 곡 제목 (작은 재생기·가사 크게 보기·창 제목·알림)
 let trackShown = -2;
@@ -1803,7 +1832,7 @@ function showTrackTitle(k){
   if (k === trackShown) return; trackShown = k;
   const n = lyr.synced.length, i = Math.max(0, k), name = lyr.synced[i].text;
   const named = !!(gapMarks && gapMarks.marks[i] && gapMarks.marks[i].title);   // 이 곡에 제목이 있는지 (곡마다 다를 수 있음)
-  const title = named ? name : s.title, sub = (i + 1) + ' / ' + n + (named ? ' · ' + s.title : ' · 곡 정보 없음');
+  const title = named ? name : s.title, sub = (i + 1) + ' / ' + n + (named ? ' · ' + s.title : ' · ' + name);
   $('title').textContent = title; $('album').textContent = '영상 속 곡 ' + sub;
   $('lbTitle').textContent = title; $('lbArtist').textContent = (s.artist ? s.artist + ' · ' : '') + '곡 ' + sub;
   $('mt').textContent = title;

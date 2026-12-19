@@ -55,9 +55,9 @@ func TestPartialTimed(t *testing.T) {
 		t.Fatal("U+2028 줄 나누기")
 	}
 	// 분석 경계가 뼈대: 시간표 시각이 20초 안이면 그 경계에 제목, 멀면(조용함 없이 이어짐) 시간표 시각을 경계로
-	got := mergeMarks([]float64{205, 430, 650, 900}, []Mark{{0, "a"}, {200, "b"}, {400, "c"}, {655, "d"}})
+	got := mergeMarks([]float64{205, 430, 650, 900}, []Mark{{T: 0, Title: "a"}, {T: 200, Title: "b"}, {T: 400, Title: "c"}, {T: 655, Title: "d"}})
 	t.Logf("%+v", got)
-	want := []Mark{{0, "a"}, {205, "b"}, {400, "c"}, {430, ""}, {650, "d"}, {900, ""}}
+	want := []Mark{{T: 0, Title: "a"}, {T: 205, Title: "b"}, {T: 400, Title: "c"}, {T: 430, Title: ""}, {T: 650, Title: "d"}, {T: 900, Title: ""}}
 	if len(got) != len(want) {
 		t.Fatal("개수")
 	}
@@ -66,7 +66,7 @@ func TestPartialTimed(t *testing.T) {
 			t.Fatalf("%d: %+v", i, got[i])
 		}
 	}
-	if !betterMarks([]Mark{{0, "a"}, {10, ""}}, []Mark{{0, ""}, {10, ""}, {20, ""}}) {
+	if !betterMarks([]Mark{{T: 0, Title: "a"}, {T: 10, Title: ""}}, []Mark{{T: 0, Title: ""}, {T: 10, Title: ""}, {T: 20, Title: ""}}) {
 		t.Fatal("제목이 많은 쪽이 나음")
 	}
 }

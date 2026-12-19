@@ -46,9 +46,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-19)
-- PC 묶음 2.1.88 (큰 음원 받는 동안 기다림·탭, TubeDeck 넘김 때 리스트 보이기) · PC 리모컨 1.2.4 · 트레이 1.1.9
-- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.65 (66) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.43 (45)
+- PC 묶음 2.1.89 (곡을 차례로 확인·곡 N/곡 정보 없음, AI 제목만·두 군데) · PC 리모컨 1.2.4 · 트레이 1.1.9
+- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.66 (67) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.44 (46)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -83,6 +83,15 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-19 밤 곡을 차례로 확인 · AI 제목 찾기 개선 (PC 2.1.89, 안드로이드 MineMusic 1.0.66, 아이폰 MineMusic 1.0.44) — 사용자: "곡1, 곡2 는 구간만 나눈 것 = 아직 아무것도 안 했다는 증거, 차례로 검사해서 제목을 추적하고 모르면 곡 정보 없음", "AI 가 곡 이름을 더 잘 찾았으면", "노래 제목만, 제목과 총 재생 시간 정도"
+- Mark 에 c(Chk: 하나씩 확인함)·ai(AI 가 찾은 제목). 화면 trackLabel: 제목 → 확인했으나 못 찾음 '곡 정보 없음'(기울임) → 확인 전 '곡 N'(흐림). 오른쪽은 시작 시각 대신 곡 길이(trackLen, 마우스를 올리면 시작 시각). lyrSrc '(제목 M곡 · 확인 K/N)'. 확인 중인 곡에 ' · 확인 중…'(/api/songid 의 cur, running 일 때만).
+  mergeMarks 는 확인 표시·AI 표시도 옮김. betterMarks: 제목 수 → 확인 수 → 곡 수. fillMarks: PC 는 이 기기 기록이 기준(리스트 속 옛 사본이 지운 제목을 되살리던 것), 폰은 나은 쪽.
+- AI(songid.go): 곡마다 두 군데(곡의 35%·70% 쯤 25초) 받아 적기 → 후보 = 멜론 가사 검색(군데마다 줄 2개) + 유튜브 뮤직 검색(가장 긴 줄, ytxMusicSearch) + 음악 칸. **제목만**(cleanTitle: (Feat.…)·(Album Version (Explicit))·(Remastered)·[From "…"] 등 떼기, 같은 제목은 한 후보). 두 군데 모두(글 15자 넘는 군데) 겹침 0.2 넘어야, 합친 겹침 ≥0.4, 보너스 포함 ≥0.55, 다른 제목 2등과 0.08 넘게 앞서야. 차례로(sidTodo = 제목 없고 c 없는 곡의 시작 시각), 결과는 시각으로 다시 찾아 c 표시, 옆 곡과 같은 제목이면 합침(한 곡이 둘로 나뉜 것).
+  옛 AI(2.1.84~88, songid-tried.json) 결과: 그 시각의 제목(설명란·댓글 것 아님)을 지우고 새로 확인(sidMigrate).
+- 실제 사용자 PC 기록(크리스마스 메들리 KhxsTRTjbtQ): 0:00·0:49 같은 곡 두 번(→ 이제 합침), 56:12 Busta Rhymes 'Decision'(→ 두 군데·1·2등 차이로 걸러질 것), 가수 여럿이라 제목만 등.
+- 시험: TestIdentifySong(제목만, 한 군데만 맞으면 안 함, cleanTitle), 가짜 AI 도우미 끝까지: 7곡 중 두 곡이 같은 곡 → 합쳐 3:23, 옛 AI 'Decision - Busta Rhymes' 지우고 다시 → 곡 정보 없음, 모두 확인 6/6.
+- AI 가 없는 기기(폰·AI 없는 PC)는 확인을 못 하므로 '곡 N' 으로 남음 — AI 있는 PC 에서 확인한 결과가 동기화로 넘어오면 바뀜.
 
 ## 2026-12-19 밤 큰 음원 받는 동안 (PC 2.1.88, 안드로이드 MineMusic 1.0.65, 아이폰 MineMusic 1.0.43) — 사용자: "tubedeck 에서 넘어오면 오른쪽 리스트가 내 리스트여야 하는데 TOP100", "버퍼링 동안 다른 탭을 누르면 업데이트가 안 됨", "크기가 커서 버퍼링이 오래 걸리는데 재생하면 다음 곡으로 넘어가 버림"
 - PC 기록(읽기 전용): 사용자 PC 는 2.1.84 로 돌고 있었음. ep1gAo8brgE 177.7MB 받는 데 273초 → handleStream 150초 제한(504)·화면 45초 멈춤 감시 → 다음 곡. (AI 곡 이름 찾기는 실제 크리스마스 메들리에서 돌아감: 대체로 맞고, 0:00·0:49 같은 곡 두 번, 56:12 Busta Rhymes 처럼 틀린 것도 있음 → 기준 손볼 거리)
