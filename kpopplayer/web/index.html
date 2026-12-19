@@ -934,7 +934,7 @@ function renderList(){
     r.textContent = (view.kind === 'chart' || view.kind === 'album') ? s.rank : (i + 1);
     if (view.kind === 'chart' && s.chg){ const c = chgInfo(s.chg); if (c){ const ci = el('i', 'chg ' + c.cls, c.txt); ci.title = c.title; r.appendChild(ci); } }
     if (s._q) li.classList.add('q');
-    if (isBrowse()){ r.title = '눌러서 선택 (여러 곡을 골라 한 번에 담기)'; r.onclick = e => { e.stopPropagation(); toggleSel(i); }; li.classList.toggle('sel', sel.has(i)); }
+    if (isBrowse() || (view.kind === 'my' && !REMOTE)){ r.title = isBrowse() ? '눌러서 선택 (여러 곡을 골라 한 번에 담기·내보내기)' : '눌러서 선택 (여러 곡을 골라 내보내기)'; r.onclick = e => { e.stopPropagation(); toggleSel(i); }; li.classList.toggle('sel', sel.has(i)); }
     fillImg(li.querySelector('.th'), imgSources(s), '♪');
     li.querySelector('.t').textContent = s.title;
     // 가수·앨범 이름을 누르면 그 아티스트/앨범 페이지로
@@ -1045,10 +1045,11 @@ function setHead(){
   $('bAddAll').style.display = browse && n && !(view.kind === 'artist' && view.sub === 'albums') ? '' : 'none';
   $('bAddSel').style.display = browse && sel.size ? '' : 'none';
   $('bAddSel').textContent = '선택한 ' + sel.size + '곡 담기';
-  $('bClrSel').style.display = browse && sel.size ? '' : 'none';
+  $('bClrSel').style.display = (browse || view.kind === 'my') && sel.size ? '' : 'none';
   $('bRefresh').style.display = view.kind === 'chart' ? '' : 'none';
   $('bClearMy').style.display = view.kind === 'my' && n ? '' : 'none';
-  $('bExport').style.display = view.kind === 'my' && n && !REMOTE ? '' : 'none';
+  $('bExport').style.display = !REMOTE && ((view.kind === 'my' && n) || (browse && sel.size)) ? '' : 'none';
+  $('bExport').textContent = sel.size ? '선택 ' + sel.size + '곡 내보내기' : '내보내기';
   if (view.kind === 'hist') $('hmeta').textContent = view.meta || '';
   if (view.kind === 'local'){ const t = Math.round(view.totalDur || 0), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60); $('hmeta').textContent = n ? n + '곡 · ' + (window.ANDROID ? '폰' : 'PC') + '에 저장된 음악' + (t ? ' · ' + (h ? h + '시간 ' : '') + (m ? m + '분' : (h ? '' : t + '초')) : '') : ''; }
   if (view.kind === 'onair') $('hmeta').textContent = '방송사 실시간 라디오 · 누르면 바로 들어요';
@@ -2535,20 +2536,22 @@ const RT = {
 const EXP = {
   job: null, t: null, fmts: null,
   async formats(){ if (!this.fmts) this.fmts = await fetch('/api/export/formats').then(r => r.json()).catch(() => ({formats: ['orig']})); return this.fmts; },
+  // songs 가 있으면 그 곡들(어느 화면이든), 없으면 지금 보는 내 리스트 전체
   async pick(songs, at, title){
-    const f = await this.formats(), list = view.kind === 'my' ? view.id : 'my';
-    const keys = songs ? songs.map(keyOf) : [];
-    if ((f.formats || []).length <= 1){ this.start(list, keys, 'orig'); return; } // 폰: 원본 그대로 (아이폰 Opus 곡은 .m4a 로)
-    popMenu(at, [{head: '내보내기 · ' + (title || (keys.length ? keys.length + '곡' : '리스트 전체')) + ' — 형식'},
-      {ic: '★', label: '원본 그대로 (추천) — Opus는 .opus, AAC는 .m4a · 음질 손실 없음', fn: () => this.start(list, keys, 'orig')},
-      {ic: '♪', label: '호환성 우선 .m4a — 아이폰·차량 등 어디서나 (Opus는 AAC 256k로)', fn: () => this.start(list, keys, 'm4a')},
-      {ic: '♪', label: 'MP3 320k — 오래된 기기·차량용 (다시 압축)', fn: () => this.start(list, keys, 'mp3')}], true);
+    const f = await this.formats();
+    const req = songs ? {Songs: songs.map(s => mySong(s)), Title: view.kind === 'my' ? (view.title || '') : ''} : {List: view.kind === 'my' ? view.id : 'my'};
+    if ((f.formats || []).length <= 1){ this.start(req, 'orig'); return; } // 폰: 원본 그대로 (아이폰 Opus 곡은 .m4a 로)
+    popMenu(at, [{head: '내보내기 · ' + (title || (songs ? songs.length + '곡' : '리스트 전체')) + ' — 형식'},
+      {ic: '★', label: '원본 그대로 (추천) — Opus는 .opus, AAC는 .m4a · 음질 손실 없음', fn: () => this.start(req, 'orig')},
+      {ic: '♪', label: '호환성 우선 .m4a — 아이폰·차량 등 어디서나 (Opus는 AAC 256k로)', fn: () => this.start(req, 'm4a')},
+      {ic: '♪', label: 'MP3 320k — 오래된 기기·차량용 (다시 압축)', fn: () => this.start(req, 'mp3')}], true);
   },
-  async start(list, keys, fmt){
+  async start(req, fmt){
     if (this.job && this.job.state === 'running'){ toast('내보내는 중이에요. 끝나면 다시 해 주세요'); return; }
     try {
-      const j = await jpost('/api/export', {List: list, Keys: keys, Fmt: fmt});
-      this.job = {id: j.id, state: 'running', total: keys.length || 0, done: 0, dir: j.dir};
+      const j = await jpost('/api/export', Object.assign({Fmt: fmt}, req));
+      if (req.Songs) $('bClrSel').onclick();
+      this.job = {id: j.id, state: 'running', total: (req.Songs || []).length, done: 0, dir: j.dir};
       this.render(); this.poll();
     } catch(e){ toast('내보내지 못했어요: ' + e.message); }
   },

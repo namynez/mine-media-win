@@ -11,7 +11,7 @@ package main
 //            아이폰 파일 앱 › 나의 iPhone › MineMusic › MineMusic 내보내기 › <리스트>
 // 이미 같은 이름 파일이 있으면 건너뜀 (리스트가 늘었을 때 다시 내보내면 새 곡만)
 //
-// POST /api/export {list, keys?, fmt}  →  {id}
+// POST /api/export {list, keys?, fmt} 또는 {songs, title?, fmt}  →  {id}  (songs: 차트·검색 등 어느 화면의 곡이든 직접)
 // GET  /api/export?id=                 →  일감 상태 (native: 아이폰 앱이 바꿀 곡들)
 // POST /api/export/cancel {id}
 
@@ -692,9 +692,11 @@ func registerExport(mux *http.ServeMux) {
 	mux.HandleFunc("/api/export", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			var b struct {
-				List string
-				Keys []string
-				Fmt  string
+				List  string
+				Keys  []string
+				Songs []Song
+				Title string
+				Fmt   string
 			}
 			if json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&b) != nil {
 				jsonErr(w, 400, "잘못된 요청")
@@ -706,31 +708,42 @@ func registerExport(mux *http.ServeMux) {
 			if onAndroid && b.Fmt != "orig" {
 				b.Fmt = "orig" // 폰에는 변환 도구가 없음 (아이폰 Opus 곡은 앱이 m4a 로)
 			}
-			l := getList(b.List, false)
-			if l == nil {
-				jsonErr(w, 404, "리스트를 찾지 못했어요")
-				return
-			}
-			want := map[string]bool{}
-			for _, k := range b.Keys {
-				want[k] = true
-			}
 			var songs []Song
-			for _, s := range l.Songs {
-				if len(want) == 0 || want[songKey(s)] {
-					songs = append(songs, s)
+			title := strings.TrimSpace(b.Title)
+			if len(b.Songs) > 0 { // 어느 화면에서든 고른 곡을 직접
+				for _, s := range b.Songs {
+					if strings.TrimSpace(s.Title) != "" || s.Local != "" {
+						songs = append(songs, s)
+					}
+				}
+				if title == "" {
+					title = "곡"
+				}
+			} else {
+				l := getList(b.List, false)
+				if l == nil {
+					jsonErr(w, 404, "리스트를 찾지 못했어요")
+					return
+				}
+				want := map[string]bool{}
+				for _, k := range b.Keys {
+					want[k] = true
+				}
+				for _, s := range l.Songs {
+					if len(want) == 0 || want[songKey(s)] {
+						songs = append(songs, s)
+					}
+				}
+				if title == "" {
+					title = l.Title
+				}
+				if title == "" {
+					title = "내 리스트"
 				}
 			}
 			if len(songs) == 0 {
 				jsonErr(w, 400, "내보낼 곡이 없어요")
 				return
-			}
-			title := l.Title
-			if title == "" {
-				title = "내 리스트"
-			}
-			if len(b.Keys) > 0 && len(b.Keys) < len(l.Songs) && len(b.Keys) <= 3 && len(l.Songs) > 3 {
-				title = "곡"
 			}
 			j := &expJob{ID: fmt.Sprintf("%x", time.Now().UnixNano()), State: "running", Title: title, Fmt: b.Fmt,
 				Dir: filepath.Join(expBaseDir(), expSafe(title)), Total: len(songs)}
