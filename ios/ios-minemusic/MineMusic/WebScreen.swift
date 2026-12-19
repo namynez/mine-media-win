@@ -82,6 +82,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         web.allowsBackForwardNavigationGestures = false // 웹 화면이 직접 좌우 밀기로 앞뒤 이동 (두 번 가지 않게)
         web.navigationDelegate = self
         NotificationCenter.default.addObserver(self, selector: #selector(appFront), name: UIApplication.willEnterForegroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(flushAdd), name: AddInbox.note, object: nil)
         web.uiDelegate = self
         if #available(iOS 16.4, *) { web.isInspectable = true } // 맥 없이도 문제 볼 때를 위해 (사파리 웹 속성)
         web.loadHTMLString(Self.waitHTML("MineMusic 준비 중…"), baseURL: nil)
@@ -114,7 +115,15 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         }
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { updateNav() }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { updateNav(); flushAdd() }
+
+    /// TubeDeck 에서 받은 영상 → 엔진 화면이 준비되면 mmAddFromTube (목록을 다 불러올 때까지 잠깐 기다림)
+    @objc func flushAdd() {
+        guard let d = AddInbox.pending, web.url?.host == "127.0.0.1" else { return }
+        AddInbox.pending = nil
+        let js = "(function f(n){if(window.mmAddFromTube&&document.readyState==='complete'){setTimeout(function(){var s=atob('\(d)'.replace(/-/g,'+').replace(/_/g,'/'));mmAddFromTube(new TextDecoder().decode(Uint8Array.from(s,function(c){return c.charCodeAt(0)})));},1200)}else if(n<80)setTimeout(function(){f(n+1)},250)})(0)"
+        web.evaluateJavaScript(js, completionHandler: nil)
+    }
 
     // 127.0.0.1(엔진) 밖의 주소는 사파리·유튜브 앱으로
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {

@@ -44,6 +44,7 @@ public class MainActivity extends Activity {
     private boolean loaded;
     private volatile boolean tvMode; // TV 화면(설정 '화면 모양'): 앱을 나가면(홈·뒤로) 음악을 멈추고 완전히 끝냄
     private String pendingSync;
+    private String pendingAdd;   // TubeDeck 에서 넘긴 영상 (JSON) 또는 공유받은 글 ("share:" + 글)
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -251,6 +252,7 @@ public class MainActivity extends Activity {
         clearOnLoad = true; // 기록은 앱 화면이 실제로 열린 뒤에 지움 (먼저 지우면 대기 화면이 기록에 남음)
         web.loadUrl(BASE);
         if (pendingSync != null) { String u = pendingSync; pendingSync = null; ui.postDelayed(() -> syncQr(u), 2500); }
+        if (pendingAdd != null) { String a = pendingAdd; pendingAdd = null; ui.postDelayed(() -> addFromApp(a), 2500); }
     }
 
     private void js(String code) { if (web != null) web.evaluateJavascript(code, null); }
@@ -325,9 +327,30 @@ public class MainActivity extends Activity {
         handleIntent(i);
     }
 
+    // TubeDeck 'MineMusic으로 듣기' / 유튜브 앱 공유 → 화면(mmAddFromTube / mmAddFromShare)
+    private void addFromApp(String a) {
+        if (a.startsWith("share:")) js("window.mmAddFromShare && mmAddFromShare(" + JSONObject.quote(a.substring(6)) + ")");
+        else js("window.mmAddFromTube && mmAddFromTube(" + JSONObject.quote(a) + ")");
+    }
+
     /** 기본 카메라로 찍은 QR → 브라우저 → minemusic://sync?u=... */
     private void handleIntent(Intent i) {
         if (i == null) return;
+        if ((i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
+            String add = null;
+            if (Intent.ACTION_SEND.equals(i.getAction())) {
+                String t = i.getStringExtra(Intent.EXTRA_TEXT);
+                if (t != null) add = "share:" + t;
+            } else if (Intent.ACTION_VIEW.equals(i.getAction()) && i.getData() != null && "minemusic".equals(i.getData().getScheme()) && "add".equals(i.getData().getHost())) {
+                add = i.getStringExtra("td");
+                if (add == null) add = i.getData().getQueryParameter("d");
+            }
+            if (add != null) {
+                setIntent(new Intent(Intent.ACTION_MAIN)); // 최근 앱 목록에서 다시 열 때 또 하지 않게
+                if (loaded) addFromApp(add); else pendingAdd = add;
+                return;
+            }
+        }
         Uri d = i.getData();
         if (!Intent.ACTION_VIEW.equals(i.getAction()) || d == null || !"minemusic".equals(d.getScheme()) || !"sync".equals(d.getHost())) return;
         setIntent(new Intent(Intent.ACTION_MAIN)); // 최근 앱 목록에서 다시 열 때 또 하지 않게

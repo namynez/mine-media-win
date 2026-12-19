@@ -53,6 +53,19 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="minemusic" android:host="sync" />
             </intent-filter>
+            <!-- TubeDeck 앱의 'MineMusic으로 듣기' (minemusic://add, 영상 정보·구간은 인텐트에) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="minemusic" android:host="add" />
+            </intent-filter>
+            <!-- 유튜브 앱 등에서 '공유 → MineMusic' (글 속 유튜브 주소) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <service

@@ -29,12 +29,26 @@ struct MineMusicApp: App {
     var body: some Scene {
         WindowGroup {
             WebScreen()
+                .onOpenURL { AddInbox.take($0) }   // TubeDeck 앱의 'MineMusic으로 듣기' (minemusic://add?d=...)
                 .ignoresSafeArea(edges: fs.full ? .all : [])
                 .background(Color.black.ignoresSafeArea())
                 .statusBarHidden(fs.full)
                 .persistentSystemOverlays(fs.full ? .hidden : .automatic)
                 .preferredColorScheme(.dark)
         }
+    }
+}
+
+/// TubeDeck 앱에서 넘어온 영상 (base64url JSON). 화면(엔진 페이지)이 뜬 뒤 mmAddFromTube 로 넘김
+enum AddInbox {
+    static var pending: String?
+    static let note = Notification.Name("mmAdd")
+    static func take(_ u: URL) {
+        guard u.scheme == "minemusic", u.host == "add",
+              let d = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "d" })?.value,
+              d.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else { return }
+        pending = d
+        NotificationCenter.default.post(name: note, object: nil)
     }
 }
 

@@ -599,6 +599,19 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public int tvMargin() { return tvMarginPref(); }
 
+        /** 'MineMusic으로 듣기': 영상 정보(+구간)를 MineMusic 앱으로 넘겨 그 앱을 띄움. 앱이 없으면 false */
+        @JavascriptInterface
+        public boolean toMineMusic(String json) {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("minemusic://add"));
+                i.setPackage("com.octopusy.minemusic");
+                i.putExtra("td", json);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return true;
+            } catch (Exception e) { return false; }
+        }
+
         /** TV: 글자 칸에서 확인을 누르면 화면 키보드 */
         @JavascriptInterface
         public void showIme() {

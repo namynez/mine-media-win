@@ -1257,6 +1257,35 @@ async function openYTURL(u){
   if (sz){ lastSearch.note = sz; showYTSize(sz); }   // 다시 이 화면으로 오면 showView 가 다시 붙임
   if (r.songs && r.songs.length) toast(sz ? sz.short : r.songs.length > 1 ? '챕터마다 한 곡으로 나눴어요. 눌러서 듣거나 담으세요' : '영상의 소리를 곡으로 가져왔어요. 눌러서 듣거나 담으세요', sz ? 4500 : 0);
 }
+/* 폰: TubeDeck 앱의 'MineMusic으로 듣기'(안드로이드 인텐트·아이폰 minemusic://add) 와 유튜브 앱의 공유 → 앱이 불러 줌
+   PC 의 /api/tubedeck/add 와 같은 길: 'TubeDeck' 리스트에 담고(구간 정보가 오면 그것도), 오른쪽에 그 리스트, 바로 재생 */
+window.mmAddFromTube = async (d) => {
+  if (typeof d === 'string'){ try { d = JSON.parse(d); } catch(e){ return; } }
+  if (!d || !/^[\w-]{11}$/.test(d.id || '')) return;
+  toast('TubeDeck 에서 받은 영상을 담는 중…');
+  const body = Object.assign({}, d, {play: false});
+  const r = await fetch('/api/tubedeck/add', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}).then(x => x.ok ? x.json() : null).catch(() => null);
+  if (!r || !r.list){ toast('MineMusic 에 담지 못했어요'); return; }
+  try { await loadAllLists(); } catch(e){}
+  if (!lists.some(l => l.id === r.list)) return;
+  listId = r.list; store.set('listId', listId); setTab('my'); refreshAddButtons();
+  if (d.play === false){ toast("'TubeDeck' 리스트에 담았어요"); return; }
+  const all = listSongsOf(r.list); if (!all.length) return;
+  songs = all.slice(); queue = {id: 'list:' + r.list, title: listNameOf(r.list), kind: 'my'};
+  const i = Math.min(Math.max(0, +r.idx || 0), songs.length - 1);
+  playIndex(i, {at: +r.seek > 5 ? +r.seek : 0});
+  toast("MineMusic에서 들어요 · 'TubeDeck' 리스트", 3000);
+};
+window.mmAddFromShare = async (text) => {
+  const m = /(?:youtu\.be\/|[?&]v=|\/shorts\/|\/live\/|\/embed\/)([\w-]{11})/.exec(text || '');
+  if (!m){ toast('공유한 글에서 유튜브 주소를 찾지 못했어요'); return; }
+  toast('유튜브 영상을 가져오는 중…');
+  const j = await fetch('/api/yturl?u=' + encodeURIComponent('https://www.youtube.com/watch?v=' + m[1])).then(x => x.ok ? x.json() : null).catch(() => null);
+  if (!j || !j.id){ toast('영상 정보를 가져오지 못했어요'); return; }
+  const sz = ytSizeNote(j); if (sz) toast(sz.short, 4500);
+  const s0 = (j.songs || [])[0] || {};
+  window.mmAddFromTube({id: j.id, title: j.title || s0.title || '', channel: j.channel || s0.artist || '', dur: s0.dur || j.dur || 0, play: true});
+};
 // 폰: 유튜브 주소로 찾은 영상은 소리를 통째로 받음 → 큰 파일이면 크기를 미리 알려 줌 (엔진이 유튜브에 물어본 실제 크기)
 function ytSizeNote(r){
   if (!r || !(r.size > 0) || r.have) return null;

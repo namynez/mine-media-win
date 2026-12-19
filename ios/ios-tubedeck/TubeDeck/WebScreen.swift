@@ -233,6 +233,12 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
             UIPasteboard.general.string = a.first as? String
         case "open":
             if let s = a.first as? String, let u = URL(string: s) { UIApplication.shared.open(u) }
+        case "mm": // 'MineMusic으로 듣기': minemusic://add?d=... 로 MineMusic 앱을 띄움 (앱이 없으면 알림)
+            if let s = a.first as? String, let u = URL(string: s) {
+                UIApplication.shared.open(u, options: [:]) { [weak self] ok in
+                    if !ok { self?.web.evaluateJavaScript("window.toast&&toast('MineMusic 앱이 없어요. 먼저 MineMusic 을 설치해 주세요',{err:true,ms:4500})", completionHandler: nil) }
+                }
+            }
         case "share":
             let title = a.first as? String ?? "", url = a.count > 1 ? a[1] as? String ?? "" : ""
             var items: [Any] = []

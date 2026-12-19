@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -405,6 +406,10 @@ func registerYTVideo(mux *http.ServeMux) {
 			}
 		}
 		res := map[string]any{"list": lid, "added": len(songs), "chapters": len(songs) > 1}
+		if start < len(at) { // 폰 앱이 직접 틀 때: 리스트의 몇 번째 곡, 그 곡 안의 어디부터
+			res["idx"] = at[start]
+			res["seek"] = math.Max(0, b.At-songs[start].From)
+		}
 		go func() { // 리스트 화면이 열려 있으면 새로 읽게 (창이 없으면 그냥 넘어감)
 			body := `{"role":"main","op":"reloadLists","open":false,"timeout":5}`
 			if resp, err := (&http.Client{Timeout: 15 * time.Second}).Post(appURL+"api/mcp/ui/call", "application/json", strings.NewReader(body)); err == nil {

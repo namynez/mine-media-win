@@ -46,10 +46,10 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 아이폰: ios/ios-*/project.yml 의 MARKETING_VERSION·CURRENT_PROJECT_VERSION 올림. commit 끝에 `Co-Authored-By: Claude <noreply@anthropic.com>`, `git -c push.negotiate=true push`.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
-## 지금 버전 (2026-12-19)
-- PC 묶음 2.1.91 (TubeDeck 구간 분석) · PC 리모컨 1.2.4 · 트레이 1.1.10
-- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.66 (67) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.44 (46)
+## 지금 버전 (2026-12-20)
+- PC 묶음 2.1.92 (폰 TubeDeck → MineMusic 넘기기) · PC 리모컨 1.2.4 · 트레이 1.1.10
+- TubeDeck 안드로이드 1.5.15 (129) · MineMusic 안드로이드 1.0.67 (68) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.32 (34) · MineMusic 1.0.45 (47)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -84,6 +84,19 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 새벽 2단계: 폰 TubeDeck → MineMusic 넘기기 (PC 2.1.92 · 안드로이드 TD 1.5.15·MM 1.0.67 · 아이폰 TD 1.0.32·MM 1.0.45)
+- 폰 사본 tubedeck 을 처음으로 지금 판(2.1.92) 통째로 복사 (2.1.78~ 의 MineMusic으로 듣기·녹화·mcp·segs 코드 들어감. 녹화·AI 자막은 Rec.can()/aitrans 가 폰에서 꺼 둠).
+- player.js mmPhone(): TDAndroid.toMineMusic 이 있거나 TDiOS 면 폰. mmOK 가 폰도 허용 → 메뉴 'MineMusic으로 듣기'. toMineMusic 이 폰에선 /api/to-minemusic 대신:
+  - 안드로이드: TDAndroid.toMineMusic(json) → 명시 인텐트 VIEW minemusic://add (package com.octopusy.minemusic, extra "td"=json). 앱 없으면 false → 알림.
+  - 아이폰: messageHandlers.td {m:'mm', a:['minemusic://add?d=<base64url json>']} → WebScreen.swift 'mm' 이 UIApplication.open, 실패하면 toast.
+  - 몸통은 PC 와 같음: id·title·channel·dur·at·play·chapters·marks(구간 분석 결과 ≥2).
+- 구간 분석 메뉴는 폰에선 숨김(!mmPhone, 3단계에서 풂). segPeek(받아 둔 구간 보기)는 그대로.
+- MineMusic 안드로이드: 매니페스트에 VIEW minemusic://add, SEND text/plain(유튜브 앱 '공유 → MineMusic'). handleIntent → addFromApp → 화면 mmAddFromTube(json) / mmAddFromShare(글). 화면이 아직이면 pendingAdd, 뜬 뒤 2.5초.
+- MineMusic 아이폰: project.yml CFBundleURLTypes(minemusic), MineMusicApp .onOpenURL → AddInbox(base64url 확인) → WebScreen flushAdd(엔진 화면 didFinish·알림 때) → JS 에서 atob·TextDecoder 로 풀어 mmAddFromTube. 아이폰은 유튜브 앱 공유 대상이 되려면 Share Extension 이 따로 필요해서 이번엔 안 함.
+- 화면 index.html mmAddFromTube: POST /api/tubedeck/add (play:false, marks 포함) → loadAllLists → 오른쪽 'TubeDeck' 리스트(setTab('my')) → play 면 그 리스트로 songs/queue 바꾸고 playIndex(r.idx, at r.seek). mmAddFromShare: 글에서 영상 id → /api/yturl?u= → 큰 음원 알림 → mmAddFromTube.
+- 엔진 ytvideo.go /api/tubedeck/add 응답에 idx(리스트 안 몇 번째)·seek(그 곡 안 위치) 추가.
+- 시험: 리눅스 엔진 add → {"idx":0,"seek":30,...}. 안드로이드·아이폰 앱 사이 넘기기는 실제 폰에서 확인 필요(작업 공간에 안드로이드 SDK·Xcode 없음, Actions 빌드로만 확인).
 
 ## 2026-12-20 새벽 TubeDeck 구간 분석 1단계 PC (PC 2.1.91) — 사용자: "튜브덱 영상 메뉴에 구간 분석: 여러 곡이면 구간 경계를 찾아 마인뮤직처럼 표시, 다음·이전 영상 단추가 다음·이전 구간으로, 그 상태로 마인뮤직에 공유되면 구간 정보도 함께" + "폰에서 튜브덱 → 마인뮤직 공유" → 범위: PC·폰 모두, 넘기기 안드로이드·아이폰 둘 다. 3단계로: 1 PC 구간 분석, 2 폰 넘기기, 3 폰 자체 분석.
 - TubeDeck tubedeck/segs.go: GET/POST /api/segments?id=(&dur=) {state idle|working|done|error, marks, msg, bytes}. PC 는 MineMusic 엔진이 분석(mmEnsure 로 창 없이 켜고 GET 37851/api/silence?dur= 45분까지, 받는 중엔 /api/audio/progress 바이트) → 결과가 MineMusic marks.json 에도 남아 넘길 때 그대로. 처음 GET 은 MineMusic /api/marks(새, 분석 없이 아는 것만)로. done 뒤 GET 도 /api/marks 로 새 제목. segs_phone.go: 폰 저장(segments.json)·분석은 3단계.

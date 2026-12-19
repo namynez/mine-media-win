@@ -15,8 +15,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.octopusy.minemusic
         PRODUCT_NAME: MineMusic
-        MARKETING_VERSION: "1.0.44"
-        CURRENT_PROJECT_VERSION: "46"
+        MARKETING_VERSION: "1.0.45"
+        CURRENT_PROJECT_VERSION: "47"
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: MineMusic/Bridging-Header.h
@@ -38,6 +38,9 @@ targets:
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
+        CFBundleURLTypes:                   # TubeDeck 앱의 'MineMusic으로 듣기' → minemusic://add?d=...
+          - CFBundleURLName: com.octopusy.minemusic
+            CFBundleURLSchemes: [minemusic]
         UIRequiresFullScreen: false
         UIFileSharingEnabled: true          # 파일 앱 › 나의 iPhone › MineMusic 에 음악을 넣을 수 있게
         LSSupportsOpeningDocumentsInPlace: true
