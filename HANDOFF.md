@@ -43,9 +43,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-19)
-- PC 묶음 2.1.79 (설정 메뉴 잘림, 한 영상 여러 곡 건너뛰기) · PC 리모컨 1.2.4 · 트레이 1.1.9
-- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.56 (57) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.35 (37)
+- PC 묶음 2.1.80 (영상 속 곡 목록·폰 동기화, 유튜브 주소 크기, MineMusic 창 앞으로) · PC 리모컨 1.2.4 · 트레이 1.1.9
+- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.57 (58) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.36 (38)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -80,6 +80,19 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-19 저녁 영상 속 곡 목록 · 폰 동기화 · 유튜브 주소 크기 · MineMusic 창 앞으로 (PC 2.1.80, 안드로이드 MineMusic 1.0.57, 아이폰 MineMusic 1.0.36) — 사용자: "곡정보가 있다면 가사 표시부분에 곡 정보 리스트, 지금 구간 강조", "안드로이드/아이폰은 구간 검색을 못 하니 분석할 때 저장했다가 동기화로 넘겨 다음곡/이전곡", "곡 제목 표시도 가사창을 펼쳤을 때", "폰에서 url 로 찾은 큰 음원은 크기를 미리", "tubedeck 에서 부르면 마인뮤직이 뒷창에서 떠서 알기 어렵다", (질문) "마인뮤직 url 넣는 기능 없나?" → 검색창에 유튜브 주소(2.1.78), 안내 문구에 넣음
+- 곡 구간 = Song.Marks [{t,title}] (kpopplayer/marks.go). '영상 전체' 곡(vid, from·to 없음)만.
+  - 어디서: ① 설명란 시간표(한 줄에 시각 하나, 3곡 넘을 때, descTimedMarks) ② 나누지 않은 챕터(폰의 유튜브 주소: 폰은 챕터를 자르지 못해 한 곡 + 챕터 구간) ③ PC 분석 analyzeMarks = /api/silence 조용한 곳 + 설명란 번호 목록("1. 제목", descTitles)이 곡 수와 같으면 제목.
+  - ytVideoInfo 가 설명란(videoSecondaryInfoRenderer attributedDescription)도 돌려줌. /api/yturl·/api/tubedeck/add 에서 attachMarks. tubedeck/add 는 영상 전체인데 구간이 없으면 PC 에서 미리 analyzeMarks(소리 받기 포함, '넣기만'이어도).
+  - 저장: PC marks.json (영상 ID → 구간, 곡이 하나뿐이면 [{0}] 으로 남겨 다시 분석 안 함). loadMyList·loadExtraListsLocked 가 fillMarks 로 곡에 채움 → 화면·동기화(syncReadLists)로 넘어감. 폰은 리스트에 저장된 Marks 를 그대로 씀(fillMarks 는 폰에서 안 함). mergeSongs 는 한쪽에만 Marks 가 있으면 살림. 화면 mySong 도 marks 를 지킴.
+- 화면(index.html): hasMarks 면 가사를 찾지 않고 가사 칸에 곡 목록(showTrackList: lyr = {tracks, named, synced} 로 가사 시간 맞추기·강조·스크롤을 그대로 씀, 번호·제목·시각, 지금 곡 ▶ 초록, 누르면 그 곡). 가사 크게 보기는 같은 #lyr 를 옮기므로 그대로.
+  지금 곡 제목(showTrackTitle): 제목·'영상 속 곡 i / n · 영상 제목'·가사 크게 보기 머리·작은 재생기·창 제목·알림(mediaSession)·정보창(ngT)·미니 플레이어(publish trackName). 제목 없는 구간(분석만)은 영상 제목 + '곡 i / n'.
+  다음·이전 곡(gapStep)은 구간 시작들로. 진행 막대 흰 줄.
+- 폰 유튜브 주소 크기: ytxVRPlayer(ytxDownloadVR 에서 떼어 냄) → ytxAudioSize: itag 140(AAC)·139(절약) contentLength, lengthSeconds. /api/yturl(폰만) size·sizeLQ·dur·lowQ·have. 화면 ytSizeNote: 20MB 넘고 아직 안 받은 것만, 결과 위 주황 상자(.ytSize, showView 가 다시 붙임) + 알림. 절약 음질 켜져 있으면 그 크기. (VR 길이 막히면 크기 없이 그냥 보임)
+- MineMusic 창 앞으로: tubedeck/add 바로 재생이 되면 showMainWindow(dlgFront: AttachThreadInput 후 SetForegroundWindow) 바로 + 1.5초 뒤 한 번 더(새로 연 창). 실기기 확인 필요(Windows 가 막으면 작업 표시줄 깜박임만).
+- 사본: 안드로이드 kpopplayer·mmandroid 통째로(이번에 2.1.78~ 의 vid 곡·유튜브 주소·조용한 곳 코드가 폰에 처음 들어감), 아이폰 kpopplayer(제외 규칙)·ios-minemusic.
+- 시험: 설명란 해석 marks_test.go. 리눅스 엔진: PC 분석 → marks.json·리스트에 채워짐, 제목 있는 구간 곡(동기화 받은 곡처럼) → 목록·강조·제목 바뀜·누르기·크게 보기·정보창, MM_ANDROID=1(폰) 에서 /api/silence 빈 것·리스트의 Marks 로 다음 곡·구간 없는 곡은 진짜 다음 곡. 크기 상자는 /api/yturl 을 가짜로 바꿔 확인(작업 공간에서 유튜브 막힘). 실제 유튜브 설명란·크기·창 앞으로는 PC·폰에서 확인.
 
 ## 2026-12-19 저녁 설정 메뉴 잘림 · 한 영상 여러 곡 건너뛰기 (PC 2.1.79, 아이폰 TubeDeck 1.0.31) — 사용자: "영상재생시 톱니바퀴 메뉴가 화면을 벗어나 윗쪽이 잘린다, 스크롤 + 위쪽부터, 다른 버전들도 확인", "한 영상으로 된 노래를 MineMusic 으로 넘기면 다음 곡으로 넘기기 어렵다, 무음 구간을 찾아 다음곡·이전곡으로"
 - TubeDeck 설정 메뉴: .pl .menu 는 영상 칸 아래(58px)에 붙고 max-height 70vh(화면 기준)라 칸이 낮으면 위가 칸 밖(.pl overflow hidden)으로 잘림. player.js fitMenu: 열 때·창 크기 바뀔 때 offsetTop(애니메이션 영향 없음)으로 칸(칸이 화면 위로 밀렸으면 화면) 위 8px 안에 들어가게 max-height 를 줄이고 scrollTop 0. 최소 80px.

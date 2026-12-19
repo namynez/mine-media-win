@@ -736,9 +736,8 @@ var ytxVRDownTill atomic.Int64
 
 // 안드로이드 VR 클라이언트: 소리 파일 주소를 바로 줌 (서명 풀기 필요 없음)
 
-func ytxDownloadVR(id, dst string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
+// VR 클라이언트 재생 정보 (소리 파일 주소·크기)
+func ytxVRPlayer(ctx context.Context, id string) (map[string]any, error) {
 	vd, _ := ytxVisitorData()
 	body := map[string]any{
 		"videoId": id,
@@ -762,16 +761,55 @@ func ytxDownloadVR(id, dst string) error {
 	ytxPace()
 	resp, err := ytxHTTP.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	resp.Body.Close()
 	var j map[string]any
 	if err := json.Unmarshal(data, &j); err != nil {
-		return fmt.Errorf("재생 정보 오류 (HTTP %d)", resp.StatusCode)
+		return nil, fmt.Errorf("재생 정보 오류 (HTTP %d)", resp.StatusCode)
 	}
 	if st := xstr(j, "playabilityStatus", "status"); st != "OK" {
-		return errors.New("재생할 수 없는 영상: " + st + " " + xstr(j, "playabilityStatus", "reason"))
+		return nil, errors.New("재생할 수 없는 영상: " + st + " " + xstr(j, "playabilityStatus", "reason"))
+	}
+	return j, nil
+}
+
+// 폰이 받을 소리 파일 크기 (AAC 약 128k · 절약 음질 약 48k) 와 길이 — 유튜브 주소로 찾을 때 미리 알려 줌
+func ytxAudioSize(ctx context.Context, id string) (aac, lq int64, dur float64, err error) {
+	j, err := ytxVRPlayer(ctx, id)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	if s, e := strconv.ParseFloat(xstr(j, "videoDetails", "lengthSeconds"), 64); e == nil {
+		dur = s
+	}
+	for _, f := range xarr(j, "streamingData", "adaptiveFormats") {
+		n, _ := strconv.ParseInt(xstr(f, "contentLength"), 10, 64)
+		if d := xget(f, "audioTrack", "audioIsDefault"); d == false {
+			continue
+		}
+		switch xstr(f, "itag") {
+		case "140":
+			aac = n
+		case "139":
+			lq = n
+		}
+		if dur == 0 {
+			if ms, e := strconv.ParseFloat(xstr(f, "approxDurationMs"), 64); e == nil {
+				dur = ms / 1000
+			}
+		}
+	}
+	return
+}
+
+func ytxDownloadVR(id, dst string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	j, err := ytxVRPlayer(ctx, id)
+	if err != nil {
+		return err
 	}
 	// 소리 고르기: 원래 언어(기본 소리) · 가장 좋은 음질 먼저
 	// 폰은 AAC(140, 약 128k)만 받음: Opus를 받던 이 길(VR 클라이언트)은 유튜브가 2026-08-17부터 막았고,

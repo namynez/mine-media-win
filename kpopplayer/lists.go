@@ -203,6 +203,7 @@ func loadMyList() []Song {
 	for i := range s {
 		s[i].Rank = i + 1
 	}
+	fillMarks(s)
 	return s
 }
 

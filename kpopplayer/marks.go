@@ -1,0 +1,212 @@
+package main
+
+// 한 영상에 여러 곡이 든 '영상 전체' 곡의 곡 구간 (곡 목록)
+//  · 어디서: 설명란 시간표("0:00 제목"), 챕터를 나누지 않은 경우(폰의 유튜브 주소)의 챕터, PC 의 조용한 곳 분석(/api/silence)
+//    (+ 분석 때 설명란의 번호 목록 "1. 제목" 이 곡 수와 맞으면 그 제목)
+//  · 어디에: PC 는 marks.json (영상 ID → 구간) 에 두고, 리스트를 읽을 때 곡에 채워 넣음(Song.Marks)
+//    → 화면·동기화로 넘어간 폰은 리스트에 저장된 Marks 를 그대로 씀 (폰은 분석을 못 하므로)
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+type Mark struct {
+	T     float64 `json:"t"`
+	Title string  `json:"title,omitempty"`
+}
+
+var marksMu sync.Mutex
+var marksMem map[string][]Mark
+
+func marksPath() string { return filepath.Join(appDir, "marks.json") }
+
+func marksLoadLocked() map[string][]Mark {
+	if marksMem != nil {
+		return marksMem
+	}
+	marksMem = map[string][]Mark{}
+	if b, err := os.ReadFile(marksPath()); err == nil {
+		json.Unmarshal(b, &marksMem)
+	}
+	return marksMem
+}
+
+func marksGet(id string) ([]Mark, bool) {
+	marksMu.Lock()
+	defer marksMu.Unlock()
+	m, ok := marksLoadLocked()[id]
+	return m, ok
+}
+
+// 분석했지만 곡이 하나뿐이면 [{0}] 로 남겨 다시 분석하지 않게
+func marksPut(id string, m []Mark) {
+	marksMu.Lock()
+	defer marksMu.Unlock()
+	all := marksLoadLocked()
+	all[id] = m
+	if b, err := json.Marshal(all); err == nil {
+		tmp := marksPath() + ".tmp"
+		if os.WriteFile(tmp, b, 0644) == nil {
+			os.Rename(tmp, marksPath())
+		}
+	}
+}
+
+// 리스트를 읽을 때: 영상 전체 곡에 알고 있는 구간을 채움
+func fillMarks(ss []Song) {
+	if onAndroid || len(ss) == 0 {
+		return
+	}
+	marksMu.Lock()
+	defer marksMu.Unlock()
+	all := marksLoadLocked()
+	if len(all) == 0 {
+		return
+	}
+	for i := range ss {
+		s := &ss[i]
+		if s.Vid == "" || s.From != 0 || s.To != 0 || len(s.Marks) >= 2 {
+			continue
+		}
+		if m := all[s.Vid]; len(m) >= 2 {
+			s.Marks = m
+		}
+	}
+}
+
+func marksFromChapters(chs []ytChapter) []Mark {
+	if len(chs) < 2 {
+		return nil
+	}
+	var m []Mark
+	for _, c := range chs {
+		m = append(m, Mark{T: c.Start, Title: strings.TrimSpace(c.Title)})
+	}
+	return normMarks(m)
+}
+
+// 첫 곡은 0초부터, 같은 시각·거꾸로 가는 시각은 뺌
+func normMarks(m []Mark) []Mark {
+	sort.SliceStable(m, func(a, b int) bool { return m[a].T < m[b].T })
+	var out []Mark
+	for _, x := range m {
+		if len(out) > 0 && x.T-out[len(out)-1].T < 1 {
+			continue
+		}
+		out = append(out, x)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	if out[0].T > 5 {
+		out = append([]Mark{{T: 0}}, out...)
+	} else {
+		out[0].T = 0
+	}
+	if len(out) < 2 {
+		return nil
+	}
+	return out
+}
+
+var (
+	reTS       = regexp.MustCompile(`(?:^|[\s\[(])((?:\d{1,2}:)?\d{1,2}:\d{2})(?:$|[\s\])])`)
+	reNumTrack = regexp.MustCompile(`^\s*(?:[Tt]rack\s*)?(\d{1,2})\s*[.)\]:\-]\s*(.+)$`)
+	reEmptyBr  = regexp.MustCompile(`[\[(]\s*[\])]`)
+	reTSClean  = regexp.MustCompile(`^[\s\-–—|:.·•)\]]+|[\s\-–—|:.·•(\[]+$`)
+)
+
+func tsSecs(s string) float64 {
+	p := strings.Split(s, ":")
+	t := 0.0
+	for _, x := range p {
+		n, _ := strconv.Atoi(x)
+		t = t*60 + float64(n)
+	}
+	return t
+}
+
+// 설명란 시간표: 한 줄에 시각 하나 + 제목 ("0:00 제목", "제목 - 3:45", "01. [12:30] 제목")
+func descTimedMarks(desc string, dur float64) []Mark {
+	var m []Mark
+	for _, ln := range strings.Split(desc, "\n") {
+		ln = strings.TrimSpace(ln)
+		ts := reTS.FindAllStringSubmatchIndex(ln, -1)
+		if len(ts) != 1 {
+			continue
+		}
+		a, b := ts[0][2], ts[0][3]
+		t := tsSecs(ln[a:b])
+		if dur > 0 && t >= dur {
+			continue
+		}
+		title := strings.TrimSpace(reEmptyBr.ReplaceAllString(ln[:a]+" "+ln[b:], " "))
+		if mm := reNumTrack.FindStringSubmatch(title); mm != nil {
+			title = mm[2]
+		}
+		title = strings.TrimSpace(reTSClean.ReplaceAllString(title, ""))
+		if title == "" || len([]rune(title)) > 120 {
+			continue
+		}
+		m = append(m, Mark{T: t, Title: title})
+	}
+	if len(m) < 3 { // 두 줄 정도는 '하이라이트' 같은 것일 수 있어 3곡 넘을 때만
+		return nil
+	}
+	return normMarks(m)
+}
+
+// 설명란 번호 목록 (시각 없음): "1. 제목", "01) 제목", "Track 3 - 제목" 이 1부터 차례로
+func descTitles(desc string) []string {
+	var out []string
+	for _, ln := range strings.Split(desc, "\n") {
+		mm := reNumTrack.FindStringSubmatch(strings.TrimSpace(ln))
+		if mm == nil || reTS.MatchString(ln) {
+			continue
+		}
+		n, _ := strconv.Atoi(mm[1])
+		if n == 1 && len(out) > 0 && len(out) < 2 {
+			out = out[:0] // 앞에 잘못 잡힌 것 버리고 다시
+		}
+		if n != len(out)+1 {
+			continue
+		}
+		t := strings.TrimSpace(mm[2])
+		if t == "" || len([]rune(t)) > 120 {
+			continue
+		}
+		out = append(out, t)
+	}
+	if len(out) < 2 {
+		return nil
+	}
+	return out
+}
+
+// '영상 전체' 곡에 곡 구간 붙이기 (나누지 않은 챕터 또는 설명란 시간표) + 저장
+func attachMarks(s *Song, chs []ytChapter, desc string) {
+	if s.Vid == "" || s.From != 0 || s.To != 0 {
+		return
+	}
+	m := marksFromChapters(chs)
+	if m == nil {
+		m = descTimedMarks(desc, s.Dur)
+	}
+	if m == nil {
+		if old, ok := marksGet(s.Vid); ok && len(old) >= 2 {
+			s.Marks = old
+		}
+		return
+	}
+	s.Marks = m
+	if !onAndroid {
+		marksPut(s.Vid, m)
+	}
+}

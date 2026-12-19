@@ -214,6 +214,9 @@ func loadExtraListsLocked() []UserList {
 	if json.Unmarshal(b, &l) != nil {
 		return []UserList{}
 	}
+	for i := range l {
+		fillMarks(l[i].Songs)
+	}
 	return l
 }
 

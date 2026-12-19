@@ -89,12 +89,19 @@ func ytURLID(u string) string {
 }
 
 // next 응답에서 제목·채널·챕터
-func ytVideoInfo(ctx context.Context, id string) (title, channel string, chs []ytChapter, err error) {
+func ytVideoInfo(ctx context.Context, id string) (title, channel string, chs []ytChapter, desc string, err error) {
 	j, err := ytxPost(ctx, false, "next", map[string]any{"videoId": id})
 	if err != nil {
-		return "", "", nil, err
+		return "", "", nil, "", err
 	}
-	var pr, ow []any
+	var pr, ow, sec []any
+	xcollect(j, "videoSecondaryInfoRenderer", 0, &sec)
+	if len(sec) > 0 {
+		desc = xstr(sec[0], "attributedDescription", "content")
+		if desc == "" {
+			desc = xtext(xget(sec[0], "description"))
+		}
+	}
 	xcollect(j, "videoPrimaryInfoRenderer", 0, &pr)
 	if len(pr) > 0 {
 		title = xtext(xget(pr[0], "title"))
@@ -275,12 +282,32 @@ func registerYTVideo(mux *http.ServeMux) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 		defer cancel()
-		title, ch, chs, err := ytVideoInfo(ctx, id)
+		title, ch, chs, desc, err := ytVideoInfo(ctx, id)
 		if err != nil {
 			logf("유튜브 주소 %s: %v", id, err)
 		}
-		songs := ytVidSongs(id, title, ch, chs, 0)
-		writeJSON(w, map[string]any{"id": id, "title": title, "channel": ch, "songs": songs, "chapters": len(chs)})
+		out := map[string]any{"id": id, "title": title, "channel": ch, "chapters": len(chs)}
+		dur := 0.0
+		if onAndroid { // 폰: 받게 될 소리 파일 크기를 미리 (영상 전체를 받으므로 긴 영상은 큼)
+			c2, cancel2 := context.WithTimeout(r.Context(), 10*time.Second)
+			aac, lq, d, err := ytxAudioSize(c2, id)
+			cancel2()
+			if err != nil {
+				logf("유튜브 주소 %s 크기: %v", id, err)
+			} else {
+				dur = d
+				out["size"], out["sizeLQ"], out["dur"], out["lowQ"] = aac, lq, d, cellLowQ()
+				if findAudioFile(id) != "" {
+					out["have"] = true // 이미 받아 둠
+				}
+			}
+		}
+		songs := ytVidSongs(id, title, ch, chs, dur)
+		if len(songs) == 1 { // 영상 전체 한 곡 (폰은 챕터도 나누지 않음): 곡 목록을 붙임
+			attachMarks(&songs[0], chs, desc)
+		}
+		out["songs"] = songs
+		writeJSON(w, out)
 	})
 	// TubeDeck 에서 넘긴 영상 → 'TubeDeck' 리스트 (+ 바로 재생)
 	mux.HandleFunc("/api/tubedeck/add", func(w http.ResponseWriter, r *http.Request) {
@@ -298,6 +325,15 @@ func registerYTVideo(mux *http.ServeMux) {
 			return
 		}
 		songs := ytVidSongs(b.ID, b.Title, b.Channel, b.Chapters, b.Dur)
+		if len(songs) == 1 { // 영상 전체: 설명란 시간표(또는 설명란 챕터)로 곡 목록, 없으면 조용한 곳 분석을 미리 해 둠
+			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+			_, _, chs, desc, _ := ytVideoInfo(ctx, b.ID)
+			cancel()
+			attachMarks(&songs[0], chs, desc)
+			if len(songs[0].Marks) < 2 && segOK() {
+				go analyzeMarks(b.ID)
+			}
+		}
 		lid, at, err := addToNamedList("TubeDeck", songs)
 		if err != nil {
 			jsonErr(w, 500, err.Error())
@@ -325,6 +361,10 @@ func registerYTVideo(mux *http.ServeMux) {
 			}
 			if err := mmUIPlay(lid, "TubeDeck", all, idx); err != nil {
 				res["playErr"] = err.Error()
+			} else {
+				// TubeDeck 창 뒤에 열려 알아채기 어렵던 것: MineMusic 창을 앞으로 (새로 연 창은 그려질 때까지 한 번 더)
+				showMainWindow()
+				go func() { time.Sleep(1500 * time.Millisecond); showMainWindow() }()
 			}
 		}
 		writeJSON(w, res)

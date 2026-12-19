@@ -33,6 +33,8 @@ type Song struct {
 	Vid  string  `json:"vid,omitempty"`
 	From float64 `json:"from,omitempty"`
 	To   float64 `json:"to,omitempty"`
+	// 영상 전체 곡 안의 곡 구간 (곡 목록·다음/이전 곡) — marks.go
+	Marks []Mark `json:"marks,omitempty"`
 }
 
 type Chart struct {

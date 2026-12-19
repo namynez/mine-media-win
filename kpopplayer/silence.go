@@ -175,26 +175,65 @@ func findSongGaps(db []float64, step float64) []float64 {
 	return pts
 }
 
+// 곡 구간: 이미 알면 그것(설명란 시간표·챕터·지난 분석), 아니면 조용한 곳 분석 + 설명란 번호 목록이 곡 수와 맞으면 제목
+func analyzeMarks(id string) ([]Mark, float64, error) {
+	if m, ok := marksGet(id); ok {
+		return m, 0, nil
+	}
+	res, err := silencePoints(id)
+	if err != nil {
+		return nil, 0, err
+	}
+	if m, ok := marksGet(id); ok { // 기다리는 동안 다른 쪽이 끝냈으면
+		return m, res.Dur, nil
+	}
+	m := []Mark{{T: 0}}
+	for _, p := range res.Points {
+		m = append(m, Mark{T: p})
+	}
+	if len(m) >= 2 {
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		_, _, _, desc, err := ytVideoInfo(ctx, id)
+		cancel()
+		if err == nil {
+			if ts := descTitles(desc); len(ts) == len(m) {
+				for i := range m {
+					m[i].Title = ts[i]
+				}
+			}
+		}
+	}
+	marksPut(id, m)
+	logf("곡 구간 %s: %d곡", id, len(m))
+	return m, res.Dur, nil
+}
+
 func registerSilence(mux *http.ServeMux) {
+	// GET /api/silence?id= → {marks:[{t,title}], points:[다음 곡 시작], dur}
 	mux.HandleFunc("/api/silence", func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("id")
 		if !reVideoID.MatchString(id) {
 			http.Error(w, "bad", 400)
 			return
 		}
-		if !segOK() { // 폰: ffmpeg 없음
-			writeJSON(w, silenceResult{Points: []float64{}})
+		if !segOK() { // 폰: ffmpeg 없음 → 동기화로 받은 곡 구간(Song.Marks)만 씀
+			writeJSON(w, map[string]any{"marks": []Mark{}, "points": []float64{}})
 			return
 		}
-		res, err := silencePoints(id)
+		m, dur, err := analyzeMarks(id)
 		if err != nil {
 			logf("곡 사이 찾기 %s: %v", id, err)
 			http.Error(w, err.Error(), 502)
 			return
 		}
-		if res.Points == nil {
-			res.Points = []float64{}
+		pts := []float64{}
+		if len(m) < 2 {
+			m = []Mark{}
+		} else {
+			for _, x := range m[1:] {
+				pts = append(pts, x.T)
+			}
 		}
-		writeJSON(w, res)
+		writeJSON(w, map[string]any{"marks": m, "points": pts, "dur": dur})
 	})
 }

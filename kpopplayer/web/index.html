@@ -57,6 +57,14 @@
   .lyr p.seekable{cursor:pointer}.lyr p.seekable:hover{color:rgba(255,255,255,.8)}
   .lyr .plain{white-space:pre-line;font-size:16px;line-height:1.9;color:#d5d9e0;font-weight:500}
   .lyr .note{font-size:12px;color:var(--warn);background:rgba(255,181,71,.08);border-radius:8px;padding:7px 10px;margin-bottom:12px;line-height:1.5}
+  .lyr.tracks p{display:flex;align-items:baseline;gap:12px;cursor:pointer}
+  .lyr.tracks p .tn{flex:none;min-width:1.6em;text-align:right;font-size:.72em;opacity:.7;font-variant-numeric:tabular-nums}
+  .lyr.tracks p .tt{margin-left:auto;padding-left:14px;flex:none;font-size:.62em;font-weight:500;opacity:.7;font-variant-numeric:tabular-nums}
+  .lyr.tracks p.act{color:var(--accent);transform:none}
+  .lyr.tracks p.act .tn::before{content:'▶ ';font-size:.8em}
+  .lyrBig .lbSlot .lyr.tracks p{justify-content:center}
+  .lyrBig .lbSlot .lyr.tracks p .tt{margin-left:18px}
+  .ytSize{margin:6px 12px 10px;padding:9px 12px;border-radius:10px;background:rgba(255,181,71,.1);color:var(--warn);font-size:13px;line-height:1.5}
   .lyr .msg{color:var(--sub);font-size:14px;padding-top:30px;text-align:center}
 
   /* ===== 오른쪽: 차트 ===== */
@@ -698,7 +706,7 @@
         <div id="lmBar" class="chips" style="display:none"></div>
         <div id="histBar" style="display:none"></div>
         <div id="searchBar" style="display:none">
-          <form class="sbox" id="sForm"><input id="q" placeholder="가수, 곡 제목, 앨범 이름 (예: 아이유, Scorpions, 밤편지)" autocomplete="off"><button>검색</button></form>
+          <form class="sbox" id="sForm"><input id="q" placeholder="가수, 곡 제목, 앨범 이름 또는 유튜브 주소 (예: 아이유, 밤편지, youtu.be/…)" autocomplete="off"><button>검색</button></form>
           <div class="chips" id="recent"></div>
         </div>
         <div class="vhead">
@@ -1058,6 +1066,8 @@ function setHead(){
   if (view.kind === 'hist' && view.sub === 'artists') $('bPlayAll').style.display = 'none';
 }
 function showView(l, keepScroll){
+  document.querySelectorAll('.ytSize').forEach(x => x.remove());
+  if (l && l.note && l.note.long) setTimeout(() => showYTSize(l.note), 0);   // 유튜브 주소 결과(폰): 큰 음원 크기
   view = Object.assign({kind: 'chart', songs: []}, l);
   view.songs = view.songs || [];
   sel.clear();
@@ -1238,7 +1248,25 @@ async function openYTURL(u){
   if (tab !== 'search' || view.id !== vid) return;
   lastSearch = {id: vid, title: (r.title || '유튜브 영상') + (r.songs && r.songs.length > 1 ? ' · 챕터 ' + r.songs.length + '곡' : ''), kind: 'search', songs: r.songs || [], artists: [], albums: [], error: r.error};
   showView(lastSearch);
-  if (r.songs && r.songs.length) toast(r.songs.length > 1 ? '챕터마다 한 곡으로 나눴어요. 눌러서 듣거나 담으세요' : '영상의 소리를 곡으로 가져왔어요. 눌러서 듣거나 담으세요');
+  const sz = ytSizeNote(r);
+  if (sz){ lastSearch.note = sz; showYTSize(sz); }   // 다시 이 화면으로 오면 showView 가 다시 붙임
+  if (r.songs && r.songs.length) toast(sz ? sz.short : r.songs.length > 1 ? '챕터마다 한 곡으로 나눴어요. 눌러서 듣거나 담으세요' : '영상의 소리를 곡으로 가져왔어요. 눌러서 듣거나 담으세요', sz ? 4500 : 0);
+}
+// 폰: 유튜브 주소로 찾은 영상은 소리를 통째로 받음 → 큰 파일이면 크기를 미리 알려 줌 (엔진이 유튜브에 물어본 실제 크기)
+function ytSizeNote(r){
+  if (!r || !(r.size > 0) || r.have) return null;
+  const b = r.lowQ && r.sizeLQ > 0 ? r.sizeLQ : r.size, mb = b / 1e6;
+  if (mb < 20) return null;                       // 보통 곡 몇 개 정도면 알리지 않음
+  const len = r.dur > 0 ? ' · 길이 ' + (r.dur >= 3600 ? Math.floor(r.dur / 3600) + '시간 ' + Math.round(r.dur % 3600 / 60) + '분' : Math.round(r.dur / 60) + '분') : '';
+  const size = mb >= 1000 ? (mb / 1000).toFixed(1) + 'GB' : Math.round(mb) + 'MB';
+  const q = r.lowQ && r.sizeLQ > 0 ? '절약 음질' : 'AAC 128kbps';
+  return {short: '큰 음원이에요: 약 ' + size + len + ' (듣거나 담으면 통째로 받아요)',
+          long: '⚠ 약 ' + size + len + ' · ' + q + ' — 듣거나 담으면 이만큼 받아요. 모바일 데이터면 Wi-Fi에서 받는 게 좋아요.'};
+}
+function showYTSize(sz){
+  document.querySelectorAll('.ytSize').forEach(x => x.remove());
+  const box = document.createElement('div'); box.className = 'ytSize'; box.textContent = sz.long;
+  const ol = $('ol'); if (ol && ol.parentNode) ol.parentNode.insertBefore(box, ol);
 }
 $('sForm').onsubmit = e => { e.preventDefault(); doSearch($('q').value); };
 
@@ -1283,7 +1311,7 @@ $('bAddAll').onclick = () => addManyToMy(view.songs);
 
 /* 내 리스트 (여러 개) */
 const mySong = s => s.local ? {title: s.title, artist: s.artist || '', album: s.album || '', image: '', local: s.local, dur: s.dur || 0, tx: !!s.tx, art: !!s.art}   // 내 음악 파일: 경로만 기억
-  : s.vid ? {title: s.title, artist: s.artist || '', album: s.album || '', image: s.image || '', vid: s.vid, from: +s.from || 0, to: +s.to || 0, dur: s.dur || 0}   // 유튜브 영상(챕터) 곡
+  : s.vid ? {title: s.title, artist: s.artist || '', album: s.album || '', image: s.image || '', vid: s.vid, from: +s.from || 0, to: +s.to || 0, dur: s.dur || 0, marks: Array.isArray(s.marks) && s.marks.length >= 2 ? s.marks : undefined}   // 유튜브 영상(챕터) 곡 (+ 영상 속 곡 구간)
   : ({title: s.title, artist: s.artist, album: s.album || '', image: s.image || '', thumb: s.thumb || '', songId: s.songId || '', artistId: s.artistId || '', albumId: s.albumId || ''});
 $('bClearMy').onclick = () => {
   const l = listSongsOf(view.listId);
@@ -1322,9 +1350,10 @@ const prefetch = i => prefetchSong(songs[i]);
 
 /* ---------- 가사 ---------- */
 let curLyric = '', lyr = null, lyrIdx = -1, lyrOffset = 0, lyrToken = 0, userScrollUntil = 0;
-function lyrMsg(m){ $('lyr').innerHTML = ''; const d = document.createElement('div'); d.className = 'msg'; d.textContent = m; $('lyr').appendChild(d); $('lyrSrc').textContent = ''; }
+function lyrMsg(m){ $('lyr').classList.remove('tracks'); $('lyr').innerHTML = ''; const d = document.createElement('div'); d.className = 'msg'; d.textContent = m; $('lyr').appendChild(d); $('lyrSrc').textContent = ''; }
 async function loadLyrics(s, res){
   const t = ++lyrToken; lyr = null; lyrIdx = -1; curLyric = '';
+  $('lyr').classList.remove('tracks'); trackShown = -2;
   lyrMsg('가사를 찾는 중…');
   let j;
   try {
@@ -1368,6 +1397,7 @@ function syncLyrics(force){
   if (k === lyrIdx && !force) return;
   lyrIdx = k;
   curLyric = k >= 0 ? L[k].text : ''; publish();
+  if (lyr.tracks) showTrackTitle(k);
   const ps = $('lyr').querySelectorAll('p');
   const seek = canSeek();
   ps.forEach((p, x) => { p.classList.toggle('act', x === k); p.classList.toggle('past', x < k); p.classList.toggle('seekable', seek); });
@@ -1561,28 +1591,77 @@ function prev(){
   while (hist.length){ const h = hist.pop(); if (h.q === queue.id){ p = h.i; break; } }
   playIndex(p >= 0 ? p : 0);
 }
-/* 한 영상에 여러 곡이 이어진 '영상 전체' 곡(챕터 없음, PC): 엔진이 곡 사이 조용한 곳을 찾음(/api/silence)
-   → 다음 곡·이전 곡 버튼(미디어 키·리모컨·트레이도)이 그 영상 안에서 건너뜀. 진행 막대에 곡 사이 표시. 마지막 곡에서 다음은 진짜 다음 곡. */
-let gapMarks = null;   // {key, pts:[다음 곡 시작 초], dur}
+/* 한 영상에 여러 곡이 이어진 '영상 전체' 곡: 곡 구간(marks [{t,title}])
+   · 어디서: 곡에 저장된 것(설명란 시간표·PC 분석 결과, 폰은 동기화로 받은 것), 없으면 PC 엔진이 곡 사이 조용한 곳을 찾음(/api/silence)
+   · 가사 칸에 가사 대신 곡 목록(지금 곡 강조, 누르면 그 곡으로) — 가사 크게 보기에서도 같은 목록
+   · 제목 칸(작은 재생기·가사 크게 보기·알림)은 지금 곡 제목
+   · 다음 곡·이전 곡 버튼(미디어 키·리모컨·트레이도)이 그 영상 안에서 건너뜀. 마지막 곡에서 다음은 진짜 다음 곡 */
+let gapMarks = null;   // {key, marks, dur}
+const wholeVid = s => !!(s && s.vid && !+s.from && !+s.to && !s.local);
+const hasMarks = s => wholeVid(s) && Array.isArray(s.marks) && s.marks.length >= 2;
 function loadGaps(s, res, t){
   gapMarks = null; drawGaps();
-  if (!s || !s.vid || +s.from || +s.to || s.local || document.body.classList.contains('remote')) return;
+  if (!wholeVid(s) || document.body.classList.contains('remote')) return;
+  if (hasMarks(s)){ applyMarks(s, s.marks, 0, false); return; }
   fetch('/api/silence?id=' + encodeURIComponent(res.id)).then(r => r.ok ? r.json() : null).then(j => {
-    if (t !== token || !j || !j.points || !j.points.length) return;
-    gapMarks = {key: keyOf(s), pts: j.points, dur: j.dur || 0}; drawGaps();
-    toast('이 영상에서 곡 ' + (j.points.length + 1) + '개를 찾았어요 · 다음 곡/이전 곡 버튼으로 건너뛰어요');
+    if (t !== token || !j || !j.marks || j.marks.length < 2) return;
+    s.marks = j.marks;                       // 지금 목록의 곡에도 (리스트 파일은 엔진이 채움)
+    applyMarks(s, j.marks, j.dur || 0, true);
   }).catch(() => {});
 }
-function gapPts(){ const s = songs[cur]; return gapMarks && s && gapMarks.key === keyOf(s) && canSeek() ? gapMarks.pts : null; }
+function applyMarks(s, marks, dur, found){
+  gapMarks = {key: keyOf(s), marks, dur}; drawGaps();
+  showTrackList(s, marks);
+  if (found) toast('이 영상에서 곡 ' + marks.length + '개를 찾았어요 · 다음 곡/이전 곡 버튼으로 건너뛰어요', 3500);
+}
+function gapStarts(){ const s = songs[cur]; return gapMarks && s && gapMarks.key === keyOf(s) && canSeek() ? gapMarks.marks.map(m => +m.t || 0) : null; }
 function drawGaps(){
   const bar = $('bar'); bar.querySelectorAll('.gp').forEach(x => x.remove());
   const s = songs[cur]; if (!gapMarks || !s || gapMarks.key !== keyOf(s)) return;
   const d = gapMarks.dur || curDuration(); if (!(d > 0)) return;
-  for (const p of gapMarks.pts){ const g = document.createElement('div'); g.className = 'gp'; g.style.left = Math.min(100, p / d * 100) + '%'; bar.appendChild(g); }
+  for (const m of gapMarks.marks.slice(1)){ const g = document.createElement('div'); g.className = 'gp'; g.style.left = Math.min(100, m.t / d * 100) + '%'; bar.appendChild(g); }
 }
+// 가사 칸에 곡 목록: 가사처럼 시간에 맞춰 강조·스크롤(syncLyrics), 누르면 그 곡으로
+function showTrackList(s, marks){
+  lyrToken++; lyrIdx = -1; curLyric = ''; trackShown = -2;
+  const named = marks.some(m => m.title);
+  lyr = {tracks: true, named, synced: marks.map((m, i) => ({t: +m.t || 0, text: m.title || ('곡 ' + (i + 1))}))};
+  lyrOffset = 0; $('lyOff').textContent = '0.0초';
+  const box = $('lyr'); box.innerHTML = ''; box.classList.add('tracks');
+  lyr.synced.forEach((l, i) => {
+    const p = document.createElement('p');
+    const n = document.createElement('span'); n.className = 'tn'; n.textContent = i + 1;
+    const tt = document.createElement('span'); tt.className = 'tt'; tt.textContent = fmt(l.t);
+    p.append(n, document.createTextNode(l.text), tt);
+    p.onclick = () => { const el = A[ai]; if (canSeek()){ el.currentTime = l.t; if (el.paused) el.play().catch(() => {}); syncLyrics(true); } };
+    box.appendChild(p);
+  });
+  $('lyrSrc').textContent = '· 이 영상의 곡 ' + marks.length + '개' + (named ? '' : ' (곡 사이 조용한 곳으로 나눔)');
+  box.scrollTop = 0;
+  syncLyrics(true);
+}
+// 지금 곡 제목 (작은 재생기·가사 크게 보기·창 제목·알림)
+let trackShown = -2;
+function showTrackTitle(k){
+  const s = songs[cur]; if (!s || !lyr || !lyr.tracks) return;
+  if (k === trackShown) return; trackShown = k;
+  const n = lyr.synced.length, i = Math.max(0, k), name = lyr.synced[i].text;
+  const title = lyr.named ? name : s.title, sub = (i + 1) + ' / ' + n + (lyr.named ? ' · ' + s.title : '');
+  $('title').textContent = title; $('album').textContent = '영상 속 곡 ' + sub;
+  $('lbTitle').textContent = title; $('lbArtist').textContent = (s.artist ? s.artist + ' · ' : '') + '곡 ' + sub;
+  $('mt').textContent = title;
+  if (typeof NG !== 'undefined' && lyr.named){ $('ngT').textContent = title; $('ngA').textContent = (s.artist ? s.artist + ' · ' : '') + s.title; setTimeout(() => NG.marquee(), 50); }
+  document.title = title + ' - ' + (s.artist || '') + ' · 차트플레이어';
+  if ('mediaSession' in navigator && navigator.mediaSession.metadata){
+    try { const md = navigator.mediaSession.metadata; navigator.mediaSession.metadata = new MediaMetadata({title, artist: md.artist, album: s.title, artwork: md.artwork}); } catch(e){}
+  }
+  publish(true);
+}
+// 영상 속 곡 이름 (제목이 있는 곡 목록일 때만, 아니면 '')
+function trackName(s){ return s && lyr && lyr.tracks && lyr.named && gapMarks && gapMarks.key === keyOf(s) && lyrIdx >= 0 ? lyr.synced[lyrIdx].text : ''; }
 function gapStep(dir){
-  const g = gapPts(); if (!g) return false;
-  const el = A[ai], t = el.currentTime, starts = [0, ...g];
+  const starts = gapStarts(); if (!starts) return false;
+  const el = A[ai], t = el.currentTime;
   let k = 0; for (let i = 0; i < starts.length; i++) if (starts[i] <= t + 0.5) k = i;
   let to = null;
   if (dir > 0){ if (k + 1 < starts.length) to = k + 1; }
@@ -1590,7 +1669,9 @@ function gapStep(dir){
   else if (k > 0) to = k - 1;
   if (to == null) return false;
   el.currentTime = starts[to]; if (el.paused) el.play().catch(() => {});
-  toast('곡 ' + (to + 1) + ' / ' + starts.length);
+  const nm = lyr && lyr.tracks && lyr.named ? ' · ' + lyr.synced[to].text : '';
+  toast('곡 ' + (to + 1) + ' / ' + starts.length + nm);
+  syncLyrics(true);
   return true;
 }
 function clearEl(el){ el.pause(); el.removeAttribute('src'); el.load(); }
@@ -1608,6 +1689,7 @@ function showNow(s, res){
   const srcs = imgSources(s, res);
   fillImg($('art'), srcs, '♪'); fillImg($('mini'), srcs, '');
   $('bgart').style.backgroundImage = srcs.length ? 'url("' + srcs[0].replace(/"/g,'') + '")' : '';
+  if (lyr && lyr.tracks && gapMarks && gapMarks.key === keyOf(s)){ trackShown = -2; setTimeout(() => showTrackTitle(lyrIdx), 0); }   // 영상 속 곡: 제목 칸은 지금 곡
   $('lbBg').style.backgroundImage = $('bgart').style.backgroundImage;
   if (typeof NG !== 'undefined') NG.info(s.title, s.artist, srcs[0] || '');
   if (typeof liveCard === 'function') liveCard();
@@ -1642,7 +1724,7 @@ async function playIndex(i, opt){
   showNow(s, res);
   $('yt').textContent = ytLine(res);
   $('tdur').textContent = fmt(res.duration);
-  if (s.local && !s.artist){ lyrMsg((window.ANDROID ? '음악' : 'PC 음악') + ' 파일 (가사 정보 없음)'); } else loadLyrics(s, res);
+  if (s.local && !s.artist){ lyrMsg((window.ANDROID ? '음악' : 'PC 음악') + ' 파일 (가사 정보 없음)'); } else if (!hasMarks(s)) loadLyrics(s, res);
 
   let old = null;
   if (preId === res.id && A[1-ai].getAttribute('src') && !A[1-ai].error){ if (opt.xfade) old = A[ai]; else clearEl(A[ai]); ai = 1 - ai; }
@@ -1870,7 +1952,7 @@ function publish(force){
   const el = A[ai];
   if (radioOn){ bc.postMessage({type:'state', s:{title: s.title, artist: s.artist, rank: 0, album: '', srcs: [], playing: !el.paused, t: 0, d: 0, seek: false, lyric: '', status: curStatus, vol: muted ? 0 : +$('vol').value, shuffle, radio: true}}); return; }
   bc.postMessage({type:'state', s:{
-    title: s.title || '', artist: s.artist || '', rank: (queue.kind === 'chart' && !s._now) ? (s.rank || 0) : 0, album: s.album || '',
+    title: trackName(s) || s.title || '', artist: s.artist || '', rank: (queue.kind === 'chart' && !s._now) ? (s.rank || 0) : 0, album: trackName(s) ? s.title : (s.album || ''),
     srcs: cur >= 0 ? imgSources(s, curRes) : [], playing: !!(el && !el.paused && el.getAttribute('src')),
     t: el ? el.currentTime : 0, d: curDuration(), seek: canSeek(), lyric: curLyric, status: curStatus,
     vol: muted ? 0 : +$('vol').value, shuffle, repeat: repeatMode }});

@@ -754,10 +754,15 @@ func randPin() string {
 func mergeSongs(a, b []Song) []Song {
 	out := append([]Song{}, a...)
 	seen := map[string]bool{}
-	for _, s := range a {
+	at := map[string]int{}
+	for i, s := range a {
 		seen[songKey(s)] = true
+		at[songKey(s)] = i
 	}
 	for _, s := range b {
+		if i, ok := at[songKey(s)]; ok && len(out[i].Marks) < 2 && len(s.Marks) >= 2 {
+			out[i].Marks = s.Marks // 한쪽에만 곡 구간이 있으면 살림
+		}
 		if !seen[songKey(s)] {
 			seen[songKey(s)] = true
 			out = append(out, s)
