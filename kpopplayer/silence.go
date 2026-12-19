@@ -201,24 +201,46 @@ func gapMarks(id string, points []float64, dur float64) []Mark {
 	if segOK() {
 		defer func() { go songIDKick(id) }() // 제목 없는 곡이 남으면 AI(있으면)로 가사 찾기 (PC)
 	}
+	m := buildMarks(id, points, dur)
+	marksPut(id, m)
+	logf("곡 구간 %s: 분석 %d곡 (제목 %d곡, 영상 %.0f초)", id, len(m), titledCount(m), dur)
+	return m
+}
+
+// 영상 정보에서 찾은 제목 재료 (폰이 조금씩 분석해 자주 물어도 유튜브에는 10분에 한 번)
+type trackSrc struct {
+	timed  []Mark
+	titles []string
+	music  []ytMusic
+	at     time.Time
+}
+
+var trackSrcCache sync.Map
+
+func trackSourcesCached(id string, dur float64) trackSrc {
+	if v, ok := trackSrcCache.Load(id); ok && time.Since(v.(trackSrc).at) < 10*time.Minute {
+		return v.(trackSrc)
+	}
+	ts := trackSrc{at: time.Now()}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if in, err := ytVideoInfoX(ctx, id); err == nil {
+		ts.timed, ts.titles, _ = trackSources(ctx, in, dur)
+		ts.music = in.Music
+	}
+	trackSrcCache.Store(id, ts)
+	return ts
+}
+
+// 분석한 경계 + 전에 알던 제목·시간표 → 곡 구간 (저장은 부르는 쪽이)
+func buildMarks(id string, points []float64, dur float64) []Mark {
 	var titled []Mark
 	if m, ok := marksGet(id); ok { // 전에 알던 제목(시간표·AI·동기화로 받은 것)
 		titled = append(titled, m...)
 	}
-	var titles []string
-	var music []ytMusic
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	if in, err := ytVideoInfoX(ctx, id); err == nil {
-		var timed []Mark
-		timed, titles, _ = trackSources(ctx, in, dur)
-		titled = append(titled, timed...)
-		music = in.Music
-	}
-	cancel()
-	m := untimedTitles(mergeMarks(points, titled), titles, music)
-	marksPut(id, m)
-	logf("곡 구간 %s: 분석 %d곡 (제목 %d곡, 영상 %.0f초)", id, len(m), titledCount(m), dur)
-	return m
+	ts := trackSourcesCached(id, dur)
+	titled = append(titled, ts.timed...)
+	return untimedTitles(mergeMarks(points, titled), ts.titles, ts.music)
 }
 
 func marksReply(w http.ResponseWriter, m []Mark, dur float64) {
@@ -299,8 +321,9 @@ func registerSilence(mux *http.ServeMux) {
 	mux.HandleFunc("/api/silence/levels", func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("id")
 		var b struct {
-			Step float64 `json:"step"`
-			DB   string  `json:"db"`
+			Step    float64 `json:"step"`
+			DB      string  `json:"db"`
+			Partial bool    `json:"partial"` // 폰 앱이 아직 푸는 중: 지금까지 푼 앞부분만 (임시, 저장 안 함)
 		}
 		if r.Method != http.MethodPost || !reVideoID.MatchString(id) || json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&b) != nil || b.Step < 0.05 || b.Step > 1 {
 			http.Error(w, "bad", 400)
@@ -320,6 +343,17 @@ func registerSilence(mux *http.ServeMux) {
 		}
 		dur := float64(len(db)) * b.Step
 		pts := findSongGaps(db, b.Step)
+		if b.Partial { // 끝부분 1분은 조용한 곳이 잘렸을 수 있어 빼고, 임시 목록만 돌려줌
+			var keep []float64
+			for _, p := range pts {
+				if p < dur-60 {
+					keep = append(keep, p)
+				}
+			}
+			m := buildMarks(id, keep, 0)
+			writeJSON(w, map[string]any{"marks": m, "partial": true, "upto": dur})
+			return
+		}
 		os.MkdirAll(filepath.Dir(silenceFile(id)), 0755)
 		if bb, err := json.Marshal(silenceResult{Points: pts, Dur: dur, V: silenceVer}); err == nil {
 			os.WriteFile(silenceFile(id), bb, 0644)

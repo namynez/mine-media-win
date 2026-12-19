@@ -13,11 +13,15 @@ import java.nio.ByteOrder;
  * 한 영상에 여러 곡이 든 음원: 곡 사이 조용한 곳을 찾을 재료.
  * 받아 둔 소리 파일(m4a·webm Opus)을 MediaCodec 으로 조금씩 풀며 0.1초마다 크기(dBFS, 정수)를 잼 → "-31,-30,…"
  * 곡 사이 찾기는 엔진(Go, PC 와 같은 findSongGaps)이 함 (/api/silence/levels). 메모리는 풀린 조각 하나만 씀.
+ * 느린 폰: 앞에서부터 5분(3000칸)어치를 풀 때마다 part 로 먼저 넘김 → 화면이 그만큼 곡 구간을 먼저 보여 줌. 돌려주는 건 남은 꼬리만.
  */
 final class GapLevels {
     private static final long TO = 10_000; // µs
+    static final int PART = 3000;          // 0.1초 × 3000 = 5분
 
-    static String levels(String src) throws Exception {
+    interface Part { void part(int start, String csv); }
+
+    static String levels(String src, Part cb) throws Exception {
         MediaExtractor ex = new MediaExtractor();
         MediaCodec dec = null;
         try {
@@ -40,6 +44,7 @@ final class GapLevels {
             double sum = 0;
             int cnt = 0;                     // 이번 0.1초에 더한 표본 수 (채널당)
             StringBuilder out = new StringBuilder(1 << 16);
+            int sent = 0, inOut = 0;         // 넘긴 칸 수, out 에 든 칸 수
             boolean inEos = false, outEos = false;
             MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo();
             long guard = System.currentTimeMillis() + 20 * 60_000L;
@@ -85,6 +90,12 @@ final class GapLevels {
                                 out.append(Math.round(10 * Math.log10(sum / cnt + 1e-12)));
                                 sum = 0;
                                 cnt = 0;
+                                if (++inOut >= PART && cb != null) {
+                                    cb.part(sent, out.toString());
+                                    sent += inOut;
+                                    inOut = 0;
+                                    out.setLength(0);
+                                }
                             }
                         }
                     }

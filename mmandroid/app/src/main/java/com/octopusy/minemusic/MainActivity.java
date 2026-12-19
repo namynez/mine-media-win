@@ -509,7 +509,10 @@ public class MainActivity extends Activity {
                 String r = null;
                 try {
                     long t0 = System.currentTimeMillis();
-                    r = GapLevels.levels(path);
+                    r = GapLevels.levels(path, (start, csv) -> { // 푼 만큼 먼저 (화면이 곡 구간을 앞에서부터 채움)
+                        final String pj = "window.__gapPart&&window.__gapPart(" + k + "," + start + "," + JSONObject.quote(csv) + ")";
+                        ui.post(() -> { if (web != null) web.evaluateJavascript(pj, null); });
+                    });
                     appLog("gapLevels " + (System.currentTimeMillis() - t0) + "ms " + r.length() + "B");
                 } catch (Throwable e) {
                     appLog("gapLevels: " + e);

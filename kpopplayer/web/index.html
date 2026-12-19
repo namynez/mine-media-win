@@ -1314,7 +1314,7 @@ $('bAddAll').onclick = () => addManyToMy(view.songs);
 
 /* 내 리스트 (여러 개) */
 const mySong = s => s.local ? {title: s.title, artist: s.artist || '', album: s.album || '', image: '', local: s.local, dur: s.dur || 0, tx: !!s.tx, art: !!s.art}   // 내 음악 파일: 경로만 기억
-  : s.vid ? {title: s.title, artist: s.artist || '', album: s.album || '', image: s.image || '', vid: s.vid, from: +s.from || 0, to: +s.to || 0, dur: s.dur || 0, marks: Array.isArray(s.marks) && s.marks.length >= 2 ? s.marks : undefined}   // 유튜브 영상(챕터) 곡 (+ 영상 속 곡 구간)
+  : s.vid ? {title: s.title, artist: s.artist || '', album: s.album || '', image: s.image || '', vid: s.vid, from: +s.from || 0, to: +s.to || 0, dur: s.dur || 0, marks: Array.isArray(s.marks) && s.marks.length >= 2 && !s._partialMarks ? s.marks : undefined}   // 유튜브 영상(챕터) 곡 (+ 영상 속 곡 구간, 분석 중 임시 것은 빼고)
   : ({title: s.title, artist: s.artist, album: s.album || '', image: s.image || '', thumb: s.thumb || '', songId: s.songId || '', artistId: s.artistId || '', albumId: s.albumId || ''});
 $('bClearMy').onclick = () => {
   const l = listSongsOf(view.listId);
@@ -1652,24 +1652,49 @@ function loadGaps(s, res, t){
 }
 /* 폰(안드로이드·아이폰): 엔진에 ffmpeg 가 없어 앱이 받아 둔 소리를 조금씩 풀며 0.1초마다 크기를 재고(GapLevels.java·NativeAudio.swift),
    엔진이 PC 와 같은 방식으로 곡 사이를 찾아 저장 → 동기화로 PC 에도. 6분 넘는 영상만, 한 영상은 한 번만 */
-const gapBusy = new Set(); let gapSeq = 0; const gapPend = {};
-window.__gapDone = (k, s) => { const f = gapPend[k]; if (f){ delete gapPend[k]; f(s); } };
+const gapBusy = new Set(); let gapSeq = 0; const gapPend = {}, gapPartCb = {};
+window.__gapDone = (k, s) => { const f = gapPend[k]; delete gapPartCb[k]; if (f){ delete gapPend[k]; f(s); } };
+window.__gapPart = (k, start, csv) => { const f = gapPartCb[k]; if (f) f(start, csv); };
+// 느린 폰: 앱이 앞에서부터 5분어치씩 먼저 넘김 → 15초에 한 번까지 엔진에 '지금까지 푼 앞부분'을 보내 임시 곡 구간을 받아 바로 보여 줌
 async function phoneGaps(s, res, t){
   const id = res.id, d = res.duration || s.dur || 0;
   if (gapBusy.has(id) || !(d > 360)) return null;
   const nat = window.MMNative && MMNative.gapLevels ? 'ios' : window.MMAndroid && MMAndroid.gapLevels ? 'android' : '';
   if (!nat) return null;
   gapBusy.add(id);
+  const lv = [];                              // 0.1초마다 크기 (문자열 숫자)
+  let lastPost = 0, lastLen = 0, posting = Promise.resolve();
+  const post = (partial) => posting = posting.then(async () => {
+    const body = {step: 0.1, db: lv.join(','), partial};
+    const j = await fetch('/api/silence/levels?id=' + encodeURIComponent(id), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}).then(r => r.ok ? r.json() : null).catch(() => null);
+    const here = t === token && songs[cur] && keyOf(songs[cur]) === keyOf(s);   // 아직 이 곡을 듣는 중
+    if (partial && j && j.marks && j.marks.length >= 2 && here && JSON.stringify(j.marks) !== JSON.stringify(gapMarks ? gapMarks.marks : null)){
+      s.marks = j.marks; s._partialMarks = true;   // 임시: 리스트에는 저장하지 않음 (mySong)
+      const top = $('lyr').scrollTop; applyMarks(s, j.marks, d, false); $('lyr').scrollTop = top; syncLyrics(true);
+    }
+    if (here){
+      $('lyrSrc').querySelectorAll('.gapMsg').forEach(x => x.remove());
+      if (partial){ const m = document.createElement('span'); m.className = 'gapMsg'; m.textContent = ' · 곡 구간 찾는 중 (' + fmt(lv.length / 10) + '까지)'; $('lyrSrc').appendChild(m); }
+    }
+    return j;
+  });
+  const onPart = (start, csv) => {
+    const a = csv ? csv.split(',') : [];
+    for (let i = 0; i < a.length; i++) lv[start + i] = a[i];
+    if (Date.now() - lastPost > 15000 && lv.length - lastLen >= 1200){ lastPost = Date.now(); lastLen = lv.length; post(true); }
+  };
   try {
-    if (t === token) toast('이 영상의 곡 사이를 찾는 중… (소리를 다 받은 뒤 1~2분)', 3500);
-    let lv = null;
-    if (nat === 'ios') lv = await MMNative.gapLevels(id);
+    if (t === token) toast('이 영상의 곡 구간을 찾는 중… 앞에서부터 채워져요', 3500);
+    let tail = null;
+    if (nat === 'ios') tail = await MMNative.gapLevels(id, onPart);
     else {
       const src = await fetch('/api/silence/src?id=' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null);
-      if (src && src.path) lv = await new Promise(r => { const k = ++gapSeq; gapPend[k] = r; MMAndroid.gapLevels(src.path, k); setTimeout(() => { if (gapPend[k]){ delete gapPend[k]; r(null); } }, 1200000); });
+      if (src && src.path) tail = await new Promise(r => { const k = ++gapSeq; gapPend[k] = r; gapPartCb[k] = onPart; MMAndroid.gapLevels(src.path, k); setTimeout(() => { if (gapPend[k]){ delete gapPend[k]; delete gapPartCb[k]; r(null); } }, 1200000); });
     }
-    if (!lv) return null;
-    const j = await fetch('/api/silence/levels?id=' + encodeURIComponent(id), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({step: 0.1, db: lv})}).then(r => r.ok ? r.json() : null);
+    if (tail == null && !lv.length) return null;
+    if (tail) lv.push(...tail.split(','));
+    const j = await post(false);
+    delete s._partialMarks;
     if (j && j.marks && j.marks.length < 2 && t === token) toast('곡 사이를 찾지 못했어요 (한 곡으로 들어요)');
     return j;
   } catch(e){ return null; }

@@ -46,9 +46,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-19)
-- PC 묶음 2.1.86 (구간 분석이 기본, 제목은 확인된 것만) · PC 리모컨 1.2.4 · 트레이 1.1.9
-- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.63 (64) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.41 (43)
+- PC 묶음 2.1.87 (폰 분석을 앞에서부터 조금씩) · PC 리모컨 1.2.4 · 트레이 1.1.9
+- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.64 (65) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.42 (44)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -83,6 +83,14 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-19 밤 느린 폰: 앞에서부터 조금씩 분석 (PC 2.1.87, 안드로이드 MineMusic 1.0.64, 아이폰 MineMusic 1.0.42) — 사용자: "속도가 느린 안드로이드·아이폰은 노래를 들려주면서 분석이 가능한가?" → "1번(받는 대로 앞에서부터 나눠 분석) 시작"
+- 확인: 폰은 재생 자체가 다 받은 뒤 시작(handleStream 이 startAudio 끝까지 기다림, 150초) → 재생할 때는 파일이 이미 다 있음. 그래서 받는 중 파일을 읽을 필요는 없고, 푸는 시간만 나눠 보여 주면 됨.
+- 앱: GapLevels.levels(path, Part) — 3000칸(5분)마다 part(start, csv) → MainActivity 가 window.__gapPart(k, start, csv), 끝에는 남은 꼬리만 __gapDone. 아이폰 gapFile(k:) 도 3000칸마다 MMNative._gapPart(k, start, '…'), 끝에 꼬리. (MMNative.gapLevels(id, onPart))
+- 화면 phoneGaps: 조각을 모아 15초에 한 번(1200칸 넘게 늘었을 때) POST /api/silence/levels {partial:true} → 엔진이 지금까지 푼 앞부분의 곡 사이(끝 1분 빼고) + 알던 제목·시간표로 임시 목록(저장 안 함) → 바로 보여 줌, lyrSrc '곡 구간 찾는 중 (m:ss까지)'. 끝나면 전체로 보내 저장(marks-done). 임시 목록은 s._partialMarks 라 mySong 이 리스트에 저장하지 않음.
+- 엔진: buildMarks(id, points, dur) 를 gapMarks·임시 둘이 씀, 영상 정보(시간표·음악 칸)는 trackSourcesCached 로 10분에 한 번만 유튜브에.
+- 시험: MM_ANDROID=1 + 느린 폰 흉내(5분어치에 3초) → 5초 뒤 3곡, 20초 뒤 18곡, 끝 28곡·marks-done.
+- 남은 위험(따로): 폰 HLS 받기(ytxDownloadHLS)가 조각을 모두 메모리에 모았다가 한 번에 m4a 로 씀 + 전체 3분 제한 → 7시간 반(약 430MB)은 메모리 큰 폰에서만 됨. 필요하면 조각을 차례로 파일에 쓰는 방식으로 바꿀 것.
 
 ## 2026-12-19 저녁 구간 분석이 기본 (PC 2.1.86, 안드로이드 MineMusic 1.0.63, 아이폰 MineMusic 1.0.41) — 사용자: "구간 분석은 기본적으로 하자. 구간을 나눠 놓고 곡 제목은 확인되면 붙이고, 안 되면 곡 정보 없음으로 두고 계속 업데이트"
 - 규칙(이전: 시간표가 있으면 분석 안 함 → 시간표가 앞부분만이면 곡이 사라지는 문제의 뿌리): 6분 넘는 '영상 전체' 곡은 늘 분석(PC ffmpeg·폰 앱). marksComplete = marks-done(분석함) 이거나, 폰에서 제목 없는 곡이 든 목록(어디선가 분석한 것, 예: PC 에서 동기화).
