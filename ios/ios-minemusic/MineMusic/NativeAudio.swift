@@ -78,6 +78,8 @@ let nativeAudioJS = """
     eq(g) { post({ op: 'eq', g: g.map(Number) }); },
     measure(id) { return new Promise(res => { const k = ++seq; pend[k] = res; post({ op: 'measure', id: String(id), k: k }); setTimeout(() => { if (pend[k]) { delete pend[k]; res(null); } }, 90000); }); },
     _measured(k, L) { const r = pend[k]; if (r) { delete pend[k]; r(L); } },
+    // 한 영상 여러 곡: 0.1초마다 크기(dB 정수, 쉼표) — 엔진이 곡 사이를 찾음 (긴 영상이라 20분까지 기다림)
+    gapLevels(id) { return new Promise(res => { const k = ++seq; pend[k] = res; post({ op: 'gapLevels', id: String(id), k: k }); setTimeout(() => { if (pend[k]) { delete pend[k]; res(null); } }, 1200000); }); },
     levels: null, levelsAt: 0,
     live(o) { post(Object.assign({ op: 'live' }, o)); }, // 잠금 화면 카드
     viz(on) { if (this._vz === !!on) return; this._vz = !!on; post({ op: 'viz', on: !!on }); }, // 정보창 소리 그래프
@@ -358,6 +360,8 @@ final class NativeAudio: NSObject {
             for (k, b) in eq.bands.enumerated() { b.gain = Float(k < g.count ? g[k] : 0) } // 넘치는 건 뒤의 리미터가 막음
         case "measure":
             measure(id: d["id"] as? String ?? "", k: (d["k"] as? Int) ?? 0)
+        case "gapLevels":
+            gapLevels(id: d["id"] as? String ?? "", k: (d["k"] as? Int) ?? 0)
         default: break
         }
     }
@@ -384,6 +388,58 @@ final class NativeAudio: NSObject {
             guard (try? FileManager.default.moveItem(at: tmp, to: f)) != nil else { return reply("null") }
             self.measureFile(f, keep: false, reply)
         }.resume()
+    }
+
+    // ---- 한 영상 여러 곡: 곡 사이 찾기 재료 (0.1초마다 크기) — 파일은 measure 와 같은 길로 구함, 조금씩 읽음 ----
+    private func gapLevels(id: String, k: Int) {
+        let reply: (String) -> Void = { s in DispatchQueue.main.async { self.web?.evaluateJavaScript("window.MMNative && MMNative._measured(\(k), \(s))", completionHandler: nil) } }
+        if let v = voices.first(where: { $0.url.contains("id=\(id)") }) {
+            var tries = 0
+            func wait() {
+                if let f = v.tmp, v.url.contains("id=\(id)") { return self.gapFile(f, keep: true, reply) }
+                tries += 1
+                if tries > 1800 || !v.url.contains("id=\(id)") { return reply("null") }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: wait)
+            }
+            return wait()
+        }
+        guard let u = URL(string: Engine.base.absoluteString + "stream?id=" + (id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id)) else { return reply("null") }
+        session.downloadTask(with: u) { tmp, resp, _ in
+            guard let tmp, (resp as? HTTPURLResponse)?.statusCode == 200 else { return reply("null") }
+            let f = FileManager.default.temporaryDirectory.appendingPathComponent("mm-gap-\(k).m4a")
+            try? FileManager.default.removeItem(at: f)
+            guard (try? FileManager.default.moveItem(at: tmp, to: f)) != nil else { return reply("null") }
+            self.gapFile(f, keep: false, reply)
+        }.resume()
+    }
+
+    private func gapFile(_ f: URL, keep: Bool, _ reply: @escaping (String) -> Void) {
+        DispatchQueue.global(qos: .utility).async {
+            defer { if !keep { try? FileManager.default.removeItem(at: f) } }
+            guard let file = try? AVAudioFile(forReading: f) else { return reply("null") }
+            let fmt = file.processingFormat, ch = Int(fmt.channelCount)
+            let win = AVAudioFrameCount(max(1, fmt.sampleRate / 10))
+            guard let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: win * 20) else { return reply("null") }
+            var out = ""
+            out.reserveCapacity(1 << 16)
+            var sum = 0.0, cnt = 0
+            while file.framePosition < file.length {
+                do { try file.read(into: buf, frameCount: win * 20) } catch { break }
+                let n = Int(buf.frameLength)
+                guard n > 0, let data = buf.floatChannelData else { break }
+                for i in 0..<n {
+                    var s2 = 0.0
+                    for c in 0..<ch { let x = Double(data[c][i]); s2 += x * x }
+                    sum += s2 / Double(max(1, ch)); cnt += 1
+                    if cnt >= Int(win) {
+                        if !out.isEmpty { out.append(",") }
+                        out.append(String(Int((10 * log10(sum / Double(cnt) + 1e-12)).rounded())))
+                        sum = 0; cnt = 0
+                    }
+                }
+            }
+            reply(out.isEmpty ? "null" : "'" + out + "'")
+        }
     }
 
     private func measureFile(_ f: URL, keep: Bool, _ reply: @escaping (String) -> Void) {

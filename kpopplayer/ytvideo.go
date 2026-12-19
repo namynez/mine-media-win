@@ -88,11 +88,35 @@ func ytURLID(u string) string {
 	return ""
 }
 
-// next 응답에서 제목·채널·챕터
+// next 응답에서 제목·채널·챕터·설명란·댓글 첫 쪽 토큰
+type ytInfo struct {
+	Title, Channel, Desc, CommentsTok string
+	Chs                               []ytChapter
+}
+
 func ytVideoInfo(ctx context.Context, id string) (title, channel string, chs []ytChapter, desc string, err error) {
+	in, err := ytVideoInfoX(ctx, id)
+	return in.Title, in.Channel, in.Chs, in.Desc, err
+}
+
+func ytVideoInfoX(ctx context.Context, id string) (in ytInfo, err error) {
+	var title, channel, desc string
+	var chs []ytChapter
+	defer func() { in.Title, in.Channel, in.Chs, in.Desc = title, channel, chs, desc }()
 	j, err := ytxPost(ctx, false, "next", map[string]any{"videoId": id})
 	if err != nil {
-		return "", "", nil, "", err
+		return in, err
+	}
+	var secs []any
+	xcollect(j, "itemSectionRenderer", 0, &secs)
+	for _, is := range secs {
+		if xstr(is, "sectionIdentifier") == "comment-item-section" || xstr(is, "targetId") == "comments-section" {
+			for _, cc := range xarr(is, "contents") {
+				if t := xstr(cc, "continuationItemRenderer", "continuationEndpoint", "continuationCommand", "token"); t != "" {
+					in.CommentsTok = t
+				}
+			}
+		}
 	}
 	var pr, ow, sec []any
 	xcollect(j, "videoSecondaryInfoRenderer", 0, &sec)
@@ -282,7 +306,8 @@ func registerYTVideo(mux *http.ServeMux) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 		defer cancel()
-		title, ch, chs, desc, err := ytVideoInfo(ctx, id)
+		in, err := ytVideoInfoX(ctx, id)
+		title, ch, chs := in.Title, in.Channel, in.Chs
 		if err != nil {
 			logf("유튜브 주소 %s: %v", id, err)
 		}
@@ -303,8 +328,8 @@ func registerYTVideo(mux *http.ServeMux) {
 			}
 		}
 		songs := ytVidSongs(id, title, ch, chs, dur)
-		if len(songs) == 1 { // 영상 전체 한 곡 (폰은 챕터도 나누지 않음): 곡 목록을 붙임
-			attachMarks(&songs[0], chs, desc)
+		if len(songs) == 1 { // 영상 전체 한 곡 (폰은 챕터도 나누지 않음): 곡 목록을 붙임 (챕터·설명란·댓글)
+			attachMarks(ctx, &songs[0], in)
 		}
 		out["songs"] = songs
 		writeJSON(w, out)
@@ -326,10 +351,10 @@ func registerYTVideo(mux *http.ServeMux) {
 		}
 		songs := ytVidSongs(b.ID, b.Title, b.Channel, b.Chapters, b.Dur)
 		if len(songs) == 1 { // 영상 전체: 설명란 시간표(또는 설명란 챕터)로 곡 목록, 없으면 조용한 곳 분석을 미리 해 둠
-			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-			_, _, chs, desc, _ := ytVideoInfo(ctx, b.ID)
+			ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+			in, _ := ytVideoInfoX(ctx, b.ID)
+			attachMarks(ctx, &songs[0], in)
 			cancel()
-			attachMarks(&songs[0], chs, desc)
 			if len(songs[0].Marks) < 2 && segOK() {
 				go analyzeMarks(b.ID)
 			}

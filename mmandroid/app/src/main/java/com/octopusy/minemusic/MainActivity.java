@@ -502,6 +502,23 @@ public class MainActivity extends Activity {
             }, "ringtone").start();
         }
 
+        // 한 영상 여러 곡: 받아 둔 소리의 0.1초마다 크기 → 화면(__gapDone) → 엔진이 곡 사이를 찾음
+        @JavascriptInterface
+        public void gapLevels(String path, int k) {
+            new Thread(() -> {
+                String r = null;
+                try {
+                    long t0 = System.currentTimeMillis();
+                    r = GapLevels.levels(path);
+                    appLog("gapLevels " + (System.currentTimeMillis() - t0) + "ms " + r.length() + "B");
+                } catch (Throwable e) {
+                    appLog("gapLevels: " + e);
+                }
+                final String js = "window.__gapDone&&window.__gapDone(" + k + "," + (r == null ? "null" : JSONObject.quote(r)) + ")";
+                ui.post(() -> { if (web != null) web.evaluateJavascript(js, null); });
+            }, "gapLevels").start();
+        }
+
         @JavascriptInterface
         public void tvOn(boolean on) { tvMode = on; }
 

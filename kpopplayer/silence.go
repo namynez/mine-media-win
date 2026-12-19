@@ -18,6 +18,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -175,7 +177,8 @@ func findSongGaps(db []float64, step float64) []float64 {
 	return pts
 }
 
-// 곡 구간: 이미 알면 그것(설명란 시간표·챕터·지난 분석), 아니면 조용한 곳 분석 + 설명란 번호 목록이 곡 수와 맞으면 제목
+// 곡 구간: 이미 알면 그것(설명란·댓글 시간표·챕터·지난 분석), 아니면 조용한 곳 분석(PC: ffmpeg, 폰: 앱이 잰 크기 → /api/silence/levels)
+// + 설명란·고정 댓글의 번호 목록이 곡 수와 맞으면 제목
 func analyzeMarks(id string) ([]Mark, float64, error) {
 	if m, ok := marksGet(id); ok {
 		return m, 0, nil
@@ -187,37 +190,65 @@ func analyzeMarks(id string) ([]Mark, float64, error) {
 	if m, ok := marksGet(id); ok { // 기다리는 동안 다른 쪽이 끝냈으면
 		return m, res.Dur, nil
 	}
+	return gapMarks(id, res.Points, res.Dur), res.Dur, nil
+}
+
+// 곡 사이 시각들 → 곡 구간 (영상 정보에 시간표가 있으면 그게 우선) + 저장
+func gapMarks(id string, points []float64, dur float64) []Mark {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	in, err := ytVideoInfoX(ctx, id)
+	var titles []string
+	if err == nil {
+		timed, ts, from := trackSources(ctx, in, dur)
+		if timed != nil {
+			marksPut(id, timed)
+			logf("곡 구간 %s: %s에서 %d곡", id, from, len(timed))
+			return timed
+		}
+		titles = ts
+	}
 	m := []Mark{{T: 0}}
-	for _, p := range res.Points {
+	for _, p := range points {
 		m = append(m, Mark{T: p})
 	}
-	if len(m) >= 2 {
-		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-		_, _, _, desc, err := ytVideoInfo(ctx, id)
-		cancel()
-		if err == nil {
-			if ts := descTitles(desc); len(ts) == len(m) {
-				for i := range m {
-					m[i].Title = ts[i]
-				}
-			}
+	if len(m) >= 2 && len(titles) == len(m) {
+		for i := range m {
+			m[i].Title = titles[i]
 		}
 	}
 	marksPut(id, m)
-	logf("곡 구간 %s: %d곡", id, len(m))
-	return m, res.Dur, nil
+	logf("곡 구간 %s: 조용한 곳 %d곡 (제목 %v)", id, len(m), len(titles) == len(m))
+	return m
+}
+
+func marksReply(w http.ResponseWriter, m []Mark, dur float64) {
+	pts := []float64{}
+	if len(m) < 2 {
+		m = []Mark{}
+	} else {
+		for _, x := range m[1:] {
+			pts = append(pts, x.T)
+		}
+	}
+	writeJSON(w, map[string]any{"marks": m, "points": pts, "dur": dur})
 }
 
 func registerSilence(mux *http.ServeMux) {
 	// GET /api/silence?id= → {marks:[{t,title}], points:[다음 곡 시작], dur}
+	//   폰: 아는 것만. 모르면 {need:"levels"} → 앱이 소리를 재서 /api/silence/levels 로
 	mux.HandleFunc("/api/silence", func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("id")
 		if !reVideoID.MatchString(id) {
 			http.Error(w, "bad", 400)
 			return
 		}
-		if !segOK() { // 폰: ffmpeg 없음 → 동기화로 받은 곡 구간(Song.Marks)만 씀
-			writeJSON(w, map[string]any{"marks": []Mark{}, "points": []float64{}})
+		if !segOK() {
+			if m, ok := marksGet(id); ok {
+				marksReply(w, m, 0)
+				return
+			}
+			writeJSON(w, map[string]any{"marks": []Mark{}, "points": []float64{}, "need": "levels"})
 			return
 		}
 		m, dur, err := analyzeMarks(id)
@@ -226,14 +257,60 @@ func registerSilence(mux *http.ServeMux) {
 			http.Error(w, err.Error(), 502)
 			return
 		}
-		pts := []float64{}
-		if len(m) < 2 {
-			m = []Mark{}
-		} else {
-			for _, x := range m[1:] {
-				pts = append(pts, x.T)
-			}
+		marksReply(w, m, dur)
+	})
+	// 폰: 분석할 소리 파일 (받기가 끝날 때까지 기다림, 긴 영상이라 15분까지) → {path}
+	mux.HandleFunc("/api/silence/src", func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		if !reVideoID.MatchString(id) {
+			http.Error(w, "bad", 400)
+			return
 		}
-		writeJSON(w, map[string]any{"marks": m, "points": pts, "dur": dur})
+		j := startAudio(id)
+		select {
+		case <-j.done:
+		case <-time.After(15 * time.Minute):
+			jsonErr(w, 504, "소리를 받는 데 너무 오래 걸려요")
+			return
+		case <-r.Context().Done():
+			return
+		}
+		if j.err != nil || !fileExists(j.path) {
+			jsonErr(w, 502, "소리 파일이 없어요")
+			return
+		}
+		writeJSON(w, map[string]any{"path": j.path})
+	})
+	// 폰 앱이 잰 0.1초마다 크기(dB, 정수, 쉼표로) → PC 와 같은 방식(findSongGaps)으로 곡 사이 → 곡 구간 저장
+	// POST /api/silence/levels?id=  {"step":0.1, "db":"-30,-31,…"}
+	mux.HandleFunc("/api/silence/levels", func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		var b struct {
+			Step float64 `json:"step"`
+			DB   string  `json:"db"`
+		}
+		if r.Method != http.MethodPost || !reVideoID.MatchString(id) || json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&b) != nil || b.Step < 0.05 || b.Step > 1 {
+			http.Error(w, "bad", 400)
+			return
+		}
+		var db []float64
+		for _, f := range strings.Split(b.DB, ",") {
+			v, err := strconv.ParseFloat(strings.TrimSpace(f), 64)
+			if err != nil {
+				continue
+			}
+			db = append(db, v)
+		}
+		if len(db) < 100 {
+			http.Error(w, "too short", 400)
+			return
+		}
+		dur := float64(len(db)) * b.Step
+		pts := findSongGaps(db, b.Step)
+		os.MkdirAll(filepath.Dir(silenceFile(id)), 0755)
+		if bb, err := json.Marshal(silenceResult{Points: pts, Dur: dur, V: silenceVer}); err == nil {
+			os.WriteFile(silenceFile(id), bb, 0644)
+		}
+		marksReply(w, gapMarks(id, pts, dur), dur)
 	})
 }

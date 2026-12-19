@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestDescMarks(t *testing.T) {
 	d := "오늘의 플레이리스트 🎧\n\n00:00 아이유 - 밤편지\n03:45 IU - 좋은 날\n[07:58] 3. 너의 의미\n1:02:03 마지막 곡 (Live)\n\n#playlist 구독 좋아요"
@@ -20,5 +23,27 @@ func TestDescMarks(t *testing.T) {
 	t.Logf("%q", ts)
 	if len(ts) != 3 || ts[2] != "Love wins all" {
 		t.Fatal("번호 목록")
+	}
+}
+
+func TestCommentTracks(t *testing.T) {
+	js := `{"onResponseReceivedEndpoints":[{"reloadContinuationItemsCommand":{"continuationItems":[
+	 {"commentThreadRenderer":{"commentViewModel":{"commentViewModel":{"commentKey":"k1"}}}},
+	 {"commentThreadRenderer":{"commentViewModel":{"commentViewModel":{"commentKey":"k2","pinnedText":"고정됨"}}}}]}}],
+	 "frameworkUpdates":{"entityBatchUpdate":{"mutations":[
+	  {"payload":{"commentEntityPayload":{"key":"k1","properties":{"content":{"content":"노래 좋네요 3:20 여기 최고"}},"author":{"isCreator":false}}}},
+	  {"payload":{"commentEntityPayload":{"key":"k2","properties":{"content":{"content":"Tracklist\n0:00 Intro\n2:10 첫 곡\n5:45 둘째 곡\n9:30 셋째 곡"}},"author":{"isCreator":true}}}}]}}}`
+	var j map[string]any
+	if err := json.Unmarshal([]byte(js), &j); err != nil {
+		t.Fatal(err)
+	}
+	cs := parseYTComments(j)
+	if len(cs) != 2 || !cs[0].Pinned {
+		t.Fatalf("고정 댓글이 먼저 %+v", cs)
+	}
+	m := descTimedMarks(cs[0].Text, 0)
+	t.Logf("%+v", m)
+	if len(m) != 4 || m[2].Title != "둘째 곡" || m[2].T != 345 {
+		t.Fatal("댓글 시간표")
 	}
 }

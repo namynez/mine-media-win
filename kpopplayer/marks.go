@@ -7,6 +7,7 @@ package main
 //    → 화면·동기화로 넘어간 폰은 리스트에 저장된 Marks 를 그대로 씀 (폰은 분석을 못 하므로)
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -61,7 +62,7 @@ func marksPut(id string, m []Mark) {
 
 // 리스트를 읽을 때: 영상 전체 곡에 알고 있는 구간을 채움
 func fillMarks(ss []Song) {
-	if onAndroid || len(ss) == 0 {
+	if len(ss) == 0 {
 		return
 	}
 	marksMu.Lock()
@@ -190,23 +191,97 @@ func descTitles(desc string) []string {
 	return out
 }
 
-// '영상 전체' 곡에 곡 구간 붙이기 (나누지 않은 챕터 또는 설명란 시간표) + 저장
-func attachMarks(s *Song, chs []ytChapter, desc string) {
+// '영상 전체' 곡에 곡 구간 붙이기 (나누지 않은 챕터·설명란·댓글 시간표) + 저장 (폰도 저장: 폰에서 찾은 것도 동기화로 PC 에)
+func attachMarks(ctx context.Context, s *Song, in ytInfo) {
 	if s.Vid == "" || s.From != 0 || s.To != 0 {
 		return
 	}
-	m := marksFromChapters(chs)
-	if m == nil {
-		m = descTimedMarks(desc, s.Dur)
+	if old, ok := marksGet(s.Vid); ok && len(old) >= 2 {
+		s.Marks = old
+		return
 	}
+	m, _, from := trackSources(ctx, in, s.Dur)
 	if m == nil {
-		if old, ok := marksGet(s.Vid); ok && len(old) >= 2 {
-			s.Marks = old
-		}
 		return
 	}
 	s.Marks = m
-	if !onAndroid {
-		marksPut(s.Vid, m)
+	marksPut(s.Vid, m)
+	logf("곡 구간 %s: %s에서 %d곡", s.Vid, from, len(m))
+}
+
+// ---- 댓글의 곡 목록 ----
+// 모음 영상은 곡 목록을 설명란이 아니라 고정 댓글(또는 위쪽 댓글)에 올리는 일이 많음.
+// 댓글 첫 쪽(인기순 약 20개)에서 고정·올린 사람 댓글을 먼저, 그다음 위에서부터 보고 시간표(3줄 넘게)가 있는 첫 댓글을 씀.
+type ytComment struct {
+	Text            string
+	Pinned, Creator bool
+}
+
+func ytComments(ctx context.Context, tok string) []ytComment {
+	if tok == "" {
+		return nil
 	}
+	j, err := ytxPost(ctx, false, "next", map[string]any{"continuation": tok})
+	if err != nil {
+		logf("댓글 읽기: %v", err)
+		return nil
+	}
+	return parseYTComments(j)
+}
+
+func parseYTComments(j map[string]any) []ytComment {
+	pay := map[string]any{}
+	for _, m := range xarr(j, "frameworkUpdates", "entityBatchUpdate", "mutations") {
+		if p := xget(m, "payload", "commentEntityPayload"); p != nil {
+			pay[xstr(p, "key")] = p
+		}
+	}
+	var vms []any
+	xcollect(j, "commentViewModel", 0, &vms)
+	var out []ytComment
+	for _, vm := range vms {
+		if xstr(vm, "commentKey") == "" { // commentThreadRenderer.commentViewModel.commentViewModel
+			if in := xget(vm, "commentViewModel"); in != nil {
+				vm = in
+			}
+		}
+		p := pay[xstr(vm, "commentKey")]
+		if p == nil {
+			continue
+		}
+		c := ytComment{Text: xstr(p, "properties", "content", "content"), Pinned: xget(vm, "pinnedText") != nil}
+		c.Creator, _ = xget(p, "author", "isCreator").(bool)
+		out = append(out, c)
+	}
+	sort.SliceStable(out, func(a, b int) bool {
+		ra, rb := 0, 0
+		if out[a].Pinned || out[a].Creator {
+			ra = 1
+		}
+		if out[b].Pinned || out[b].Creator {
+			rb = 1
+		}
+		return ra > rb
+	})
+	return out
+}
+
+// 곡 시각(시간표)과 제목 목록(시각 없는 번호 목록)을 찾음: 챕터 → 설명란 → 댓글
+func trackSources(ctx context.Context, in ytInfo, dur float64) (timed []Mark, titles []string, from string) {
+	if m := marksFromChapters(in.Chs); m != nil {
+		return m, nil, "챕터"
+	}
+	if m := descTimedMarks(in.Desc, dur); m != nil {
+		return m, nil, "설명란"
+	}
+	titles = descTitles(in.Desc)
+	for _, c := range ytComments(ctx, in.CommentsTok) {
+		if m := descTimedMarks(c.Text, dur); m != nil {
+			return m, nil, "댓글"
+		}
+		if titles == nil && (c.Pinned || c.Creator) {
+			titles = descTitles(c.Text)
+		}
+	}
+	return nil, titles, ""
 }

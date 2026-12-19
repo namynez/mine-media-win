@@ -43,9 +43,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-19)
-- PC 묶음 2.1.81 (음량 측정 메모리 부족 고침) · PC 리모컨 1.2.4 · 트레이 1.1.9
-- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.58 (59) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.36 (38)
+- PC 묶음 2.1.82 (댓글 시간표, 폰 직접 곡 사이 찾기) · PC 리모컨 1.2.4 · 트레이 1.1.9
+- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.59 (60) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.37 (39)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -81,11 +81,19 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
 
+## 2026-12-19 저녁 댓글 시간표 · 폰이 직접 곡 사이 찾기 (PC 2.1.82, 안드로이드 MineMusic 1.0.59, 아이폰 MineMusic 1.0.37) — 사용자: "폰에서 url 로 여러 곡 음원을 찾으면 다음곡 위치를 잘 찾을 수 있을까?" → 두 가지 제안 → "둘다 하자"
+- 곡 시각 찾는 순서(marks.go trackSources): 챕터 → 설명란 시간표 → 댓글 첫 쪽(인기순 약 20개, 고정·올린 사람 댓글 먼저, parseYTComments: commentViewModel(안쪽 commentViewModel) + frameworkUpdates commentEntityPayload) 중 시간표 3줄 넘는 첫 댓글. 제목만 있는 번호 목록은 설명란 → 고정·올린 사람 댓글.
+  ytVideoInfoX(ytInfo: 제목·채널·챕터·설명란·CommentsTok — itemSectionRenderer comment-item-section 의 continuationItemRenderer 토큰). attachMarks(ctx, song, info) 는 이제 폰에서도 marks.json 에 저장(fillMarks 도 폰에서 함) → 폰에서 찾은 것도 동기화로 PC 에.
+- 분석 결과 → 곡 구간: gapMarks(id, points, dur) 공통 (영상 정보에 시간표가 있으면 그게 우선, 번호 목록이 곡 수와 같으면 제목). silence.go: analyzeMarks(PC ffmpeg), 폰은 /api/silence 가 모르면 {need:"levels"}.
+- 폰 직접 분석: 화면 phoneGaps (6분 넘는 영상 전체 곡, 한 영상 한 번) → 안드로이드: /api/silence/src(받기 끝까지 15분 기다려 path) → MMAndroid.gapLevels(path,k) → GapLevels.java(MediaExtractor+MediaCodec 으로 조금씩 풀며 0.1초마다 채널 평균 제곱 → dB 정수, 쉼표) → __gapDone(k, s). 아이폰: MMNative.gapLevels(id) → NativeAudio.swift gapLevels/gapFile(지금 재생 중이면 그 tmp, 아니면 /stream 받기; AVAudioFile 2초씩 읽기) → _measured(k, '...'). (MMNative.levels 는 정보창 그래프용이라 다른 이름)
+  → POST /api/silence/levels?id= {step:0.1, db:"..."} → findSongGaps(PC 와 같은 계산) → seg/<id>.sil.json + gapMarks.
+- 시험: marks_test.go TestCommentTracks(고정 댓글 먼저·시간표), 폰 흉내(MM_ANDROID=1 + 화면에 가짜 MMAndroid.gapLevels 가 자바와 같은 계산으로 만든 크기 문자열) → 46.3·97.5초(PC 와 같음)·목록·다음 곡·폰 리스트에 저장. PC 다시 확인. 자바·스위프트는 작업 공간에서 컴파일 못 함(안드로이드 SDK·swiftc 없음, Maven 막힘) → GitHub 빌드가 첫 컴파일. 실기기에서 1시간 영상 분석 시간 확인 필요.
+
 ## 2026-12-19 저녁 음량 측정 메모리 부족 (PC 2.1.81, 안드로이드 MineMusic 1.0.58) — 사용자: "긴 음원을 리스트에서 재생하다가 변경을 자주 하면 out of memory 브라우저 에러 창, 안드로이드/아이폰도 비슷할 것 같다"
 - 원인: 음량 평준화 measure() 가 처음 듣는 곡을 /stream 통째로 arrayBuffer + decodeAudioData(1시간 ≈ 1.4GB float) — 지금 곡 + 다음 곡 미리 재기까지, 곡을 넘길 때마다 새로 시작. 챕터 곡도 영상 전체를 풀었음.
 - PC: 엔진 /api/loud?id= (loudness.go measureLoud): ffmpeg f32le 48k 2ch 를 0.4초씩 읽으며 같은 계산(4개마다, -60 게이트, 평균-10 게이트, 목표 -14, -12~+8, 0.1 반올림) → setGain. 동시에 둘, 같은 곡 하나, 화면이 요청을 끊으면(r.Context) ffmpeg 도 멈춤. 25분 곡 약 6초. 화면 계산과 같은 값(시험 6.5dB) 확인.
 - 화면: PC 는 /api/loud (503 = ffmpeg 없음일 때만 아래로). 직접 풀어 재기(decodeMeasure)는 안드로이드·ffmpeg 없는 PC 에서 10분(DECODE_MAX) 이하 곡만, 한 번에 하나(decodeChain). 길이 모름·챕터 곡(res.seg)은 안 잼(보정 없이). playIndex 에서 abortMeasures([지금 곡]) 로 넘긴 곡 요청 끊음(브라우저 연결 6개를 붙잡아 재생이 막히지 않게).
-- 아이폰: 원래 앱(NativeAudio.swift measureFile)이 AVAudioFile 을 0.4초씩 읽어 메모리 문제 없음 → 이번엔 아이폰 사본·빌드 안 함 (mine-media-ios/kpopplayer 는 2.1.80 판, 다음에 맞출 때 같이).
+- 아이폰: 원래 앱(NativeAudio.swift measureFile)이 AVAudioFile 을 0.4초씩 읽어 메모리 문제 없음 (2.1.82 때 사본을 맞춤).
 - 안드로이드 10분 넘는 곡은 음량 보정이 없음 (필요하면 다음에 MediaCodec 으로 조금씩 읽는 앱 쪽 측정 — RingtoneMaker 처럼).
 
 ## 2026-12-19 저녁 영상 속 곡 목록 · 폰 동기화 · 유튜브 주소 크기 · MineMusic 창 앞으로 (PC 2.1.80, 안드로이드 MineMusic 1.0.57, 아이폰 MineMusic 1.0.36) — 사용자: "곡정보가 있다면 가사 표시부분에 곡 정보 리스트, 지금 구간 강조", "안드로이드/아이폰은 구간 검색을 못 하니 분석할 때 저장했다가 동기화로 넘겨 다음곡/이전곡", "곡 제목 표시도 가사창을 펼쳤을 때", "폰에서 url 로 찾은 큰 음원은 크기를 미리", "tubedeck 에서 부르면 마인뮤직이 뒷창에서 떠서 알기 어렵다", (질문) "마인뮤직 url 넣는 기능 없나?" → 검색창에 유튜브 주소(2.1.78), 안내 문구에 넣음

@@ -1626,11 +1626,37 @@ function loadGaps(s, res, t){
   gapMarks = null; drawGaps();
   if (!wholeVid(s) || document.body.classList.contains('remote')) return;
   if (hasMarks(s)){ applyMarks(s, s.marks, 0, false); return; }
-  fetch('/api/silence?id=' + encodeURIComponent(res.id)).then(r => r.ok ? r.json() : null).then(j => {
-    if (t !== token || !j || !j.marks || j.marks.length < 2) return;
+  fetch('/api/silence?id=' + encodeURIComponent(res.id)).then(r => r.ok ? r.json() : null).then(async j => {
+    if (j && j.need === 'levels') j = await phoneGaps(s, res, t);   // 폰: 앱이 소리를 재서 엔진에
+    if (!j || !j.marks || j.marks.length < 2) return;
     s.marks = j.marks;                       // 지금 목록의 곡에도 (리스트 파일은 엔진이 채움)
-    applyMarks(s, j.marks, j.dur || 0, true);
+    if (t === token) applyMarks(s, j.marks, j.dur || 0, true);
   }).catch(() => {});
+}
+/* 폰(안드로이드·아이폰): 엔진에 ffmpeg 가 없어 앱이 받아 둔 소리를 조금씩 풀며 0.1초마다 크기를 재고(GapLevels.java·NativeAudio.swift),
+   엔진이 PC 와 같은 방식으로 곡 사이를 찾아 저장 → 동기화로 PC 에도. 6분 넘는 영상만, 한 영상은 한 번만 */
+const gapBusy = new Set(); let gapSeq = 0; const gapPend = {};
+window.__gapDone = (k, s) => { const f = gapPend[k]; if (f){ delete gapPend[k]; f(s); } };
+async function phoneGaps(s, res, t){
+  const id = res.id, d = res.duration || s.dur || 0;
+  if (gapBusy.has(id) || !(d > 360)) return null;
+  const nat = window.MMNative && MMNative.gapLevels ? 'ios' : window.MMAndroid && MMAndroid.gapLevels ? 'android' : '';
+  if (!nat) return null;
+  gapBusy.add(id);
+  try {
+    if (t === token) toast('이 영상의 곡 사이를 찾는 중… (소리를 다 받은 뒤 1~2분)', 3500);
+    let lv = null;
+    if (nat === 'ios') lv = await MMNative.gapLevels(id);
+    else {
+      const src = await fetch('/api/silence/src?id=' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null);
+      if (src && src.path) lv = await new Promise(r => { const k = ++gapSeq; gapPend[k] = r; MMAndroid.gapLevels(src.path, k); setTimeout(() => { if (gapPend[k]){ delete gapPend[k]; r(null); } }, 1200000); });
+    }
+    if (!lv) return null;
+    const j = await fetch('/api/silence/levels?id=' + encodeURIComponent(id), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({step: 0.1, db: lv})}).then(r => r.ok ? r.json() : null);
+    if (j && j.marks && j.marks.length < 2 && t === token) toast('곡 사이를 찾지 못했어요 (한 곡으로 들어요)');
+    return j;
+  } catch(e){ return null; }
+  finally { gapBusy.delete(id); }
 }
 function applyMarks(s, marks, dur, found){
   gapMarks = {key: keyOf(s), marks, dur}; drawGaps();
