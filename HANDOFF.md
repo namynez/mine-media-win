@@ -32,6 +32,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 기본은 늘 가장 좋은 화질·음질(성능 위주), 딜레이 줄이기(싱크 우선). 모바일에서 안 보이거나 안 되는 게 있으면 먼저 말할 것. 증상 땜빵 말고 원인을 찾을 것.
 - 실기기 확인: PC 연결(device_bash, `$HOME/mnt/Mine-Media`), scrcpy `C:\Work\scrcpy-win64-v4.1\`, 폰 SM-G991N(R3CR20HEWJV), TV Google TV Streamer(65291HFAG1WD38). TV를 직접 조작하기 전에 알림. 자동 승인 분류기가 막은 adb runner.bat 은 다시 시도하지 않음.
 - 토큰 절약. 프로젝트 문서는 요청/마무리 때만.
+- PC 를 쓰지 않을 때 (2026-12-20 사용자 "피시 환경이 아니니 깃허브에 빌드해서 버전만 올려 놓자"): 고치면 버전을 올려 GitHub 에서 빌드만 (결과는 setup·apk·ipa-* 가지에 남음). "릴리즈"여도 PC Release 폴더에 넣지 않고 빌드 성공과 버전만 알림. 사용자가 PC 로 돌아와 넣어 달라고 하면 그때 Release 에.
 - 빌드 (2026-12-19 사용자): push 해서 빌드를 시작하면 기다리지 말고 "몇 분 뒤에 확인해 달라"고 알려 줌 → 사용자가 그때 "릴리즈"라고 하면 결과를 받아 Release 에 넣음. 보통 걸리는 시간: PC 약 2분 · 안드로이드 약 4분 · 아이폰 약 1분 (모두 하면 약 5분).
 - 릴리즈 = 결과 가지(setup·apk·ipa-*)에서 받아 D:\Work\Mine-Media\Release\PC|Android|iOS\ 에 파일 그대로 (안드로이드는 서명 d41b4509bdb1e67c 확인). 전에 빌드 성공 여부를 gh run list 로 먼저 봄.
 - Release\Android 의 'APK 설치.bat' + apk-install.ps1 (원본: android/release-tools/): adb 가 없으면 구글 platform-tools 에서 adb.exe·AdbWinApi.dll·AdbWinUsbApi.dll 만 Release\Android\adb\ 에 받음 → 기기 찾기(USB·무선 IP:포트, 여러 대면 고르기) → 앱마다 가장 새 APK·폰에 깔린 버전 보여 주고 고른 것(Enter=폰보다 새것 모두) install -r. 서명 다름·버전 낮춤·폰에서 막음 안내. PowerShell 5.1: $ErrorActionPreference Continue (adb stderr 때문).
