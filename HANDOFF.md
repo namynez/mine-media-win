@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-19)
-- PC 묶음 2.1.73 (학습 목소리 모델은 AI 폴더 voices 에) · PC 리모컨 1.2.4 · 트레이 1.1.9
+- PC 묶음 2.1.74 (TubeDeck 녹화: 구간·생방송) · PC 리모컨 1.2.4 · 트레이 1.1.9
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
 
@@ -78,6 +78,14 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-19 TubeDeck 녹화 (PC 2.1.74) — 사용자: "tubedeck에 녹화 기능을 넣을 수 있을까? 실시간 방송이 아니면 특정 구간, 실시간이면 녹화 시점부터 중단 시점까지", "정확하게", "피시버전만"
+- tubedeck/record.go: /api/rec/clip {id,start,end} · /api/rec/live {id,back} · /api/rec/stop · /api/rec/reveal · /api/rec/list. 폰 접속(remoteDeny)에서는 막음. 녹화가 남아 있으면 창을 닫아도 앱이 끝나지 않음(recBusy), 창이 닫혀 있으면 끝날 때 트레이 알림.
+  - 구간: 가장 좋은 영상(SDR 우선, 2160 까지)+소리를 재생기 중계 /v/<id>/<fmt> 로, 입력 앞 -ss + 다시 압축(lvEncoder: nvenc cq19 / qsv / amf / x264 crf18, 실패하면 x264)으로 정확히 자름. 보관본·내 동영상(lv:)이 있으면 그 파일에서.
+  - 생방송: liveVariant 가장 높은 화질 → /hls/m 중계, -c copy 로 .ts 에 이어 담고 멈추면(stdin q) mp4 로 옮김(옮기기 실패면 .ts 로 남김). back 초: 재생목록 EXTINF 를 뒤에서 더해 -live_start_index. 최대 12시간.
+  - 저장: 동영상\MineMedia 녹화\제목 (구간 …)·(생방송 날짜 시각).mp4 → lvAddPath(내 동영상).
+- 화면: web/rec.js (어느 화면에서나 아래 빨간 녹화 줄·진행·멈추기/취소, 끝나면 [재생] 알림), player.js 설정 메뉴 '구간 녹화'(구간 반복 A-B 와 같은 표시 this.ab 를 씀: 첫 번째 = 시작, 두 번째 = 끝 → 바로 녹화)·생방송 '녹화'·'1분 전부터 녹화'·'녹화 멈추기', 재생기 빨간 '녹화 m:ss' 표시(누르면 멈춤), Shift+R (영상 보기 화면). 아이폰·안드로이드·폰 접속에서는 안 보임.
+- 리눅스 시험: 내 동영상 파일 구간 3.5~9.25 → 첫 장면이 원본 105번째(3.500초)와 같음(PSNR 47), 길이 5.77초. 가짜 생방송 HLS 로 live_start_index·q 멈춤·mp4 옮기기 확인. 실제 유튜브 구간·생방송은 PC 에서 확인할 것.
 
 ## 2026-12-19 아침 학습시킨 목소리 (PC 2.1.72) — 8523 녹음(11,997개, 약 9시간)으로 XTTS v2 GPT 다시 학습, 사용자가 3바퀴판(5862)을 고름
 - live.py: voices\<이름>.json {checkpoint} 이 있으면 voice_model → tts_say 가 load_tts_ft(그 체크포인트, 나머지는 기본 XTTS 파일)로 읽음(get_model "tts@이름"). 기준 소리는 voices\<이름>.wav. voice_list 에 trained. remove 는 json 연결만 지움(모델 파일 그대로).

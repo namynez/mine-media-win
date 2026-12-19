@@ -23,7 +23,7 @@ import (
 var webFS embed.FS
 
 // 버전 (안드로이드 앱의 엔진은 빌드할 때 앱 버전으로 바꿔 넣음: -ldflags "-X main.appVersion=...")
-var appVersion = "2.1.73"
+var appVersion = "2.1.74"
 
 const (
 	appPort = 37861
@@ -342,6 +342,7 @@ func main() {
 	registerStandby(mux)
 	registerMCPHold(mux)
 	registerMCPFrame(mux)
+	registerRecHandlers(mux)
 	registerMCPSrc(mux)
 	registerMCPOffline(mux)
 	registerMCPUI(mux)
@@ -360,7 +361,7 @@ func main() {
 	go func() {
 		for {
 			time.Sleep(5 * time.Second)
-			if !onAndroid && time.Since(time.Unix(lastPing.Load(), 0)) > idleTimeout && !standbyOn() && !mcpHeld() && !offCloseHandle() { // 오프라인 저장 중이면 계속 받을지 물음 // 안드로이드: 앱이 끝낼 때까지 // 리모컨 대기 중이면 트레이에 남음
+			if !onAndroid && time.Since(time.Unix(lastPing.Load(), 0)) > idleTimeout && !standbyOn() && !mcpHeld() && !recBusy() && !offCloseHandle() { // 오프라인 저장 중이면 계속 받을지 물음 // 안드로이드: 앱이 끝낼 때까지 // 리모컨 대기 중이면 트레이에 남음
 				logf("창이 닫혀 종료합니다 (마지막 신호 %s)", time.Unix(lastPing.Load(), 0).Format("15:04:05"))
 				saveLibraryNow()
 				os.Exit(0)

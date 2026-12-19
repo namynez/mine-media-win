@@ -31,7 +31,7 @@ var remoteDeny = []string{
 	"/api/show", "/api/winmenu", "/api/quit", "/api/bye", "/api/ping", "/api/upgrade", "/api/tools/update",
 	"/api/remote", "/api/remote/wait", "/api/miniwin", "/api/miniwin/", "/api/openfolder", "/api/notify",
 	"/api/fs/", "/api/local/pick", "/api/local/folder", "/api/local/locate", "/api/local/open", "/api/offline/dir", "/api/offline/export", "/api/offline/reveal", "/api/offline/close", "/offclose.html",
-	"/api/snapshot", "/api/log", "/api/crash", "/api/logfile", "/api/debug/",
+	"/api/snapshot", "/api/rec/", "/api/log", "/api/crash", "/api/logfile", "/api/debug/",
 	// 영상은 PC에서만 재생 (폰으로 영상을 보내지 않음)
 	"/api/play", "/api/prep", "/v/", "/hls/", "/sub", "/lv/f/", "/lv/hls/", "/lv/sub/", "/tv/live/", "/tv/f", "/offline/",
 	// 로그인은 PC에서만
