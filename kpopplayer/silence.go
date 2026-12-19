@@ -179,15 +179,16 @@ func findSongGaps(db []float64, step float64) []float64 {
 
 // 곡 구간: 이미 알면 그것(설명란·댓글 시간표·챕터·지난 분석), 아니면 조용한 곳 분석(PC: ffmpeg, 폰: 앱이 잰 크기 → /api/silence/levels)
 // + 설명란·고정 댓글의 번호 목록이 곡 수와 맞으면 제목
-func analyzeMarks(id string) ([]Mark, float64, error) {
-	if m, ok := marksGet(id); ok {
+// dur: 화면이 아는 영상 길이 (시간표가 앞부분만 덮는지 보려고, 모르면 0)
+func analyzeMarks(id string, dur float64) ([]Mark, float64, error) {
+	if m, ok := marksGet(id); ok && marksComplete(id, m, dur) {
 		return m, 0, nil
 	}
 	res, err := silencePoints(id)
 	if err != nil {
 		return nil, 0, err
 	}
-	if m, ok := marksGet(id); ok { // 기다리는 동안 다른 쪽이 끝냈으면
+	if m, ok := marksGet(id); ok && marksComplete(id, m, res.Dur) { // 기다리는 동안 다른 쪽이 끝냈으면
 		return m, res.Dur, nil
 	}
 	return gapMarks(id, res.Points, res.Dur), res.Dur, nil
@@ -195,18 +196,28 @@ func analyzeMarks(id string) ([]Mark, float64, error) {
 
 // 곡 사이 시각들 → 곡 구간 (영상 정보에 시간표가 있으면 그게 우선) + 저장
 func gapMarks(id string, points []float64, dur float64) []Mark {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	in, err := ytVideoInfoX(ctx, id)
+	defer marksDonePut(id, dur)
+	var timed []Mark
 	var titles []string
-	if err == nil {
-		timed, ts, from := trackSources(ctx, in, dur)
-		if timed != nil {
-			marksPut(id, timed)
-			logf("곡 구간 %s: %s에서 %d곡", id, from, len(timed))
-			return timed
+	from := "저장해 둔 시간표"
+	if m, ok := marksGet(id); ok && len(m) >= 2 && hasTitles(m) {
+		timed = m
+	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		in, err := ytVideoInfoX(ctx, id)
+		if err == nil {
+			timed, titles, from = trackSources(ctx, in, dur)
 		}
-		titles = ts
+		cancel()
+	}
+	if timed != nil {
+		// 시간표가 영상 앞부분만 덮으면(예: 7시간 반 영상에 댓글 시간표 34곡 = 1시간 47분) 그 뒤는 조용한 곳으로
+		if dur > 0 && lastMarkT(timed) < dur-600 {
+			timed = mergeTimedGaps(timed, points)
+		}
+		marksPut(id, timed)
+		logf("곡 구간 %s: %s %d곡 (영상 %.0f초)", id, from, len(timed), dur)
+		return timed
 	}
 	m := []Mark{{T: 0}}
 	for _, p := range points {
@@ -243,15 +254,20 @@ func registerSilence(mux *http.ServeMux) {
 			http.Error(w, "bad", 400)
 			return
 		}
+		want, _ := strconv.ParseFloat(r.URL.Query().Get("dur"), 64)
 		if !segOK() {
-			if m, ok := marksGet(id); ok {
+			m, ok := marksGet(id)
+			if ok && marksComplete(id, m, want) {
 				marksReply(w, m, 0)
 				return
 			}
-			writeJSON(w, map[string]any{"marks": []Mark{}, "points": []float64{}, "need": "levels"})
+			if len(m) < 2 {
+				m = []Mark{}
+			}
+			writeJSON(w, map[string]any{"marks": m, "points": []float64{}, "need": "levels"})
 			return
 		}
-		m, dur, err := analyzeMarks(id)
+		m, dur, err := analyzeMarks(id, want)
 		if err != nil {
 			logf("곡 사이 찾기 %s: %v", id, err)
 			http.Error(w, err.Error(), 502)

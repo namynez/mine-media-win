@@ -47,3 +47,17 @@ func TestCommentTracks(t *testing.T) {
 		t.Fatal("댓글 시간표")
 	}
 }
+
+func TestPartialTimed(t *testing.T) {
+	m := descTimedMarks("0:00 첫\n3:30 둘\n2:00:33 이 지금\u20282:03:29 하루 끝\n2:07:00 넷", 0)
+	t.Logf("%+v", m)
+	if len(m) != 5 || m[2].Title != "이 지금" || m[3].T != 7409 || m[3].Title != "하루 끝" {
+		t.Fatal("U+2028 줄 나누기")
+	}
+	timed := []Mark{{0, "a"}, {200, "b"}, {400, "c"}}
+	got := mergeTimedGaps(timed, []float64{205, 430, 470, 650, 900})
+	t.Logf("%+v", got)
+	if len(got) != 6 || got[3].T != 470 || got[5].T != 900 || got[3].Title != "" {
+		t.Fatal("시간표 뒤를 조용한 곳으로")
+	}
+}

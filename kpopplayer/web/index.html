@@ -1625,12 +1625,22 @@ const hasMarks = s => wholeVid(s) && Array.isArray(s.marks) && s.marks.length >=
 function loadGaps(s, res, t){
   gapMarks = null; drawGaps();
   if (!wholeVid(s) || document.body.classList.contains('remote')) return;
-  if (hasMarks(s)){ applyMarks(s, s.marks, 0, false); return; }
-  fetch('/api/silence?id=' + encodeURIComponent(res.id)).then(r => r.ok ? r.json() : null).then(async j => {
+  const d = res.duration || s.dur || 0;
+  if (hasMarks(s)){
+    applyMarks(s, s.marks, 0, false);
+    // 시간표가 영상 앞부분만 덮으면(끝에서 10분 넘게 남음, 예: 7시간 반 영상에 댓글 시간표 34곡) 나머지는 조용한 곳으로 채움
+    if (!(d > 0 && (+s.marks[s.marks.length - 1].t || 0) < d - 600)) return;
+  }
+  const had = hasMarks(s) ? s.marks.length : 0;
+  fetch('/api/silence?id=' + encodeURIComponent(res.id) + '&dur=' + Math.round(d)).then(r => r.ok ? r.json() : null).then(async j => {
     if (j && j.need === 'levels') j = await phoneGaps(s, res, t);   // 폰: 앱이 소리를 재서 엔진에
-    if (!j || !j.marks || j.marks.length < 2) return;
+    if (!j || !j.marks || j.marks.length < 2 || j.marks.length <= had) return;
     s.marks = j.marks;                       // 지금 목록의 곡에도 (리스트 파일은 엔진이 채움)
-    if (t === token) applyMarks(s, j.marks, j.dur || 0, true);
+    if (t === token){
+      const at = A[ai].currentTime; applyMarks(s, j.marks, j.dur || 0, !had);
+      if (had) toast('영상 뒷부분의 곡도 찾았어요 · 모두 ' + j.marks.length + '곡', 3000);
+      if (at > 0) syncLyrics(true);
+    }
   }).catch(() => {});
 }
 /* 폰(안드로이드·아이폰): 엔진에 ffmpeg 가 없어 앱이 받아 둔 소리를 조금씩 풀며 0.1초마다 크기를 재고(GapLevels.java·NativeAudio.swift),

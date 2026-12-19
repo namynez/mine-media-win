@@ -355,8 +355,8 @@ func registerYTVideo(mux *http.ServeMux) {
 			in, _ := ytVideoInfoX(ctx, b.ID)
 			attachMarks(ctx, &songs[0], in)
 			cancel()
-			if len(songs[0].Marks) < 2 && segOK() {
-				go analyzeMarks(b.ID)
+			if segOK() { // 구간이 없거나 시간표가 앞부분만이면 조용한 곳 분석을 미리 (소리 받기 포함)
+				go analyzeMarks(b.ID, b.Dur)
 			}
 		}
 		lid, at, err := addToNamedList("TubeDeck", songs)

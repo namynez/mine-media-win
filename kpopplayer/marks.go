@@ -28,6 +28,76 @@ var marksMem map[string][]Mark
 
 func marksPath() string { return filepath.Join(appDir, "marks.json") }
 
+// 곡 구간을 영상 끝까지 다 찾았는지 (시간표가 영상 앞부분만 덮으면 나머지는 조용한 곳 분석으로 채움): 영상 ID → 분석한 길이
+func marksDonePath() string { return filepath.Join(appDir, "marks-done.json") }
+
+var marksDone map[string]float64
+
+func marksDoneLocked() map[string]float64 {
+	if marksDone == nil {
+		marksDone = map[string]float64{}
+		if b, err := os.ReadFile(marksDonePath()); err == nil {
+			json.Unmarshal(b, &marksDone)
+		}
+	}
+	return marksDone
+}
+
+func marksDonePut(id string, dur float64) {
+	marksMu.Lock()
+	defer marksMu.Unlock()
+	d := marksDoneLocked()
+	d[id] = dur
+	if b, err := json.Marshal(d); err == nil {
+		os.WriteFile(marksDonePath(), b, 0644)
+	}
+}
+
+func lastMarkT(m []Mark) float64 {
+	if len(m) == 0 {
+		return 0
+	}
+	return m[len(m)-1].T
+}
+
+func hasTitles(m []Mark) bool {
+	for _, x := range m {
+		if x.Title != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// 이대로 써도 되는지: 끝까지 분석했거나, 시간표가 영상 끝 10분 안까지 덮음 (길이를 모르면 제목 있는 시간표는 그대로)
+func marksComplete(id string, m []Mark, dur float64) bool {
+	marksMu.Lock()
+	_, done := marksDoneLocked()[id]
+	marksMu.Unlock()
+	if done {
+		return true
+	}
+	if len(m) < 2 {
+		return false
+	}
+	if dur <= 0 {
+		return hasTitles(m)
+	}
+	return lastMarkT(m) >= dur-600
+}
+
+// 시간표(앞부분) + 그 뒤는 조용한 곳 (마지막 시간표 곡 시작 60초 뒤부터)
+func mergeTimedGaps(timed []Mark, points []float64) []Mark {
+	out := append([]Mark{}, timed...)
+	last := lastMarkT(timed)
+	for _, p := range points {
+		if p > last+60 {
+			out = append(out, Mark{T: p})
+		}
+	}
+	return out
+}
+
 func marksLoadLocked() map[string][]Mark {
 	if marksMem != nil {
 		return marksMem
@@ -35,6 +105,14 @@ func marksLoadLocked() map[string][]Mark {
 	marksMem = map[string][]Mark{}
 	if b, err := os.ReadFile(marksPath()); err == nil {
 		json.Unmarshal(b, &marksMem)
+	}
+	for id, m := range marksMem { // 2.1.82 에서 줄바꿈 글자(U+2028)를 못 나눠 두 곡이 한 줄로 붙은 것: 다시 찾게 지움
+		for _, x := range m {
+			if strings.ContainsAny(x.Title, "\u2028\u2029") {
+				delete(marksMem, id)
+				break
+			}
+		}
 	}
 	return marksMem
 }
@@ -73,10 +151,10 @@ func fillMarks(ss []Song) {
 	}
 	for i := range ss {
 		s := &ss[i]
-		if s.Vid == "" || s.From != 0 || s.To != 0 || len(s.Marks) >= 2 {
+		if s.Vid == "" || s.From != 0 || s.To != 0 {
 			continue
 		}
-		if m := all[s.Vid]; len(m) >= 2 {
+		if m := all[s.Vid]; len(m) >= 2 { // 이 기기가 아는 것이 늘 최신 (더 찾았으면 바꿈)
 			s.Marks = m
 		}
 	}
@@ -124,6 +202,11 @@ var (
 	reTSClean  = regexp.MustCompile(`^[\s\-–—|:.·•)\]]+|[\s\-–—|:.·•(\[]+$`)
 )
 
+// 줄 나누기: \n·\r 말고 유니코드 줄·문단 나눔(U+2028·U+2029)도 (댓글에 섞여 들어옴)
+func descLines(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == '\n' || r == '\r' || r == '\u2028' || r == '\u2029' })
+}
+
 func tsSecs(s string) float64 {
 	p := strings.Split(s, ":")
 	t := 0.0
@@ -137,7 +220,7 @@ func tsSecs(s string) float64 {
 // 설명란 시간표: 한 줄에 시각 하나 + 제목 ("0:00 제목", "제목 - 3:45", "01. [12:30] 제목")
 func descTimedMarks(desc string, dur float64) []Mark {
 	var m []Mark
-	for _, ln := range strings.Split(desc, "\n") {
+	for _, ln := range descLines(desc) {
 		ln = strings.TrimSpace(ln)
 		ts := reTS.FindAllStringSubmatchIndex(ln, -1)
 		if len(ts) != 1 {
@@ -167,7 +250,7 @@ func descTimedMarks(desc string, dur float64) []Mark {
 // 설명란 번호 목록 (시각 없음): "1. 제목", "01) 제목", "Track 3 - 제목" 이 1부터 차례로
 func descTitles(desc string) []string {
 	var out []string
-	for _, ln := range strings.Split(desc, "\n") {
+	for _, ln := range descLines(desc) {
 		mm := reNumTrack.FindStringSubmatch(strings.TrimSpace(ln))
 		if mm == nil || reTS.MatchString(ln) {
 			continue

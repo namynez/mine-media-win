@@ -25,6 +25,10 @@ import (
 func pinnedIDs() map[string]bool {
 	ids := map[string]bool{}
 	for _, s := range allListSongs() {
+		if s.Vid != "" { // TubeDeck·유튜브 주소로 담은 영상 곡 (검색 캐시에 없음 → 전에는 보관으로 안 쳐서, 큰 영상 파일이
+			ids[s.Vid] = true // 임시 저장 600MB 에 들어가 다른 임시 저장 곡을 모두 밀어냈음)
+			continue
+		}
 		if r := cachedResolve(s); r != nil {
 			ids[r.ID] = true
 		}
