@@ -889,8 +889,32 @@ var miniw struct {
 	dismissed bool // 사용자가 닫음: 이번 일이 다 끝날 때까지 다시 안 띄움
 	warned    bool
 	placed    bool
+	bottom    int // 창 아래쪽 (아래를 기준으로 늘고 줄음 — 위쪽 기준이면 일이 늘 때 작업 표시줄로 내려갔음)
 	idleSince time.Time
 	tracking  bool
+}
+
+// AI 작은 창: 처음 자리는 오른쪽 아래, 작업 표시줄에서 조금 띄움 (2026-12-19 사용자: "작업 표시줄에 걸쳐 나와 옮겨야 함, 조금 위로")
+const miniGapDp = 36.0
+
+// 그 화면의 작업 영역(작업 표시줄 뺀 곳) 안으로
+func miniClamp(x, y, w, h int, sc float64) (int, int) {
+	_, mi := monitorAt(int32(x+w/2), int32(y+h/2))
+	wa := mi.Work
+	gap := int(12 * sc)
+	if y+h > int(wa.B)-gap {
+		y = int(wa.B) - gap - h
+	}
+	if y < int(wa.T)+gap {
+		y = int(wa.T) + gap
+	}
+	if x+w > int(wa.R)-gap {
+		x = int(wa.R) - gap - w
+	}
+	if x < int(wa.L)+gap {
+		x = int(wa.L) + gap
+	}
+	return x, y
 }
 
 var miniProcCB uintptr
@@ -917,8 +941,8 @@ func miniRender() {
 		var r rect32
 		pGetWinRect.Call(miniw.lw.hwnd, uintptr(unsafe.Pointer(&r)))
 		// 아래쪽을 기준으로 늘고 줄게 (작업 표시줄 위에 붙어 있도록)
-		bottom := int(r.B)
-		miniw.lw.x, miniw.lw.y = int(r.L), bottom-a.H
+		miniw.bottom = int(r.B)
+		miniw.lw.x, miniw.lw.y = miniClamp(int(r.L), miniw.bottom-a.H, a.W, a.H, a.sc)
 	}
 	c := miniw.lw.canvas(a.W, a.H)
 	a.build(c)
@@ -970,11 +994,14 @@ func miniUpdate() {
 			a.sc = dpiOf(hm) / 96
 			a.layout()
 			w := mi.Work
-			miniw.lw.x, miniw.lw.y = int(w.R)-a.W-int(8*a.sc), int(w.B)-a.H-int(8*a.sc)
+			miniw.bottom = int(w.B) - int(miniGapDp*a.sc)
+			miniw.lw.x, miniw.lw.y = int(w.R)-a.W-int(12*a.sc), miniw.bottom-a.H
 			miniw.placed = true
 		} else {
 			a.layout()
+			miniw.lw.y = miniw.bottom - a.H // 다시 띄울 때도 아래쪽 기준 (그동안 일이 늘어 키가 커졌을 수 있음)
 		}
+		miniw.lw.x, miniw.lw.y = miniClamp(miniw.lw.x, miniw.lw.y, a.W, a.H, a.sc)
 		c := miniw.lw.canvas(a.W, a.H)
 		a.build(c)
 		compose(c, a.panel, a.dp(flyRadDp), a.sc, a.th.dark)
@@ -990,7 +1017,7 @@ func miniHide() {
 	if miniw.lw != nil && miniw.shown {
 		var r rect32
 		pGetWinRect.Call(miniw.lw.hwnd, uintptr(unsafe.Pointer(&r)))
-		miniw.lw.x, miniw.lw.y = int(r.L), int(r.T)
+		miniw.lw.x, miniw.lw.y, miniw.bottom = int(r.L), int(r.T), int(r.B)
 		pShowWnd.Call(miniw.lw.hwnd, 0)
 	}
 	miniw.shown, miniw.tracking = false, false
