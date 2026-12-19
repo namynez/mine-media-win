@@ -1792,11 +1792,28 @@ html.tdios .deckMain.fakeFs > .fakeFsR{right:auto;left:max(10px,env(safe-area-in
 .lvDel{flex:none;align-self:center;width:26px;height:26px;border:0;border-radius:7px;background:none;color:var(--dim);cursor:pointer;display:grid;place-items:center;opacity:0}
 .tvRow:hover .lvDel,.lvDel:focus-visible{opacity:1}.lvDel:hover{background:var(--surface2);color:var(--text)}
 
-/* 녹화 (PC) */
-.recBadge{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800;padding:0 10px;cursor:pointer;color:#fff}
-.recBadge i,#recbar .rb i{width:9px;height:9px;border-radius:50%;background:#e53935;animation:recBlink 1.2s infinite}
-@keyframes recBlink{50%{opacity:.35}}
-#recbar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:9000;display:flex;flex-direction:column;gap:6px;max-width:min(720px,94vw)}
+/* 녹화 (PC): 카세트 녹음 단추처럼 재생 단추 옆 빨간 ●, 녹화 중에는 빨간 ■ + 시간, 화면 왼쪽 위 깜빡이는 REC, 테두리 빨강 */
+.cb.b-rec{width:auto;min-width:42px;padding:0 9px;border-radius:21px;gap:6px;display:flex;align-items:center;justify-content:center}
+.cb.b-rec .rdot{width:15px;height:15px;border-radius:50%;background:#ff3b30;box-shadow:0 0 0 2px rgba(255,59,48,.25)}
+.cb.b-rec .rsq{display:none;width:11px;height:11px;border-radius:2px;background:#fff}
+.cb.b-rec .rt{display:none;font-size:13px;font-weight:800;font-variant-numeric:tabular-nums}
+.cb.b-rec:hover .rdot{background:#ff5a50;box-shadow:0 0 0 4px rgba(255,59,48,.3)}
+.cb.b-rec.recon{background:#e5281e;opacity:1;animation:recGlow 1.6s ease-in-out infinite}
+.cb.b-rec.recon .rdot{display:none}
+.cb.b-rec.recon .rsq,.cb.b-rec.recon .rt{display:block}
+@keyframes recGlow{0%,100%{box-shadow:0 0 0 0 rgba(255,59,48,.55)}50%{box-shadow:0 0 0 6px rgba(255,59,48,0)}}
+.pl .recOv{position:absolute;top:12px;left:12px;z-index:6;display:none;align-items:center;gap:7px;padding:5px 8px 5px 10px;border-radius:8px;background:rgba(0,0,0,.62);color:#fff;font-size:13px;cursor:pointer;backdrop-filter:blur(4px)}
+.pl .recOv.on{display:flex}
+.pl .recOv i,#recbar .rb i{width:10px;height:10px;border-radius:50%;background:#ff3b30;animation:recBlink 1.2s infinite}
+.pl .recOv b{color:#ff6b62;letter-spacing:.5px}
+.pl .recOv .rt{font-weight:700;font-variant-numeric:tabular-nums}
+.pl .recOv .rx{margin-left:2px;width:20px;height:20px;border-radius:50%;color:#fff;opacity:.7;font-size:12px}
+.pl .recOv .rx:hover{opacity:1;background:#ffffff22}
+.pl.recording::after{content:'';position:absolute;inset:0;border:3px solid #ff3b30;pointer-events:none;z-index:7;animation:recEdge 1.6s ease-in-out infinite}
+@keyframes recEdge{50%{border-color:rgba(255,59,48,.35)}}
+@keyframes recBlink{50%{opacity:.25}}
+.rail .recseg{position:absolute;top:-3px;bottom:-3px;background:#ff1f12;border-radius:3px;z-index:3;display:none;box-shadow:0 0 0 1px #fff8,0 0 8px rgba(255,40,30,.9)}
+#recbar{position:fixed;right:16px;top:72px;z-index:9000;display:flex;flex-direction:column;gap:6px;max-width:min(720px,94vw)}
 #recbar .rb{display:flex;align-items:center;gap:10px;background:rgba(20,20,20,.92);color:#fff;border:1px solid rgba(229,57,53,.6);border-radius:12px;padding:8px 10px 8px 14px;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.4)}
 #recbar .rb .t{font-variant-numeric:tabular-nums;color:#ffb4b4;font-weight:700}
 #recbar .rb .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8}

@@ -376,15 +376,21 @@ func recClip(j *recJob) {
 	recFinish(j, tmp, out)
 }
 
+// 오류 글 중 쓸모 있는 줄 (긴 주소는 줄임)
+var reLongURL = regexp.MustCompile(`https?://\S{60,}`)
+
 func firstLine(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexByte(s, '\n'); i > 0 {
-		s = s[:i]
+	s = reLongURL.ReplaceAllStringFunc(strings.TrimSpace(s), func(u string) string { return u[:40] + "…" })
+	lines := strings.Split(s, "\n")
+	for i := len(lines) - 1; i >= 0; i-- { // 마지막 줄이 보통 원인
+		if l := strings.TrimSpace(lines[i]); l != "" {
+			if len(l) > 300 {
+				l = l[:300]
+			}
+			return l
+		}
 	}
-	if len(s) > 300 {
-		s = s[:300]
-	}
-	return s
+	return ""
 }
 
 // ---- 생방송 ----
@@ -410,6 +416,25 @@ func recLiveSegs(ctx context.Context, src string) []float64 {
 		}
 	}
 	return out
+}
+
+// 새 ffmpeg(7.1~)는 HLS 조각 주소에 흔한 확장자가 없으면 보안상 거부함 — TubeDeck 중계(/hls/s?u=…)는 확장자가 없으므로 끔
+var hlsPicky struct {
+	sync.Once
+	ok bool
+}
+
+func hlsInArgs() []string {
+	hlsPicky.Do(func() {
+		cmd := exec.Command(ffBin("ffmpeg"), "-hide_banner", "-h", "demuxer=hls")
+		hideWindow(cmd)
+		b, _ := cmd.Output()
+		hlsPicky.ok = strings.Contains(string(b), "extension_picky")
+	})
+	if hlsPicky.ok {
+		return []string{"-extension_picky", "0"}
+	}
+	return nil
 }
 
 func recLive(j *recJob, back float64) {
@@ -472,9 +497,10 @@ func recLive(j *recJob, back float64) {
 	tmp := out + ".rec-tmp"
 	recSet(j, func() { j.State, j.Back, j.Height = "running", got, h })
 	logf("생방송 녹화 %s (%dp, %.0f초 전부터)", j.ID, h, got)
-	args := []string{"-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y",
-		"-rw_timeout", "60000000", "-live_start_index", strconv.Itoa(idx), "-i", src,
-		"-map", "0:v?", "-map", "0:a?", "-c", "copy", "-f", "mpegts", ts}
+	args := []string{"-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y", "-rw_timeout", "60000000"}
+	args = append(args, hlsInArgs()...)
+	args = append(args, "-live_start_index", strconv.Itoa(idx), "-i", src,
+		"-map", "0:v?", "-map", "0:a?", "-c", "copy", "-f", "mpegts", ts)
 	msg, err := recRun(j, ctx, args, func(t float64) { recSet(j, func() { j.Secs = t }) })
 	recs.Lock()
 	stopped := j.stopReq

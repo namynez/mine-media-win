@@ -44,21 +44,22 @@ class Player {
       <div class="spdHold">2x${ic('fastfwd')}</div>
       ${this.mode === 'main' ? `<div class="mctr"><button class="mc m-prev" title="이전">${ic('prev')}</button><button class="mc m-play big" title="재생/멈춤">${ic('play')}</button><button class="mc m-next" title="다음">${ic('next')}</button></div>` : ''}
       <div class="toastIn"></div>
+      ${this.mode === 'main' ? '<div class="recOv"><i></i><b>REC</b><span class="rt"></span><button class="rx" title="녹화 취소">✕</button></div>' : ''}
       <button class="btn white sm skipBtn">${ic('skip')}<span></span></button>
       <div class="statsBox"><button class="stX" title="재생 정보 닫기">${ic('close')}</button><pre class="stT"></pre></div>
       <div class="nextOv"></div>
       ${this.mode === 'main' ? '<div class="endOv"></div>' : ''}
       <div class="err"><div>${ic('error')}</div><div class="em"></div><div class="ea"></div></div>
       <div class="ctrl">
-        <div class="prog2"><div class="rail"><div class="buf"></div><div class="hoverbar"></div><div class="segs"></div><div class="played"></div><div class="gaps"></div></div><div class="knob"></div><div class="ptip"></div></div>
+        <div class="prog2"><div class="rail"><div class="buf"></div><div class="hoverbar"></div><div class="segs"></div><div class="recseg"></div><div class="played"></div><div class="gaps"></div></div><div class="knob"></div><div class="ptip"></div></div>
         <div class="crow">
           ${this.mode === 'main' && opts.onPrev ? `<button class="cb small b-prev" title="이전 영상 (Shift+P)">${ic('prev')}</button>` : ''}
           <button class="cb b-play" title="재생 (k)">${ic('play')}</button>
           ${this.mode === 'main' ? `<button class="cb small b-next" title="다음 영상 (Shift+N)">${ic('next')}</button>` : ''}
+          ${this.mode === 'main' ? `<button class="cb small b-rec" style="display:none" title="녹화 (Shift+R)"><i class="rdot"></i><i class="rsq"></i><span class="rt"></span></button>` : ''}
           <div class="vol"><button class="cb small b-mute" title="음소거 (m)">${ic('volHigh')}</button><input type="range" min="0" max="1" step="0.02" class="volr"></div>
           <div class="time"><span class="tc">0:00</span><span class="td"></span></div>
           <div class="liveBadge" style="display:none"><i></i>실시간</div>
-          <div class="recBadge" style="display:none" title="녹화 중 — 누르면 멈춤"><i></i><span></span></div>
           <div class="chapName"></div>
           <div class="cflex"></div>
           ${this.mode === 'main' ? `<button class="cb small b-cc" title="자막 (c)">${ic('cc')}</button>` : ''}
@@ -80,7 +81,7 @@ class Player {
   // ---------- 불러오기 ----------
   async load(meta, opt = {}) {
     this.stop();
-    this.ab = null; this.forceOnline = false;
+    this.ab = null; this.forceOnline = false; if (this.recMark) this.recCancel(true);
     { const sb = this.$('.statsBox'); if (sb && sb.classList.contains('on')) this.toggleStats(); } // 새 영상을 열면 재생 정보는 닫음
     this.meta = meta; this.info = null; this.lv = {}; this.forceDash = false; this.audLang = null; this.noTvn = false; this.sb = null; this._sbPre = null; this.chapters = []; this.sponsor = []; this.skipped = new Set();
     if (this.netHolding) { this.netHolding = false; clearTimeout(this.netHoldT); this.$('.toastIn').classList.remove('on'); }
@@ -117,7 +118,7 @@ class Player {
     this.chapters = (info.chapters || []).map(c => ({ start: +c.start, end: +c.end, title: c.title }));
     this.el.classList.toggle('isLive', !!info.live);
     this.$('.liveBadge').style.display = info.live ? '' : 'none';
-    { const rb = this.$('.recBadge'); if (rb) { rb.dataset.id = info.id || ''; if (typeof Rec !== 'undefined') Rec.render(); } }
+    if (this.mode === 'main') this.recUI();
     this.$('.time').style.display = info.live ? 'none' : '';
     if (this.mode === 'main') this.$('.b-cc').style.display = (info.captions || []).length ? '' : 'none';
     await this.startEngine(opt.start || 0, opt.quality);
@@ -798,6 +799,11 @@ class Player {
     const cb = $('.b-cc'); if (cb) cb.onclick = () => this.toggleCaptions();
     $('.b-set').onclick = (e) => { e.stopPropagation(); if (this.menuOpen) this.closeMenu(); else this.openMenu('root'); };   // 한 번 더 누르면 닫힘
     $('.liveBadge').onclick = () => this.liveJump();
+    const rb = $('.b-rec'); if (rb) {
+      rb.onclick = (e) => { e.stopPropagation(); this.recToggle(); };
+      $('.recOv').onclick = (e) => { e.stopPropagation(); if (e.target.closest('.rx')) this.recCancel(); else this.recToggle(); };
+      document.addEventListener('recchange', () => this.recUI());
+    }
     v.addEventListener('seeking', () => { if (this.lv) this.lv.seekAt = performance.now(); });
     // 실시간 방송: 끊김(버퍼링) 기록 → 자동 조정
     v.addEventListener('waiting', () => {
@@ -1024,18 +1030,49 @@ class Player {
   // ---- 녹화 (PC): 일반 영상은 구간(시작·끝 표시, 구간 반복 A-B 와 같은 표시), 생방송은 누른 때부터 ----
   recOK() { return typeof Rec !== 'undefined' && Rec.can() && this.mode === 'main' && this.info && !this.info.tv && !/^tv:/.test(this.info.id || '') && !(this.cur && this.cur.audio); }
   recTitle() { return (this.meta && this.meta.title) || (this.info && this.info.title) || ''; }
-  recStep() {
-    const t = this.v.currentTime, id = this.info.id;
-    const go = (a, b) => { this.ab = null; this.renderRail(); Rec.clip(id, this.recTitle(), a, b).catch(e => toast('구간 녹화를 시작하지 못했어요: ' + e.message, { err: true })); };
-    if (this.ab && this.ab.b !== undefined) return go(this.ab.a, this.ab.b);
-    if (this.ab) {
-      if (t <= this.ab.a + 0.3) { this.toastIn('끝 지점은 시작 지점보다 뒤여야 해요', 2000); return; }
-      return go(this.ab.a, t);
-    }
-    this.ab = { a: t }; this.renderRail();
-    this.toastIn('구간 녹화: 시작 ' + fmtTime(t) + ' — 끝 지점에서 한 번 더 (Shift+R 또는 설정 › 구간 녹화)', 3500);
+  // 카세트처럼: ● 를 누르면 지금부터 녹화, 다시 누르면(■) 끝. 일반 영상은 그사이 재생한 구간을 정확히 잘라 저장, 생방송은 방송을 그대로 담음
+  recState() { // 지금 녹화 중이면 {secs, live}
+    if (this.recMark) return { secs: Math.max(0, this.v.currentTime - this.recMark.a), live: false };
+    const r = this.info && this.info.live && Rec.liveOf(this.info.id);
+    return r ? { secs: r.secs || 0, live: true, r } : null;
   }
-  recLive(back) { Rec.live(this.info.id, this.recTitle(), back).catch(e => toast('녹화를 시작하지 못했어요: ' + e.message, { err: true })); }
+  recToggle() {
+    if (!this.recOK()) return;
+    if (this.info.live) { const c = Rec.liveOf(this.info.id); if (c) Rec.stop(c.rid); else this.recLive(0); return; }
+    if (this.recMark) {
+      const a = this.recMark.a, b = this.v.currentTime;
+      this.recMark = null; this.recUI();
+      if (b - a < 0.5) { this.toastIn('녹화가 너무 짧아 저장하지 않았어요 (재생한 구간만 담겨요)', 2600); return; }
+      this.recClip(a, b);
+      return;
+    }
+    this.recMark = { a: this.v.currentTime };
+    if (this.v.paused) this.play();
+    this.recUI();
+    this.toastIn('● 녹화 시작 ' + fmtTime(this.recMark.a) + ' — 끝내려면 ■ (Shift+R)', 2600);
+  }
+  recCancel(quiet) { if (!this.recMark) return; this.recMark = null; this.recUI(); if (!quiet) this.toastIn('녹화를 취소했어요', 1600); }
+  recClip(a, b) { Rec.clip(this.info.id, this.recTitle(), a, b).catch(e => toast('녹화를 시작하지 못했어요: ' + e.message, { err: true })); }
+  // 단추·REC 표시·진행 막대의 빨간 구간
+  recUI() {
+    const b = this.$('.b-rec'); if (!b) return;
+    const ok = this.recOK(), st = ok ? this.recState() : null;
+    b.style.display = ok && (S.recBtn !== false || st) ? '' : 'none';
+    b.classList.toggle('recon', !!st);
+    b.title = st ? '녹화 멈추기 (Shift+R)' : this.info && this.info.live ? '녹화 — 누른 때부터 멈출 때까지 (Shift+R)' : '녹화 — 지금 위치부터, 다시 누르면 끝 (Shift+R)';
+    const tt = st ? fmtTime(st.secs) : '';
+    b.querySelector('.rt').textContent = tt;
+    this.el.classList.toggle('recording', !!st);
+    const ov = this.$('.recOv');
+    ov.classList.toggle('on', !!st);
+    ov.querySelector('.rt').textContent = tt;
+    ov.querySelector('.rx').style.display = this.recMark ? '' : 'none';
+    const seg = this.$('.recseg'), d = this.duration();
+    if (this.recMark && d) {
+      const a = this.recMark.a, c = Math.max(a, this.v.currentTime);
+      seg.style.display = 'block'; seg.style.left = (a / d * 100) + '%'; seg.style.width = ((c - a) / d * 100) + '%';
+    } else seg.style.display = 'none';
+  }
   // ---- 장면 저장 (사진\TubeDeck 폴더) ----
   async snapshot() {
     const v = this.v;
@@ -1199,6 +1236,7 @@ class Player {
       try { navigator.mediaSession.setPositionState({ duration: d, position: Math.min(t, d), playbackRate: v.playbackRate || 1 }); } catch (e) { }
     }
     this.o.onTime && this.o.onTime(t, d);
+    if (this.recMark) this.recUI();
   }
   tickBuf() {
     const v = this.v, d = this.duration(), b = v.buffered;
@@ -1253,17 +1291,14 @@ class Player {
         add(`${ic('replay')}구간 반복 (A-B)<span class="k">${abK}</span>`, () => { this.abStep(); this.closeMenu(); });
       }
       if (this.mode === 'main' && this.info && this.recOK()) {
-        if (!this.info.live) {
-          const rk = !this.ab ? '시작 지점 표시' : this.ab.b === undefined ? fmtTime(this.ab.a) + ' → 끝 지점?' : fmtTime(this.ab.a) + ' ~ ' + fmtTime(this.ab.b) + ' 담기';
-          add(`${ic('rec')}구간 녹화<span class="k">${rk} · Shift+R</span>`, () => { this.closeMenu(); this.recStep(); });
-        } else {
-          const cur = Rec.liveOf(this.info.id);
-          if (cur) add(`${ic('rec')}녹화 멈추기<span class="k">${fmtTime(cur.secs || 0)}</span>`, () => { this.closeMenu(); Rec.stop(cur.rid); });
-          else {
-            add(`${ic('rec')}녹화<span class="k">지금부터 · Shift+R</span>`, () => { this.closeMenu(); this.recLive(0); });
-            add(`${ic('rec')}1분 전부터 녹화<span class="k">되돌아갈 수 있는 만큼</span>`, () => { this.closeMenu(); this.recLive(60); });
-          }
+        const st = this.recState();
+        if (st) add(`${ic('rec')}녹화 멈추기<span class="k">${fmtTime(st.secs)} · Shift+R</span>`, () => { this.closeMenu(); this.recToggle(); });
+        else {
+          add(`${ic('rec')}녹화<span class="k">${this.info.live ? '지금부터' : '지금 위치부터, 다시 누르면 끝'} · Shift+R</span>`, () => { this.closeMenu(); this.recToggle(); });
+          if (this.info.live) add(`${ic('rec')}1분 전부터 녹화<span class="k">되돌아갈 수 있는 만큼</span>`, () => { this.closeMenu(); this.recLive(60); });
+          else if (this.ab && this.ab.b !== undefined) add(`${ic('rec')}반복 구간 녹화<span class="k">${fmtTime(this.ab.a)} ~ ${fmtTime(this.ab.b)}</span>`, () => { this.closeMenu(); this.recClip(this.ab.a, this.ab.b); });
         }
+        add(`${ic('rec')}녹화 단추 보이기<span class="k">${S.recBtn === false ? '꺼짐' : '켜짐'}</span>`, () => { saveSettings({ recBtn: S.recBtn === false }); document.dispatchEvent(new Event('recchange')); this.openMenu('root'); });
       }
       if (this.mode === 'main' && this.info && (this.info.hlsMaster && !this.info.live || this.info.live && this.info.hls))
         add(`${ic('headphones')}소리만 듣기<span class="k">${S.audioOnly ? '켜짐' : '꺼짐'}</span>`, () => { this.closeMenu(); this.toggleAudioOnly(); });
@@ -1463,7 +1498,7 @@ class Player {
       case 'c': case 'C': this.toggleCaptions(); break;
       case 't': case 'T': this.o.onTheater && this.o.onTheater(); break;
       case 'i': case 'I': this.togglePiP(); break;
-      case 'r': case 'R': if (e.shiftKey && this.recOK()) { if (this.info.live) { const c = Rec.liveOf(this.info.id); c ? Rec.stop(c.rid) : this.recLive(0); } else this.recStep(); } else if (this.info && !this.info.live) this.abStep(); break;
+      case 'r': case 'R': if (e.shiftKey && this.recOK()) this.recToggle(); else if (this.info && !this.info.live) this.abStep(); break;
       case 's': case 'S': this.snapshot(); break;
       case '>': v.playbackRate = SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(v.playbackRate) + 1)] || 1; break;
       case '<': v.playbackRate = SPEEDS[Math.max(0, SPEEDS.indexOf(v.playbackRate) - 1)] || 1; break;

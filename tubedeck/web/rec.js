@@ -2,7 +2,7 @@
 // ---------------- 녹화 (PC) ----------------
 // 일반 영상: 구간 녹화 (시작·끝 표시 → 그 구간만 정확히 잘라 mp4)
 // 생방송: 누른 때부터 멈출 때까지
-// 저장: 동영상 › MineMedia 녹화, 내 동영상에 바로 보임. 진행은 화면 아래 녹화 줄(어느 화면에서나)과 재생기의 빨간 표시
+// 저장: 동영상 › MineMedia 녹화, 내 동영상에 바로 보임. 진행은 오른쪽 위 녹화 줄(어느 화면에서나)과 재생기의 ● 단추·REC 표시
 const Rec = {
   list: [], _t: null, _seen: new Set(), _first: true,
   can() { return !window.TDAndroid && !window.TDiOS && !window.__REMOTE && !window.MMNative && !(window.webkit && window.webkit.messageHandlers); },
@@ -10,7 +10,7 @@ const Rec = {
   liveOf(id) { return this.list.find(r => r.kind === 'live' && r.id === id && (r.state === 'prepare' || r.state === 'running')); },
   async clip(id, title, start, end) {
     const r = await API.send('/api/rec/clip', { id, title, start, end });
-    toast(`구간 녹화를 시작했어요 (${fmtTime(start)} ~ ${fmtTime(end)}) · 화면 아래에서 진행을 볼 수 있어요`);
+    toast(`구간 녹화를 시작했어요 (${fmtTime(start)} ~ ${fmtTime(end)}) · 진행은 오른쪽 위에 보여요`);
     this.kick(); return r;
   },
   async live(id, title, back) {
@@ -59,11 +59,7 @@ const Rec = {
         if (b) b.onclick = () => this.stop(el.dataset.rid);
       }
     }
-    for (const b of document.querySelectorAll('.recBadge')) { // 재생기의 빨간 표시 (그 생방송을 녹화 중일 때)
-      const r = b.dataset.id && this.liveOf(b.dataset.id);
-      b.style.display = r ? '' : 'none';
-      if (r) { b.querySelector('span').textContent = '녹화 ' + this.label(r); b.onclick = (e) => { e.stopPropagation(); this.stop(r.rid); }; }
-    }
+    document.dispatchEvent(new Event('recchange')); // 재생기의 ● 단추·REC 표시
   },
 };
 if (Rec.can()) setTimeout(() => Rec.poll(), 1500);

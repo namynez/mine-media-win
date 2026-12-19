@@ -93,6 +93,7 @@ func registerMCPFrame(mux *http.ServeMux) {
 			args = append(args, "-headers", hs.String())
 		}
 		if live {
+			args = append(args, hlsInArgs()...)
 			args = append(args, "-live_start_index", "-1", "-i", src, "-frames:v", "1",
 				"-vf", fmt.Sprintf("scale=-2:'min(%d,ih)'", maxH), "-q:v", "3", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1")
 		} else {
