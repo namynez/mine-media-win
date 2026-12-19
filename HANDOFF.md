@@ -41,7 +41,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-19)
-- PC 묶음 2.1.77 (MineMusic 내보내기: 곡 고르기·어느 화면에서든) · PC 리모컨 1.2.4 · 트레이 1.1.9
+- PC 묶음 2.1.78 (TubeDeck → MineMusic 으로 듣기, MineMusic 유튜브 주소) · PC 리모컨 1.2.4 · 트레이 1.1.9
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.56 (57) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.35 (37)
 
@@ -78,6 +78,17 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-19 오후 TubeDeck → MineMusic 으로 듣기 · MineMusic 유튜브 주소 (PC 2.1.78) — 사용자: "tubedeck에서 듣던 걸 minemusic으로 넘겨 주게, 섹터(챕터)로 나뉜 영상이면 나눠서, 아니면 통째로, 메뉴에 'MineMusic으로 듣기'", "tubedeck에서 온 음원은 내 리스트 'TubeDeck'에", "PC만", "넣고 바로 재생이 기본, 넣기만 옵션", "minemusic에 유튜브 url 넣으면 음원만 뽑아 내도록"
+- MineMusic Song 에 vid·from·to (영상을 정해 둔 곡, 챕터 구간). songKey "V:vid@from", resolveSong 은 검색 없이 그 영상, songFromQuery·JS qs 도 vid/from/to. JS resolveSong(s.vid) → res.seg → srcOf '/api/seg?id&from&to'. mySong 이 vid 곡 필드를 지킴.
+- kpopplayer/ytvideo.go:
+  - /api/seg: 받아 둔 영상 소리에서 그 구간만 ffmpeg 복사로 잘라 seg/ 에 두고 줌 (-ss 는 입력 뒤: 입력 앞이면 WebM 색인까지 앞당겨져 구간이 길어짐). 폰·구간 없음은 /stream 으로.
+  - /api/tubedeck/add {id,title,channel,dur,at,play,chapters}: ytVidSongs(챕터 2개 넘으면 챕터마다, PC 만) → mylists 의 'TubeDeck' 리스트(없으면 만듦, 같은 곡은 다시 안 넣음) → play 면 자기 /api/mcp/ui/call load(창이 닫혀 있으면 엶, 지금 보던 챕터부터), 리스트 화면 reloadLists.
+  - /api/yturl?u=: 유튜브 주소(watch·youtu.be·shorts·live·embed·music) → next 응답에서 제목·채널·챕터(진행 막대 챕터, 없으면 설명란 macroMarkersListItemRenderer) → 곡들. 화면: 검색창에 주소를 넣으면 openYTURL(검색 결과 화면처럼, 누르면 듣기·담기).
+  - 내보내기: 챕터 곡은 그 구간만 (segFile).
+- tubedeck/tomm.go: /api/to-minemusic → MineMusic(37851)이 꺼져 있으면 ../MineMusicPlayer/MineMusicPlayer.exe --mcp 로 켜고 /api/tubedeck/add 로 넘김. 폰 접속에서는 막음.
+  player.js 설정 메뉴 'MineMusic으로 듣기'(챕터 N곡으로/영상 전체 한 곡 · 바로 재생/넣기만), 'MineMusic으로 넘긴 뒤'(S.mmPlay, 기본 바로 재생). 바로 재생이면 TubeDeck 영상은 멈춤. 생방송·방송사 TV·내 동영상은 안 보임.
+- 리눅스 시험: 두 엔진을 함께 켜고 TubeDeck API 로 3챕터 영상을 넘김 → MineMusic 창이 'TubeDeck' 큐로 지금 보던 챕터(5.5초 → 둘째)부터 /api/seg 4초 구간 재생. 구간 0~4·4~8·8~끝 모두 4.0초. 유튜브 주소 → 곡 1개(여기서는 유튜브에 못 가 챕터 없음). 실제 유튜브 챕터 영상은 PC 확인.
 
 ## 2026-12-19 오후 내보내기 고침 (PC 2.1.77, 안드로이드 1.0.56, 아이폰 1.0.35) — 사용자: "리스트 한꺼번에 혹은 개별 곡 선택 모두 되나?"
 - 고치기 전: 내 리스트에는 곡 고르기가 없었고(선택은 차트·검색만), 차트·검색의 곡 ⋯ '내보내기'는 엔진이 내 리스트에서 곡을 찾아 "내보낼 곡이 없어요"로 실패.

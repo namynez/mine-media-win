@@ -792,7 +792,7 @@ const store = {
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 };
 const fmt = s => { if(!isFinite(s) || s < 0) s = 0; s = Math.floor(s); return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); };
-const keyOf = s => s.local ? 'L:' + s.local.toLowerCase() : s.artist + ' - ' + s.title;   // 파일 곡은 경로로 구별
+const keyOf = s => s.local ? 'L:' + s.local.toLowerCase() : s.vid ? 'V:' + s.vid + '@' + (+s.from || 0).toFixed(1) : s.artist + ' - ' + s.title;   // 파일 곡은 경로로 구별
 let curStatus = '';
 function setStatus(t, mode){
   curStatus = mode === 'busy' ? (t || '') : ''; publish();
@@ -828,7 +828,7 @@ const ICON_EQ = '<svg viewBox="0 0 24 24"><path d="M4 20h3V10H4v10zm6.5 0h3V4h-3
 const ICON_ADD = '<svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>';
 const ICON_OK = '<svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>';
 const ICON_DEL = '<svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
-const qs = s => 'a=' + encodeURIComponent(s.artist || '') + '&t=' + encodeURIComponent(s.title || '') + '&sid=' + encodeURIComponent(s.songId || '') + '&al=' + encodeURIComponent(s.album || '');
+const qs = s => 'a=' + encodeURIComponent(s.artist || '') + '&t=' + encodeURIComponent(s.title || '') + '&sid=' + encodeURIComponent(s.songId || '') + '&al=' + encodeURIComponent(s.album || '') + (s.vid ? '&vid=' + s.vid + '&from=' + (+s.from || 0) + '&to=' + (+s.to || 0) : '');
 const BROWSE = {search: 1, artist: 1, album: 1};          // 둘러보기 화면: 곡을 누르면 바로 듣기, 담기는 따로
 const isBrowse = () => !!BROWSE[view.kind];
 let tt = null, nav = [], sel = new Set();
@@ -1217,6 +1217,7 @@ function renderRecent(){
 }
 async function doSearch(q){
   q = (q || '').trim(); if (!q) return;
+  if (/(youtube\.com\/(watch|shorts\/|live\/|embed\/)|youtu\.be\/)/i.test(q)) return openYTURL(q);
   store.set('recent', [q, ...store.get('recent', []).filter(x => x !== q)].slice(0, 10)); renderRecent();
   nav = [];
   showView({id: 'search:' + q, title: '‘' + q + '’ 검색 중…', kind: 'search', songs: []});
@@ -1225,6 +1226,18 @@ async function doSearch(q){
   if (tab !== 'search' || view.id !== 'search:' + q) return;
   lastSearch = {id: 'search:' + q, title: '‘' + q + '’ 검색 결과', kind: 'search', songs: r.songs || [], artists: r.artists || [], albums: r.albums || [], error: r.error};
   showView(lastSearch);
+}
+// 검색창에 유튜브 주소: 그 영상의 소리를 곡으로 (챕터가 나뉜 영상이면 챕터마다 한 곡 — PC)
+async function openYTURL(u){
+  nav = [];
+  const vid = 'yt:' + u;
+  showView({id: vid, title: '유튜브 영상 읽는 중…', kind: 'search', songs: []});
+  let r;
+  try { r = await jget('/api/yturl?u=' + encodeURIComponent(u)); } catch(e){ r = {error: e.message || '읽지 못했어요'}; }
+  if (tab !== 'search' || view.id !== vid) return;
+  lastSearch = {id: vid, title: (r.title || '유튜브 영상') + (r.songs && r.songs.length > 1 ? ' · 챕터 ' + r.songs.length + '곡' : ''), kind: 'search', songs: r.songs || [], artists: [], albums: [], error: r.error};
+  showView(lastSearch);
+  if (r.songs && r.songs.length) toast(r.songs.length > 1 ? '챕터마다 한 곡으로 나눴어요. 눌러서 듣거나 담으세요' : '영상의 소리를 곡으로 가져왔어요. 눌러서 듣거나 담으세요');
 }
 $('sForm').onsubmit = e => { e.preventDefault(); doSearch($('q').value); };
 
@@ -1269,6 +1282,7 @@ $('bAddAll').onclick = () => addManyToMy(view.songs);
 
 /* 내 리스트 (여러 개) */
 const mySong = s => s.local ? {title: s.title, artist: s.artist || '', album: s.album || '', image: '', local: s.local, dur: s.dur || 0, tx: !!s.tx, art: !!s.art}   // 내 음악 파일: 경로만 기억
+  : s.vid ? {title: s.title, artist: s.artist || '', album: s.album || '', image: s.image || '', vid: s.vid, from: +s.from || 0, to: +s.to || 0, dur: s.dur || 0}   // 유튜브 영상(챕터) 곡
   : ({title: s.title, artist: s.artist, album: s.album || '', image: s.image || '', thumb: s.thumb || '', songId: s.songId || '', artistId: s.artistId || '', albumId: s.albumId || ''});
 $('bClearMy').onclick = () => {
   const l = listSongsOf(view.listId);
@@ -1280,6 +1294,8 @@ $('bPlayAll').onclick = () => { if (shuffle && view.songs.length > 1) playFromVi
 /* ---------- 유튜브 검색 / 미리 준비 ---------- */
 function resolveSong(s){
   if (s.local) return Promise.resolve({id: 'L:' + s.local, local: true, tx: !!s.tx, duration: s.dur || 0, title: s.title});
+  // 유튜브 영상을 정해 둔 곡 (TubeDeck 에서 넘긴 것·유튜브 주소): 검색 없이, 챕터면 엔진이 그 구간만 잘라 줌
+  if (s.vid) return Promise.resolve({id: s.vid, title: s.title, channel: s.artist, duration: s.dur || (s.to > s.from ? s.to - s.from : 0), seg: (+s.from || +s.to) ? {from: +s.from || 0, to: +s.to || 0} : null});
   const k = keyOf(s);
   if (!cache.has(k)){
     const p = fetch('/api/resolve?' + qs(s)).then(async r => {
@@ -3372,7 +3388,7 @@ let offlineStart = false;
 const bootAt = Date.now();
 
 /* ---------- 내 음악: PC에 저장된 음원 파일 ---------- */
-const srcOf = res => res.local ? '/lm/f?path=' + encodeURIComponent(res.id.slice(2)) + (res.tx ? '&tx=1' : '') : '/stream?id=' + res.id;
+const srcOf = res => res.local ? '/lm/f?path=' + encodeURIComponent(res.id.slice(2)) + (res.tx ? '&tx=1' : '') : res.seg ? '/api/seg?id=' + res.id + '&from=' + res.seg.from + '&to=' + res.seg.to : '/stream?id=' + res.id;
 const LM = {
   data: {folders: [], items: []}, folder: store.get('lmFolder', ''),
   base(p){ return String(p).split(/[\\/]/).filter(Boolean).pop() || p; },

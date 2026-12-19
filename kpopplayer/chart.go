@@ -28,6 +28,11 @@ type Song struct {
 	Dur   float64 `json:"dur,omitempty"`
 	Tx    bool    `json:"tx,omitempty"`
 	Art   bool    `json:"art,omitempty"`
+	// 유튜브 영상을 그대로 곡으로 (TubeDeck 에서 넘긴 것 · 검색창에 넣은 유튜브 주소): 검색 없이 이 영상.
+	// From·To 가 있으면 그 구간(챕터)만 — PC 엔진이 잘라서 줌 (/api/seg). To 0 = 영상 끝까지
+	Vid  string  `json:"vid,omitempty"`
+	From float64 `json:"from,omitempty"`
+	To   float64 `json:"to,omitempty"`
 }
 
 type Chart struct {

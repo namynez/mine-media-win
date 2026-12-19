@@ -580,6 +580,13 @@ func expOne(j *expJob, s Song, ff string) (string, bool, error) {
 		return "", false, errors.New("곡 파일이 없어요")
 	}
 	src := aj.path
+	if s.Vid != "" && (s.From > 0 || s.To > 0) && segOK() { // 영상의 챕터 곡: 그 구간만
+		p, err := segFile(s.Vid, s.From, s.To)
+		if err != nil {
+			return "", false, err
+		}
+		src = p
+	}
 	ext := strings.ToLower(filepath.Ext(src))
 	t := gatherTags(s, res.Duration)
 	isOpus := ext == ".webm" || ext == ".opus" || ext == ".caf"

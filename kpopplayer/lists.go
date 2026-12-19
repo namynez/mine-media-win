@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -226,7 +227,9 @@ func saveMyList(s []Song) error {
 func songFromQuery(r *http.Request) (Song, error) {
 	q := r.URL.Query()
 	s := Song{Artist: strings.TrimSpace(q.Get("a")), Title: strings.TrimSpace(q.Get("t")),
-		SongID: q.Get("sid"), Album: q.Get("al")}
+		SongID: q.Get("sid"), Album: q.Get("al"), Vid: q.Get("vid")}
+	s.From, _ = strconv.ParseFloat(q.Get("from"), 64)
+	s.To, _ = strconv.ParseFloat(q.Get("to"), 64)
 	if s.Title == "" {
 		return s, fmt.Errorf("곡 정보 없음")
 	}

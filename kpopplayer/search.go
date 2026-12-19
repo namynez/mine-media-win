@@ -233,6 +233,9 @@ func songKey(s Song) string {
 	if s.Local != "" { // 파일 곡은 경로로 구별 (같은 곡의 유튜브 버전과 따로)
 		return "L:" + strings.ToLower(s.Local)
 	}
+	if s.Vid != "" { // 유튜브 영상(챕터) 곡
+		return "V:" + s.Vid + "@" + strconv.FormatFloat(s.From, 'f', 1, 64)
+	}
 	return s.Artist + " - " + s.Title
 }
 
@@ -243,6 +246,13 @@ func cachedResolve(song Song) *Resolved {
 }
 
 func resolveSong(song Song) (*Resolved, error) {
+	if song.Vid != "" && reVideoID.MatchString(song.Vid) { // 영상을 정해 둔 곡: 검색하지 않음
+		d := song.Dur
+		if song.To > song.From {
+			d = song.To - song.From
+		}
+		return &Resolved{ID: song.Vid, Title: song.Title, Channel: song.Artist, Duration: d, From: "video"}, nil
+	}
 	key := songKey(song)
 	if r := cachedResolve(song); r != nil {
 		return r, nil

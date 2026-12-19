@@ -1027,6 +1027,21 @@ class Player {
     } else { this.ab = null; this.toastIn('구간 반복 해제'); }
     this.renderRail();
   }
+  // ---- MineMusic 으로 듣기 (PC): 'TubeDeck' 리스트에 (챕터가 있으면 챕터마다 한 곡), 기본은 바로 재생 ----
+  mmOK() { return typeof Rec !== 'undefined' && Rec.can() && this.info && !this.info.live && !this.info.tv && /^[A-Za-z0-9_-]{11}$/.test(this.info.id || ''); }
+  async toMineMusic() {
+    const play = S.mmPlay !== false, m = this.meta || {};
+    const body = { id: this.info.id, title: m.title || this.info.title || '', channel: m.channel || this.info.channel || '', dur: this.duration() || 0,
+      at: this.v.currentTime || 0, play, chapters: (this.chapters || []).map(c => ({ start: +c.start || 0, end: +c.end || 0, title: c.title || '' })) };
+    this.toastIn('MineMusic으로 넘기는 중…', 1500);
+    try {
+      const r = await API.send('/api/to-minemusic', body);
+      if (play && !r.playErr) this.pause();
+      const what = r.chapters ? '챕터 ' + r.added + '곡' : '영상 한 곡';
+      toast(r.playErr ? `MineMusic 'TubeDeck' 리스트에 ${what}을 넣었어요 (재생은 못 했어요: ${r.playErr})`
+        : play ? `MineMusic에서 들어요 · 'TubeDeck' 리스트에 ${what}` : `MineMusic 'TubeDeck' 리스트에 ${what}을 넣었어요`, { ms: 4500 });
+    } catch (e) { toast('MineMusic으로 넘기지 못했어요: ' + e.message, { err: true }); }
+  }
   // ---- 녹화 (PC): 일반 영상은 구간(시작·끝 표시, 구간 반복 A-B 와 같은 표시), 생방송은 누른 때부터 ----
   recOK() { return typeof Rec !== 'undefined' && Rec.can() && this.mode === 'main' && this.info && !this.info.tv && !/^tv:/.test(this.info.id || '') && !(this.cur && this.cur.audio); }
   recTitle() { return (this.meta && this.meta.title) || (this.info && this.info.title) || ''; }
@@ -1289,6 +1304,10 @@ class Player {
       if (this.mode === 'main' && this.info && !this.info.live) {
         const abK = !this.ab ? '꺼짐' : this.ab.b === undefined ? 'A ' + fmtTime(this.ab.a) + ' → B?' : fmtTime(this.ab.a) + ' ~ ' + fmtTime(this.ab.b);
         add(`${ic('replay')}구간 반복 (A-B)<span class="k">${abK}</span>`, () => { this.abStep(); this.closeMenu(); });
+      }
+      if (this.mode === 'main' && this.mmOK()) {
+        add(`${ic('headphones')}MineMusic으로 듣기<span class="k">${(this.chapters || []).length >= 2 ? '챕터 ' + this.chapters.length + '곡으로' : '영상 전체 한 곡'} · ${S.mmPlay === false ? '넣기만' : '바로 재생'}</span>`, () => { this.closeMenu(); this.toMineMusic(); });
+        add(`${ic('headphones')}MineMusic으로 넘긴 뒤<span class="k">${S.mmPlay === false ? '리스트에 넣기만' : '바로 재생'}</span>`, () => { saveSettings({ mmPlay: S.mmPlay === false }); this.openMenu('root'); });
       }
       if (this.mode === 'main' && this.info && this.recOK()) {
         const st = this.recState();
