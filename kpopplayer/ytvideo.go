@@ -367,12 +367,22 @@ func registerYTVideo(mux *http.ServeMux) {
 			At       float64     `json:"at"`
 			Play     bool        `json:"play"`
 			Chapters []ytChapter `json:"chapters"`
+			Marks    []Mark      `json:"marks"` // TubeDeck 에서 구간 분석을 해 둔 것 (폰 TubeDeck 등)
 		}
 		if r.Method != http.MethodPost || json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&b) != nil || !reVideoID.MatchString(b.ID) {
 			jsonErr(w, 400, "잘못된 요청")
 			return
 		}
 		songs := ytVidSongs(b.ID, b.Title, b.Channel, b.Chapters, b.Dur)
+		if len(songs) == 1 && len(b.Marks) >= 2 { // TubeDeck 이 구간을 알려 줌: 이 기기가 아는 것보다 나으면 그걸로
+			if old, ok := marksGet(b.ID); !ok || betterMarks(b.Marks, old) {
+				marksPut(b.ID, b.Marks)
+				if hasUntitled(b.Marks) || checkedCount(b.Marks) > titledCount(b.Marks) { // 분석에서 온 것: 다시 분석하지 않게
+					marksDonePut(b.ID, b.Dur)
+				}
+				logf("곡 구간 %s: TubeDeck 에서 %d곡", b.ID, len(b.Marks))
+			}
+		}
 		if len(songs) == 1 { // 영상 전체: 설명란 시간표(또는 설명란 챕터)로 곡 목록, 없으면 조용한 곳 분석을 미리 해 둠
 			ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 			in, _ := ytVideoInfoX(ctx, b.ID)

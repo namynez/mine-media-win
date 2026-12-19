@@ -354,6 +354,7 @@ body.watching #side{background:var(--bg2)}
 .rail .seg.intro,.rail .seg.outro{background:#3dd8ff}
 .rail .seg.sponsor{background:#00d400}
 .rail .gap{position:absolute;top:-1px;bottom:-1px;width:3px;background:#000;opacity:.85}
+.rail .gap.sg{width:2px;background:#fff;opacity:.7}  /* 구간 분석 경계 */
 .rail .hoverbar{position:absolute;left:0;top:0;bottom:0;background:#ffffff33;border-radius:2px;display:none}
 .prog2:hover .hoverbar{display:block}
 .knob{position:absolute;width:14px;height:14px;border-radius:50%;background:#ff4a6a;top:50%;margin:-7px 0 0 -7px;transform:scale(0);transition:transform .12s;box-shadow:0 0 0 3px #ff3d6e44}

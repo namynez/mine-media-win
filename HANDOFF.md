@@ -47,7 +47,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-19)
-- PC 묶음 2.1.90 (트레이 AI 작은 창 자리) · PC 리모컨 1.2.4 · 트레이 1.1.10
+- PC 묶음 2.1.91 (TubeDeck 구간 분석) · PC 리모컨 1.2.4 · 트레이 1.1.10
 - TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.66 (67) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.31 (33) · MineMusic 1.0.44 (46)
 
@@ -84,6 +84,12 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 새벽 TubeDeck 구간 분석 1단계 PC (PC 2.1.91) — 사용자: "튜브덱 영상 메뉴에 구간 분석: 여러 곡이면 구간 경계를 찾아 마인뮤직처럼 표시, 다음·이전 영상 단추가 다음·이전 구간으로, 그 상태로 마인뮤직에 공유되면 구간 정보도 함께" + "폰에서 튜브덱 → 마인뮤직 공유" → 범위: PC·폰 모두, 넘기기 안드로이드·아이폰 둘 다. 3단계로: 1 PC 구간 분석, 2 폰 넘기기, 3 폰 자체 분석.
+- TubeDeck tubedeck/segs.go: GET/POST /api/segments?id=(&dur=) {state idle|working|done|error, marks, msg, bytes}. PC 는 MineMusic 엔진이 분석(mmEnsure 로 창 없이 켜고 GET 37851/api/silence?dur= 45분까지, 받는 중엔 /api/audio/progress 바이트) → 결과가 MineMusic marks.json 에도 남아 넘길 때 그대로. 처음 GET 은 MineMusic /api/marks(새, 분석 없이 아는 것만)로. done 뒤 GET 도 /api/marks 로 새 제목. segs_phone.go: 폰 저장(segments.json)·분석은 3단계.
+- 화면 player.js: segOK(본 화면·생방송 아님·6분 넘음), 영상 열 때 segPeek, 설정 메뉴 '구간 분석'(챕터 2개 넘는 영상은 안 보임: 챕터가 이미 구간) — 상태(받는 중 NMB / N곡 · 제목 M곡 / 실패), 진행 막대 흰 경계(.gap.sg), 시간 옆 이름 chapterAt 이 구간으로 'i/n 제목|곡 정보 없음|곡 N', goNext/goPrev → segStep(다음 구간, 이전은 5초 넘으면 그 곡 처음; 끝이면 다음 영상), 단추·미디어 키·Shift+N/P 모두. done 뒤 제목 없는 곡이 있으면 30초마다(최대 약 20분) 새 제목. toMineMusic 에 marks 도.
+- MineMusic: /api/marks, /api/tubedeck/add 가 marks 를 받으면(더 나으면) 저장, 분석에서 온 것이면 marks-done.
+- 시험: 리눅스에서 두 엔진 함께 — TubeDeck POST → MineMusic 분석 → done 7곡, to-minemusic 됨. TubeDeck 화면은 유튜브가 막혀 못 띄움(코드·문법만).
 
 ## 2026-12-19 밤 트레이 AI 작은 창 자리 (PC 2.1.90, 트레이 1.1.10) — 사용자: "minemedia AI 표시창이 작업 표시줄 중간쯤에 걸쳐서 나와 다시 옮겨야 함, 오른쪽 아래에서 지금보다 조금 위로"
 - 원인(traybox/ui_windows.go): 처음엔 작업 영역 오른쪽 아래 8px 에 두지만, 숨길 때 창의 '위쪽'을 기억 → 다시 띄울 때 일이 늘어 키가 커지면 아래로 자라 작업 표시줄에 걸침.

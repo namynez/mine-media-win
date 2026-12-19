@@ -73,7 +73,7 @@ class Player {
     this.v = $('video'); this.$ = $;
     this.v.volume = this.mode === 'tile' ? 1 : (S.volume ?? 0.8);
     this.v.playbackRate = 1;
-    this.chapters = []; this.sponsor = []; this.skipped = new Set();
+    this.chapters = []; this.sponsor = []; this.skipped = new Set(); this.segs = []; this.segSt = null;
     this.stalls = [];
     this.bindUI();
   }
@@ -83,7 +83,7 @@ class Player {
     this.stop();
     this.ab = null; this.forceOnline = false; if (this.recMark) this.recCancel(true);
     { const sb = this.$('.statsBox'); if (sb && sb.classList.contains('on')) this.toggleStats(); } // 새 영상을 열면 재생 정보는 닫음
-    this.meta = meta; this.info = null; this.lv = {}; this.forceDash = false; this.audLang = null; this.noTvn = false; this.sb = null; this._sbPre = null; this.chapters = []; this.sponsor = []; this.skipped = new Set();
+    this.meta = meta; this.info = null; this.lv = {}; this.forceDash = false; this.audLang = null; this.noTvn = false; this.sb = null; this._sbPre = null; this.chapters = []; this.sponsor = []; this.skipped = new Set(); this.segs = []; this.segSt = null; clearTimeout(this.segT);
     if (this.netHolding) { this.netHolding = false; clearTimeout(this.netHoldT); this.$('.toastIn').classList.remove('on'); }
     this.loadSeq = (this.loadSeq || 0) + 1; const seq = this.loadSeq;
     // 재생 정보: 시작에 걸린 시간 (정보 받기 · 첫 화면)
@@ -116,6 +116,7 @@ class Player {
     if (this.tm) this.tm.info = performance.now() - this.tm.t0;
     this.meta.title = this.meta.title || info.title;
     this.chapters = (info.chapters || []).map(c => ({ start: +c.start, end: +c.end, title: c.title }));
+    if (this.segOK()) this.segPeek();
     this.el.classList.toggle('isLive', !!info.live);
     this.$('.liveBadge').style.display = info.live ? '' : 'none';
     if (this.mode === 'main') this.recUI();
@@ -772,11 +773,11 @@ class Player {
       mp.onclick = (e) => { keep(e); this.toggle(); };
       // 이전·다음: 누르면 조작 막대를 숨기고 바로 넘어감 (넘어가는 동안 큰 ⏭ 아이콘이 남아 보이지 않게)
       const go = (e, fn) => { e.stopPropagation(); this.el.classList.remove('ui'); clearTimeout(this.uiT); fn(); };
-      $('.m-next').onclick = (e) => go(e, () => { this.o.onNext && this.o.onNext(); });
-      $('.m-prev').onclick = (e) => { if (e.currentTarget.classList.contains('dis')) { e.stopPropagation(); return; } go(e, () => { this.o.onPrev && this.o.onPrev(); }); };
+      $('.m-next').onclick = (e) => go(e, () => this.goNext());
+      $('.m-prev').onclick = (e) => { if (e.currentTarget.classList.contains('dis') && this.segs.length < 2) { e.stopPropagation(); return; } go(e, () => this.goPrev()); };
     }
-    const nb = $('.b-next'); if (nb) nb.onclick = () => this.o.onNext && this.o.onNext();
-    const pb0 = $('.b-prev'); if (pb0) pb0.onclick = (e) => { if (pb0.classList.contains('dis')) return; this.o.onPrev && this.o.onPrev(); };
+    const nb = $('.b-next'); if (nb) nb.onclick = () => this.goNext();
+    const pb0 = $('.b-prev'); if (pb0) pb0.onclick = (e) => { if (pb0.classList.contains('dis') && this.segs.length < 2) return; this.goPrev(); };
     $('.b-mute').onclick = () => {
       if (this.o.onMuteClick) { this.o.onMuteClick(); return; }
       if (v.muted || v.volume === 0) { v.muted = false; if (v.volume === 0) v.volume = 0.5; } else v.muted = true;
@@ -1028,11 +1029,63 @@ class Player {
     this.renderRail();
   }
   // ---- MineMusic 으로 듣기 (PC): 'TubeDeck' 리스트에 (챕터가 있으면 챕터마다 한 곡), 기본은 바로 재생 ----
+  // ---- 구간 분석: 한 영상에 여러 곡이 든 경우 곡 경계 (PC 는 MineMusic 엔진이 분석, 결과는 MineMusic 에도 남음) ----
+  //  진행 막대에 경계, 시간 옆에 지금 곡 이름, 다음·이전 단추(미디어 키·Shift+N/P)는 다음·이전 구간으로 (마지막 구간에서 다음은 다음 영상)
+  segOK() { return this.mode === 'main' && this.info && !this.info.live && !this.info.tv && /^[A-Za-z0-9_-]{11}$/.test(this.info.id || '') && (this.duration() || this.info.duration || 0) > 360; }
+  segLabel(m, i) { return m.title || (m.c ? '곡 정보 없음' : '곡 ' + (i + 1)); }
+  segApply(r) {
+    if (!r) return;
+    this.segSt = r;
+    if (r.marks && r.marks.length >= 2 && JSON.stringify(r.marks) !== JSON.stringify(this.segs)) { this.segs = r.marks; this.renderRail(); }
+  }
+  async segPeek() {
+    const id = this.info.id;
+    try { const r = await API.get('/api/segments?id=' + id, { timeout: 8000 }); if (this.info && this.info.id === id) { this.segApply(r); if (r.state === 'working') this.segPoll(id); } } catch (e) { }
+  }
+  async segStart() {
+    const id = this.info.id, d = Math.round(this.duration() || this.info.duration || 0);
+    try {
+      const r = await API.send('/api/segments?id=' + id + '&dur=' + d, {});
+      this.segApply(r); toast('구간 분석을 시작했어요 · 긴 영상은 소리를 받는 데 몇 분 걸려요');
+      this.segPoll(id);
+    } catch (e) { toast('구간 분석을 하지 못했어요: ' + e.message, { err: true }); }
+  }
+  segPoll(id, quiet) {
+    clearTimeout(this.segT);
+    this.segT = setTimeout(async () => {
+      if (!this.info || this.info.id !== id) return;
+      let r; try { r = await API.get('/api/segments?id=' + id, { timeout: 8000 }); } catch (e) { return this.segPoll(id, quiet); }
+      if (!this.info || this.info.id !== id) return;
+      const was = this.segSt && this.segSt.state;
+      this.segApply(r);
+      if (r.state === 'working') return this.segPoll(id);
+      if (r.state === 'error' && was === 'working') return toast(r.msg || '구간 분석에 실패했어요', { err: true });
+      if (r.state === 'done' && was === 'working') toast(this.segs.length >= 2 ? '구간 ' + this.segs.length + '곡을 찾았어요 · 다음/이전 단추가 구간으로 움직여요' : (r.msg || '곡 사이를 찾지 못했어요'));
+      // 제목 없는 곡이 있으면 한동안 30초마다 다시 (MineMusic AI 가 찾는 대로)
+      if (this.segs.some(m => !m.title) && (this._segRe = (this._segRe || 0) + 1) < 40) this.segT = setTimeout(() => this.segPoll(id, true), 26000);
+    }, quiet ? 4000 : 4000);
+  }
+  segIdx(t) { let k = -1; for (let i = 0; i < this.segs.length; i++) if (+this.segs[i].t <= t + 0.5) k = i; return k; }
+  segStep(dir) {
+    if (this.segs.length < 2) return false;
+    const t = this.v.currentTime, starts = this.segs.map(m => +m.t || 0), k = Math.max(0, this.segIdx(t));
+    let to = null;
+    if (dir > 0) { if (k + 1 < starts.length) to = k + 1; }
+    else if (t - starts[k] > 5) to = k;
+    else if (k > 0) to = k - 1;
+    if (to == null) return false;
+    this.seek(starts[to]); if (this.v.paused) this.play && this.play();
+    toast('곡 ' + (to + 1) + ' / ' + starts.length + ' · ' + this.segLabel(this.segs[to], to));
+    return true;
+  }
+  goNext() { if (!this.segStep(1)) this.o.onNext && this.o.onNext(); }
+  goPrev() { if (!this.segStep(-1)) this.o.onPrev && this.o.onPrev(); }
   mmOK() { return typeof Rec !== 'undefined' && Rec.can() && this.info && !this.info.live && !this.info.tv && /^[A-Za-z0-9_-]{11}$/.test(this.info.id || ''); }
   async toMineMusic() {
     const play = S.mmPlay !== false, m = this.meta || {};
     const body = { id: this.info.id, title: m.title || this.info.title || '', channel: m.channel || this.info.channel || '', dur: this.duration() || 0,
-      at: this.v.currentTime || 0, play, chapters: (this.chapters || []).map(c => ({ start: +c.start || 0, end: +c.end || 0, title: c.title || '' })) };
+      at: this.v.currentTime || 0, play, chapters: (this.chapters || []).map(c => ({ start: +c.start || 0, end: +c.end || 0, title: c.title || '' })),
+      marks: this.segs && this.segs.length >= 2 ? this.segs : undefined };   // 구간 분석 결과도 함께
     this.toastIn('MineMusic으로 넘기는 중…', 1500);
     try {
       const r = await API.send('/api/to-minemusic', body);
@@ -1198,8 +1251,8 @@ class Player {
       const set = (a, f) => { try { ms.setActionHandler(a, f); } catch (e) { } };
       set('play', () => mediaBtn('play', this));
       set('pause', () => mediaBtn('pause', this));
-      set('nexttrack', () => this.o.onNext && this.o.onNext());
-      set('previoustrack', () => { if (this.v.currentTime > 5 || !this.o.onPrev) this.seek(0); else this.o.onPrev(); });
+      set('nexttrack', () => this.goNext());
+      set('previoustrack', () => { if (this.segStep(-1)) return; if (this.v.currentTime > 5 || !this.o.onPrev) this.seek(0); else this.o.onPrev(); });
       set('seekbackward', (d) => this.seek(this.v.currentTime - ((d && d.seekOffset) || 10)));
       set('seekforward', (d) => this.seek(this.v.currentTime + ((d && d.seekOffset) || 10)));
       set('seekto', (d) => this.seek(d.seekTime));
@@ -1229,6 +1282,7 @@ class Player {
   chapterAt(t) {
     let c = null;
     for (const ch of this.chapters) if (t >= ch.start) c = ch;
+    if (!c && this.segs && this.segs.length >= 2){ const k = this.segIdx(t); if (k >= 0) c = { start: +this.segs[k].t, title: (k + 1) + '/' + this.segs.length + ' ' + this.segLabel(this.segs[k], k) }; }
     return c;
   }
   tick() {
@@ -1270,6 +1324,7 @@ class Player {
     gaps.innerHTML = ''; segs.innerHTML = '';
     if (!d) return;
     for (const c of this.chapters.slice(1)) { const g = document.createElement('div'); g.className = 'gap'; g.style.left = (c.start / d * 100) + '%'; gaps.appendChild(g); }
+    if (!(this.chapters.length >= 2)) for (const m of (this.segs || []).slice(1)) { const g = document.createElement('div'); g.className = 'gap sg'; g.style.left = (+m.t / d * 100) + '%'; gaps.appendChild(g); }   // 구간 분석 경계
     if (this.ab) { const g = document.createElement('div'); g.className = 'seg ab'; const b = this.ab.b !== undefined ? this.ab.b : this.ab.a + d * 0.004; g.style.left = (this.ab.a / d * 100) + '%'; g.style.width = Math.max(0.4, (b - this.ab.a) / d * 100) + '%'; segs.appendChild(g); }
     for (const s of this.sponsor) { const g = document.createElement('div'); g.className = 'seg ' + s.cat; g.style.left = (s.start / d * 100) + '%'; g.style.width = Math.max(0.3, (s.end - s.start) / d * 100) + '%'; g.title = SB_NAMES[s.cat] || s.cat; segs.appendChild(g); }
   }
@@ -1304,6 +1359,11 @@ class Player {
       if (this.mode === 'main' && this.info && !this.info.live) {
         const abK = !this.ab ? '꺼짐' : this.ab.b === undefined ? 'A ' + fmtTime(this.ab.a) + ' → B?' : fmtTime(this.ab.a) + ' ~ ' + fmtTime(this.ab.b);
         add(`${ic('replay')}구간 반복 (A-B)<span class="k">${abK}</span>`, () => { this.abStep(); this.closeMenu(); });
+      }
+      if (this.segOK() && !(this.chapters.length >= 2)) {
+        const st = this.segSt || {}, n = this.segs.length;
+        const k = st.state === 'working' ? (st.bytes ? '받는 중 ' + Math.round(st.bytes / 1e6) + 'MB' : (st.msg || '분석 중…')) : n >= 2 ? n + '곡 · 제목 ' + this.segs.filter(m => m.title).length + '곡' : st.state === 'error' ? '실패 · 다시' : '여러 곡이 든 영상의 곡 경계 찾기';
+        add(`${ic('queue')}구간 분석<span class="k">${k}</span>`, () => { this.closeMenu(); if (st.state !== 'working' && !(n >= 2 && st.state === 'done')) this.segStart(); else toast(n >= 2 ? '구간 ' + n + '곡 · 다음/이전 단추로 구간을 옮겨 다녀요' : '구간을 찾는 중이에요'); });
       }
       if (this.mode === 'main' && this.mmOK()) {
         add(`${ic('headphones')}MineMusic으로 듣기<span class="k">${(this.chapters || []).length >= 2 ? '챕터 ' + this.chapters.length + '곡으로' : '영상 전체 한 곡'} · ${S.mmPlay === false ? '넣기만' : '바로 재생'}</span>`, () => { this.closeMenu(); this.toMineMusic(); });
@@ -1543,8 +1603,8 @@ class Player {
       case 'End': this.seek(d - 1); break;
       case ',': if (v.paused) this.seek(v.currentTime - 1 / 30); break;
       case '.': if (v.paused) this.seek(v.currentTime + 1 / 30); break;
-      case 'N': if (e.shiftKey) { this.o.onNext && this.o.onNext(); break; } return false;
-      case 'P': if (e.shiftKey) { this.o.onPrev && this.o.onPrev(); break; } return false;
+      case 'N': if (e.shiftKey) { this.goNext(); break; } return false;
+      case 'P': if (e.shiftKey) { this.goPrev(); break; } return false;
       default:
         if (/^[0-9]$/.test(k) && d) { this.seek(d * (+k) / 10); break; }
         return false;

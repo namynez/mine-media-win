@@ -294,6 +294,19 @@ func registerSilence(mux *http.ServeMux) {
 		}
 		marksReply(w, m, dur)
 	})
+	// 이미 아는 곡 구간만 (분석은 하지 않음) — TubeDeck 이 영상을 열 때 물어봄 → {marks, done}
+	mux.HandleFunc("/api/marks", func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		if !reVideoID.MatchString(id) {
+			http.Error(w, "bad", 400)
+			return
+		}
+		m, ok := marksGet(id)
+		if !ok || len(m) < 2 {
+			m = []Mark{}
+		}
+		writeJSON(w, map[string]any{"marks": m, "done": ok && marksComplete(id, m, 0)})
+	})
 	// 폰: 분석할 소리 파일 (받기가 끝날 때까지 기다림, 긴 영상이라 15분까지) → {path}
 	mux.HandleFunc("/api/silence/src", func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("id")
