@@ -32,6 +32,8 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 기본은 늘 가장 좋은 화질·음질(성능 위주), 딜레이 줄이기(싱크 우선). 모바일에서 안 보이거나 안 되는 게 있으면 먼저 말할 것. 증상 땜빵 말고 원인을 찾을 것.
 - 실기기 확인: PC 연결(device_bash, `$HOME/mnt/Mine-Media`), scrcpy `C:\Work\scrcpy-win64-v4.1\`, 폰 SM-G991N(R3CR20HEWJV), TV Google TV Streamer(65291HFAG1WD38). TV를 직접 조작하기 전에 알림. 자동 승인 분류기가 막은 adb runner.bat 은 다시 시도하지 않음.
 - 토큰 절약. 프로젝트 문서는 요청/마무리 때만.
+- 빌드 (2026-12-19 사용자): push 해서 빌드를 시작하면 기다리지 말고 "몇 분 뒤에 확인해 달라"고 알려 줌 → 사용자가 그때 "릴리즈"라고 하면 결과를 받아 Release 에 넣음. 보통 걸리는 시간: PC 약 2분 · 안드로이드 약 4분 · 아이폰 약 1분 (모두 하면 약 5분).
+- 릴리즈 = 결과 가지(setup·apk·ipa-*)에서 받아 D:\Work\Mine-Media\Release\PC|Android|iOS\ 에 파일 그대로 (안드로이드는 서명 d41b4509bdb1e67c 확인). 전에 빌드 성공 여부를 gh run list 로 먼저 봄.
 
 ## 빌드 (작업 공간에서 직접 할 때)
 - 도구: go 1.24, nsis(makensis), mingw windres(x86_64-w64-mingw32-windres). Go 모듈 프록시 막힘 → 외부 라이브러리는 각 폴더 third_party 에 들여와 replace.
