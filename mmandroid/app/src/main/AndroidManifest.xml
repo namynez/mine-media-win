@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- 안드로이드 TV에도 설치 (터치 화면 없어도 됨) -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -10,6 +11,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 벨소리 만들기: '바로 내 벨소리로 지정' (사용자가 설정 화면에서 허락했을 때만) -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <!-- 폰의 음악 파일 읽기 (안드로이드 13 이상) -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <!-- 안드로이드 12 이하: 저장소 읽기 / 10 이하: PC에서 받은 음악을 음악 폴더에 쓰기 -->

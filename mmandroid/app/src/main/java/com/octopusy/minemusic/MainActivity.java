@@ -483,6 +483,25 @@ public class MainActivity extends Activity {
             });
         }
 
+        // 벨소리 만들기 (곡의 ⋯ 메뉴 › 벨소리 편집 탭): {path, start, dur, fade, set, name, artist}
+        @JavascriptInterface
+        public void ringtone(String json) {
+            new Thread(() -> {
+                boolean ok;
+                String msg;
+                try {
+                    msg = RingtoneMaker.make(MainActivity.this, new JSONObject(json));
+                    ok = true;
+                } catch (Throwable e) {
+                    appLog("ringtone: " + e);
+                    msg = "벨소리를 만들지 못했어요: " + (e.getMessage() != null ? e.getMessage() : e.toString());
+                    ok = false;
+                }
+                final String js = "window.__rtDone&&window.__rtDone(" + ok + "," + JSONObject.quote(msg) + ")";
+                ui.post(() -> { if (web != null) web.evaluateJavascript(js, null); });
+            }, "ringtone").start();
+        }
+
         @JavascriptInterface
         public void tvOn(boolean on) { tvMode = on; }
 

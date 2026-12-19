@@ -595,6 +595,38 @@
 #netBan{position:fixed;bottom:104px;left:50%;transform:translateX(-50%);z-index:9000;max-width:min(760px,calc(100vw - 24px));display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;border-radius:12px;background:#2b2230;border:1px solid #ff6b8a66;color:#f3e6ea;font-size:13px;line-height:1.45;box-shadow:0 8px 24px #0008}
 #netBan button{flex:none;background:none;border:0;color:inherit;opacity:.7;cursor:pointer;font-size:14px;padding:4px 6px}
 #netBan button:hover{opacity:1}
+
+  /* 벨소리 편집 탭 (폰 앱, 평소 숨김) */
+  #tabs .rtTab{color:#ffd36b}
+  section.list.rtMode .vhead,section.list.rtMode #cards,section.list.rtMode #songsHead,section.list.rtMode #ol{display:none!important}
+  #rtPane{display:none;padding:14px 18px 40px}
+  section.list.rtMode #rtPane{display:block}
+  .rtHead{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+  .rtHead img{width:56px;height:56px;border-radius:8px;object-fit:cover;background:var(--panel2);flex:none}
+  .rtHead .t{min-width:0;flex:1}.rtHead .t b{display:block;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rtHead .t span{color:var(--sub);font-size:13px}
+  .rtHead button,.rtRow button,.rtLen button{padding:7px 12px;border-radius:16px;background:var(--panel2);border:1px solid var(--line);color:var(--text);font-size:13px}
+  .rtTl{position:relative;height:84px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);overflow:hidden;touch-action:none;user-select:none;margin:4px 0 6px}
+  .rtTl .hb{position:absolute;bottom:0;background:#5b6475;border-radius:2px 2px 0 0}
+  .rtTl .ck{position:absolute;top:0;width:2px;height:14px;background:#ffd36b;opacity:.85}
+  .rtTl .selb{position:absolute;top:0;bottom:0;background:rgba(255,211,107,.22);border:2px solid #ffd36b;border-radius:8px;cursor:grab}
+  .rtTl .selb::before,.rtTl .selb::after{content:'';position:absolute;top:50%;width:6px;height:28px;margin-top:-14px;border-radius:3px;background:#ffd36b}
+  .rtTl .selb::before{left:-4px}.rtTl .selb::after{right:-4px}
+  .rtTl .ph{position:absolute;top:0;bottom:0;width:2px;background:#fff;display:none}
+  .rtAx{display:flex;justify-content:space-between;color:var(--sub);font-size:11px;margin-bottom:12px}
+  .rtSel{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .rtSel .tm{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
+  .rtSel .why{font-size:12.5px;color:#ffd36b}
+  .rtRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0}
+  .rtRow .lb{width:44px;color:var(--sub);font-size:13px}
+  .rtLen{display:inline-flex;gap:6px}.rtLen button.on{background:#ffd36b;color:#1a1400;border-color:#ffd36b;font-weight:800}
+  .rtOpt{display:flex;align-items:center;gap:8px;margin:10px 0;font-size:14px}
+  .rtOpt input{width:18px;height:18px}
+  .rtGo{display:flex;gap:10px;margin:16px 0 10px}
+  .rtGo button{flex:1;padding:13px 10px;border-radius:24px;font-weight:800;font-size:15px;background:var(--panel2);border:1px solid var(--line);color:var(--text)}
+  .rtGo button.pri{background:#ffd36b;color:#1a1400;border-color:#ffd36b}
+  .rtGo button:disabled{opacity:.5}
+  .rtMsg{font-size:13px;color:var(--sub);line-height:1.6;white-space:pre-line}
+  .rtMsg.ok{color:#7ee2a2}.rtMsg.err{color:#ff8a80}
 </style>
 </head>
 <body>
@@ -636,6 +668,7 @@
           <button data-tab="lm" title="PC에 저장된 음악 파일">내 음악</button>
           <button data-tab="onair">라디오</button>
           <button data-tab="hist">기록</button>
+          <button data-tab="rt" id="tabRt" class="rtTab" hidden>🔔 벨소리 편집</button>
         </div>
         <div class="sp"></div>
         <button id="bNew" class="gear" title="자주 듣는 가수의 새 앨범"><svg viewBox="0 0 24 24"><path d="M12 22c1.1 0 2-.9 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg><span class="nb" id="newBadge"></span></button>
@@ -670,6 +703,7 @@
         <div id="cards"></div>
         <h3 class="sec" id="songsHead" style="display:none;padding:0 18px">곡</h3>
         <ol id="ol"></ol>
+        <div id="rtPane"></div>
       </div>
     </section>
   </main>
@@ -1091,7 +1125,9 @@ async function loadList(src, refresh){
 
 /* 탭 */
 function setTab(t){
+  if (t !== 'rt' && typeof RT !== 'undefined') RT.stopPrev();
   tab = t; nav = [];
+  document.querySelector('section.list').classList.toggle('rtMode', t === 'rt');
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   $('genreBar').style.display = t === 'genre' ? '' : 'none';
   $('searchBar').style.display = t === 'search' ? '' : 'none';
@@ -1111,6 +1147,7 @@ function setTab(t){
   }
   else if (t === 'my'){ renderListBar(); openList(listId); }
   else if (t === 'lm'){ LM.open(); }
+  else if (t === 'rt'){ RT.render(); }
 }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
 
@@ -2280,6 +2317,7 @@ function songMenu(s, at){
   if (s.artistId) items.push({ic: ICO.artist, label: '가수 페이지', fn: () => { if (tab !== 'search' && tab !== 'my' && tab !== 'hist' && tab !== 'top100' && tab !== 'genre') setTab('search'); openArtist(s.artistId, s.artist); }});
   if (s.albumId) items.push({ic: ICO.album, label: '앨범 보기', fn: () => openAlbum(s.albumId)});
   items.push('-', {ic: '⟳', label: '곡 다시 받기', fn: () => refetchSong(s)});
+  if (RT.can()) items.push({ic: '🔔', label: '벨소리 만들기', fn: () => RT.open(s)});
   popMenu(at, items);
 }
 // 곡 다시 받기: 받아 둔 소리 파일을 지우고 새로 받음 (듣던 곡이면 멈췄다가 같은 자리부터 다시)
@@ -2301,6 +2339,178 @@ async function refetchSong(s){
   } catch(e){ toast('다시 받지 못했어요: ' + e.message); }
   if (isCur && songs[cur]) playIndex(cur, {at, autoplay: wasPlaying});
 }
+
+
+/* ---------- 벨소리 만들기 (폰 앱) ----------
+   곡의 ⋯ 메뉴 › 벨소리 만들기 → 평소 숨은 '벨소리 편집' 탭이 나타남.
+   하이라이트 추천: 싱크 가사에서 되풀이되는 줄(후렴)이 가장 많이 몰린 구간 → 없으면 유튜브 '가장 많이 다시 본 구간' → 없으면 곡의 30% 지점.
+   사용자가 끌거나 ±로 구간을 바꾸고, 미리 듣고, 저장 (안드로이드: 벨소리 폴더·바로 지정 / 아이폰: GarageBand 로 넘겨 '벨소리로 내보내기').
+   폰 벨소리용 짧은 구간만, 그 폰에만 (사용자 규칙의 예외) */
+const rtEsc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const RT = {
+  s: null, res: null, total: 0, start: 0, len: 30, fade: true, set: false, why: '', heat: [], chorus: [], rec: null, busy: false, msg: '', msgCls: '', prevT: null, prevEnd: 0,
+  ios(){ return !!window.MMiOS; },
+  can(){ return !REMOTE && !!window.MMAndroid && typeof window.MMAndroid.ringtone === 'function'; },
+  lens(){ return this.ios() ? [15, 20, 25, 30] : [15, 20, 30, 40]; }, // 아이폰 벨소리는 30초까지
+  async open(s){
+    this.stopPrev();
+    this.s = s; this.res = null; this.total = 0; this.heat = []; this.chorus = []; this.rec = null; this.msg = ''; this.msgCls = ''; this.busy = false;
+    this.len = Math.min(store.get('rtLen', 30), this.ios() ? 30 : 40); this.fade = store.get('rtFade', true);
+    if (tab !== 'rt') this.back = tab;
+    $('tabRt').hidden = false; setTab('rt');
+    this.setMsg('곡 정보를 읽는 중…');
+    try { this.res = await resolveSong(s); } catch(e){ this.setMsg('곡을 찾지 못했어요: ' + e.message, 'err'); return; }
+    if (this.s !== s) return;
+    this.total = this.res.duration || s.dur || ((curRes && curRes.id === this.res.id) ? curDuration() : 0) || 0;
+    const [ly, ht] = await Promise.all([
+      s.local ? Promise.resolve(null) : fetch('/api/lyrics?' + qs(s) + '&dur=' + (this.total || 0)).then(r => r.ok ? r.json() : null).catch(() => null),
+      s.local ? Promise.resolve(null) : fetch('/api/ringtone/heat?id=' + encodeURIComponent(this.res.id)).then(r => r.ok ? r.json() : null).catch(() => null)]);
+    if (this.s !== s) return;
+    if (!this.total && curRes && curRes.id === this.res.id) this.total = curDuration();
+    if (!this.total) this.total = 240;
+    this.heat = (ht && ht.markers) || [];
+    this.pick(ly && ly.synced);
+    this.setMsg('');
+  },
+  // 하이라이트 추천
+  pick(lines){
+    const T = this.total, L = this.len;
+    const fit = x => Math.max(0, Math.min(x, Math.max(0, T - L)));
+    let st = null, why = '';
+    if (lines && lines.length > 8){
+      const norm = t => String(t || '').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
+      const ls = lines.map(l => ({t: +l.t, k: norm(l.text)})).filter(l => l.k.length >= 2 && isFinite(l.t));
+      const cnt = {}; ls.forEach(l => cnt[l.k] = (cnt[l.k] || 0) + 1);
+      this.chorus = ls.filter(l => cnt[l.k] >= 2).map(l => l.t);
+      let best = null;
+      for (let i = 0; i < ls.length; i++){
+        if (cnt[ls[i].k] < 2) continue;
+        const s0 = ls[i].t, e0 = s0 + L, seen = new Set(); let sc = 0;
+        for (let j = i; j < ls.length && ls[j].t < e0; j++) if (cnt[ls[j].k] >= 2 && !seen.has(ls[j].k)){ seen.add(ls[j].k); sc += Math.min(cnt[ls[j].k], 4); }
+        if (!best || sc > best.sc + 0.5) best = {s: s0, sc};
+      }
+      if (best && best.sc >= 3){ st = fit(best.s - 0.4); why = '추천: 후렴 (가사에서 되풀이되는 부분)'; }
+    }
+    if (st === null && this.heat.length){
+      const skip = Math.max(8, T * 0.06); let best = null; // 처음 몇 초는 누구나 보는 곳이라 뺌
+      for (const [x] of this.heat){
+        if (x < skip || x > T - L * 0.6) continue;
+        let sc = 0; for (const [a, d, v] of this.heat){ const o = Math.min(a + d, x + L) - Math.max(a, x); if (o > 0) sc += v * o; }
+        if (!best || sc > best.sc) best = {s: x, sc};
+      }
+      if (best){ st = fit(best.s); why = '추천: 가장 많이 다시 본 구간 (유튜브)'; }
+    }
+    if (st === null){ st = fit(Math.round(T * 0.3)); why = '추천: 곡의 30% 지점 (보통 첫 후렴 근처)'; }
+    this.start = st; this.rec = {s: st, why}; this.why = why;
+    this.render();
+  },
+  close(){ this.stopPrev(); this.s = null; $('tabRt').hidden = true; setTab(this.back || 'top100'); },
+  setMsg(m, cls){ this.msg = m || ''; this.msgCls = cls || ''; const e = document.querySelector('#rtPane .rtMsg'); if (e){ e.textContent = this.msg; e.className = 'rtMsg ' + this.msgCls; } },
+  render(){
+    const P = $('rtPane'); if (!P) return;
+    if (!this.s){ P.innerHTML = '<div class="rtMsg">곡의 ⋯ 메뉴에서 ‘벨소리 만들기’를 고르세요.</div>'; return; }
+    const s = this.s, T = this.total || 1, e = Math.min(T, this.start + this.len);
+    const img = s.local ? (s.art ? '/lm/art?path=' + encodeURIComponent(s.local) : '') : (s.image ? viaCache(s.image) : s.thumb ? viaCache(s.thumb) : '');
+    P.innerHTML = `
+      <div class="rtHead">${img ? `<img src="${rtEsc(img)}">` : ''}<div class="t"><b>${rtEsc(s.title)}</b><span>${rtEsc(s.artist || '')}</span></div><button class="rtX">닫기</button></div>
+      <div class="rtSel"><span class="tm">${fmt(this.start)} ~ ${fmt(e)}</span><span class="dur">(${Math.round(e - this.start)}초)</span><span class="why">${rtEsc(this.why)}</span></div>
+      <div class="rtTl" id="rtTl"></div>
+      <div class="rtAx"><span>0:00</span><span>끌어서 구간을 옮기세요</span><span>${fmt(T)}</span></div>
+      <div class="rtRow"><span class="lb">시작</span><button data-d="-5">−5초</button><button data-d="-1">−1초</button><button data-d="1">+1초</button><button data-d="5">+5초</button>${this.rec ? '<button class="rtRec">추천 구간</button>' : ''}</div>
+      <div class="rtRow"><span class="lb">길이</span><span class="rtLen">${this.lens().map(n => `<button data-l="${n}" class="${n === this.len ? 'on' : ''}">${n}초</button>`).join('')}</span></div>
+      <label class="rtOpt"><input type="checkbox" class="rtFade" ${this.fade ? 'checked' : ''}> 시작·끝을 부드럽게 (페이드)</label>
+      ${this.ios() ? '' : `<label class="rtOpt"><input type="checkbox" class="rtSet" ${this.set ? 'checked' : ''}> 저장하면 바로 내 벨소리로 지정</label>`}
+      <div class="rtGo"><button class="rtPrevB">${this.prevT ? '■ 멈춤' : '▶ 미리 듣기'}</button><button class="pri rtSave" ${this.busy || !this.res ? 'disabled' : ''}>${this.ios() ? 'GarageBand로 보내기' : '벨소리로 저장'}</button></div>
+      <div class="rtMsg ${this.msgCls}"></div>
+      <div class="rtMsg">${this.ios() ? '아이폰은 앱이 벨소리를 직접 넣을 수 없어요. 저장을 누르면 공유 창이 떠요 → GarageBand → 프로젝트를 길게 눌러 ‘공유’ → ‘벨소리’로 내보내면 설정 › 사운드에서 고를 수 있어요.' : '폰의 벨소리 폴더(Ringtones)에 저장돼요. 설정 › 소리 › 벨소리 목록에 나타나요.'}\n이 폰에서 벨소리로만 쓰는 짧은 구간이에요.</div>`;
+    P.querySelector('.rtMsg').textContent = this.msg;
+    this.drawTl();
+    P.querySelector('.rtX').onclick = () => this.close();
+    P.querySelectorAll('[data-d]').forEach(b => b.onclick = () => this.setStart(this.start + (+b.dataset.d)));
+    const rb = P.querySelector('.rtRec'); if (rb) rb.onclick = () => { this.why = this.rec.why; this.setStart(this.rec.s, true); };
+    P.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { this.len = +b.dataset.l; store.set('rtLen', this.len); this.setStart(this.start, true); });
+    P.querySelector('.rtFade').onchange = ev => { this.fade = ev.target.checked; store.set('rtFade', this.fade); };
+    const sb = P.querySelector('.rtSet'); if (sb) sb.onchange = ev => { this.set = ev.target.checked; };
+    P.querySelector('.rtPrevB').onclick = () => this.prevT ? this.stopPrev(true) : this.preview();
+    P.querySelector('.rtSave').onclick = () => this.save();
+  },
+  setStart(x, keepWhy){
+    const T = this.total || 0;
+    this.start = Math.max(0, Math.min(Math.round(x * 10) / 10, Math.max(0, T - this.len)));
+    if (!keepWhy) this.why = '직접 고른 구간';
+    const wasPrev = !!this.prevT;
+    this.render();
+    if (wasPrev) this.preview(); // 미리 듣는 중이면 새 구간으로 다시
+  },
+  drawTl(){
+    const tl = $('rtTl'); if (!tl) return;
+    const T = this.total || 1, pc = x => (x / T * 100) + '%';
+    let h = '';
+    const mx = Math.max(0.01, ...this.heat.map(m => m[2]));
+    for (const [a, d, v] of this.heat) h += `<div class="hb" style="left:${pc(a)};width:calc(${pc(d)} - 1px);height:${Math.round(8 + 66 * v / mx)}px"></div>`;
+    for (const t of this.chorus) h += `<div class="ck" style="left:${pc(t)}"></div>`;
+    h += `<div class="selb" style="left:${pc(this.start)};width:${pc(Math.min(this.len, T - this.start))}"></div><div class="ph"></div>`;
+    tl.innerHTML = h;
+    // 끌기: 구간 안을 잡으면 옮기고, 밖을 누르면 그 자리를 시작으로
+    tl.onpointerdown = ev => {
+      const r = tl.getBoundingClientRect(), at = x => (x - r.left) / r.width * T;
+      const t0 = at(ev.clientX), inside = t0 >= this.start && t0 <= this.start + this.len;
+      const off = inside ? t0 - this.start : this.len / 2;
+      if (!inside) this.moveSel(t0 - off);
+      tl.setPointerCapture(ev.pointerId);
+      tl.onpointermove = e2 => this.moveSel(at(e2.clientX) - off);
+      tl.onpointerup = tl.onpointercancel = () => { tl.onpointermove = null; this.why = '직접 고른 구간'; this.setStart(this.start, true); };
+    };
+  },
+  moveSel(x){ // 끄는 동안은 가볍게 (상자·시간만)
+    const T = this.total || 1;
+    this.start = Math.max(0, Math.min(Math.round(x * 10) / 10, Math.max(0, T - this.len)));
+    const b = document.querySelector('#rtTl .selb'); if (b) b.style.left = (this.start / T * 100) + '%';
+    const tm = document.querySelector('#rtPane .tm'); if (tm) tm.textContent = fmt(this.start) + ' ~ ' + fmt(Math.min(T, this.start + this.len));
+  },
+  // 미리 듣기: 이 곡을 재생기에서 그 구간만 (지금 곡이 아니면 이 곡으로 바꿔 틂)
+  async preview(){
+    this.stopPrev();
+    const s = this.s, isCur = () => curRes && this.res && curRes.id === this.res.id;
+    if (!isCur()){
+      playNow(s);
+      for (let i = 0; i < 100 && !isCur(); i++) await new Promise(r => setTimeout(r, 150));
+      if (!isCur()){ this.setMsg('미리 듣기를 시작하지 못했어요', 'err'); return; }
+    }
+    const el = A[ai];
+    for (let i = 0; i < 60 && !canSeek(); i++) await new Promise(r => setTimeout(r, 150));
+    el.currentTime = this.start; this.prevEnd = this.start + this.len;
+    el.play().catch(() => {});
+    this.prevT = setInterval(() => {
+      const t = A[ai].currentTime, ph = document.querySelector('#rtTl .ph');
+      if (ph){ ph.style.display = 'block'; ph.style.left = (t / (this.total || 1) * 100) + '%'; }
+      if (t >= this.prevEnd || !isCur()) this.stopPrev(true);
+    }, 120);
+    const b = document.querySelector('#rtPane .rtPrevB'); if (b) b.textContent = '■ 멈춤';
+  },
+  stopPrev(pause){
+    if (!this.prevT) return;
+    clearInterval(this.prevT); this.prevT = null;
+    if (pause && curRes && this.res && curRes.id === this.res.id) A[ai].pause();
+    const b = document.querySelector('#rtPane .rtPrevB'); if (b) b.textContent = '▶ 미리 듣기';
+    const ph = document.querySelector('#rtTl .ph'); if (ph) ph.style.display = 'none';
+  },
+  async save(){
+    if (this.busy || !this.res) return;
+    this.stopPrev(true);
+    this.busy = true; this.render(); this.setMsg('곡 파일을 준비하는 중… (처음 듣는 곡은 받느라 조금 걸려요)');
+    const s = this.s, id = this.s.local ? 'l:' + this.s.local : this.res.id;
+    try {
+      const r = await fetch('/api/ringtone/src?id=' + encodeURIComponent(id));
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || ('오류 ' + r.status));
+      this.setMsg('벨소리를 만드는 중…');
+      const name = (s.artist ? s.artist + ' - ' : '') + s.title;
+      window.__rtDone = (ok, m) => { this.busy = false; this.render(); this.setMsg(m || (ok ? '저장했어요' : '만들지 못했어요'), ok ? 'ok' : 'err'); };
+      window.MMAndroid.ringtone(JSON.stringify({path: j.path, start: this.start, dur: Math.min(this.len, this.total - this.start), fade: this.fade, set: this.set, name, title: s.title, artist: s.artist || ''}));
+    } catch(e){ this.busy = false; this.render(); this.setMsg('만들지 못했어요: ' + e.message, 'err'); }
+  },
+};
 
 /* ---------- 재생 대기열 ---------- */
 function queueSong(s, nextUp){
@@ -3131,6 +3341,7 @@ const LM = {
     if (this.inLib(s)) items.push({ic: ICO.del, label: '내 음악에서 빼기 (파일은 그대로)', fn: () => this.remove([s])});
     else items.push({ic: ICO.later, label: '내 음악에 추가', fn: async () => { try { this.data = await jpost('/api/lm/add', {Paths: [s.local]}); toast('내 음악에 추가했어요'); if (tab === 'lm'){ this.renderBar(); this.show(true); } } catch(e){} }});
     if (s.artist) items.push('-', {ic: ICO.mv, label: '뮤직비디오 보기', fn: () => openMV(s)});
+    if (RT.can()) items.push('-', {ic: '🔔', label: '벨소리 만들기', fn: () => RT.open(s)});
     popMenu(at, items);
   },
   // 탐색기 오른쪽 클릭으로 들어온 명령

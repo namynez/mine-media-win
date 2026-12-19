@@ -1,6 +1,7 @@
 import SwiftUI
 import WebKit
 import UIKit
+import AVFoundation
 
 struct WebScreen: UIViewRepresentable {
     func makeCoordinator() -> WebController { WebController() }
@@ -40,6 +41,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         openUrl: (u) => post('open', [String(u || '')]),
         openTubeDeck: () => false,
         copy: (t) => post('copy', [String(t || '')]),
+        ringtone: (j) => post('ringtone', [String(j || '')]), // 벨소리 만들기 → m4a → 공유 창(GarageBand)
         quit: () => { },
       };
       // 아이폰은 확인 창(confirm·alert)이 떠 있는 동안 웹 오디오를 '중단'으로 바꾸고 다시 켜지 않음
@@ -257,11 +259,69 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
             vc.popoverPresentationController?.sourceView = web // 아이패드
             vc.popoverPresentationController?.sourceRect = CGRect(x: web.bounds.midX, y: web.bounds.midY, width: 1, height: 1)
             t.present(vc, animated: true)
+        case "ringtone":
+            if let str = a.first as? String, let d = str.data(using: .utf8),
+               let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] { makeRingtone(j) }
         case "saveImage":
             if let b = a.first as? String, let data = Data(base64Encoded: b), let img = UIImage(data: data) {
                 UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil) // 사진 앱에 저장 (처음 한 번 허락)
             }
         default: break
+        }
+    }
+
+    // ---- 벨소리 만들기 (사용자 규칙의 예외: 폰 벨소리용 짧은 구간만) ----
+    // 아이폰은 앱이 벨소리를 직접 넣을 수 없음 → 구간을 m4a 로 만들어(페이드 포함) 공유 창으로 → GarageBand 에서 '벨소리로 내보내기'
+    private func rtDone(_ ok: Bool, _ msg: String) {
+        let q = (try? JSONSerialization.data(withJSONObject: [msg])).flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
+        web.evaluateJavaScript("window.__rtDone&&window.__rtDone(\(ok), \(q)[0])", completionHandler: nil)
+    }
+
+    private func makeRingtone(_ j: [String: Any]) {
+        let path = j["path"] as? String ?? ""
+        let start = (j["start"] as? NSNumber)?.doubleValue ?? 0
+        let dur = min(30, max(1, (j["dur"] as? NSNumber)?.doubleValue ?? 30)) // 아이폰 벨소리는 30초까지
+        let fade = j["fade"] as? Bool ?? true
+        var name = (j["name"] as? String ?? "MineMusic 벨소리")
+            .replacingOccurrences(of: "[\\\\/:*?\"<>|]+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        if name.isEmpty { name = "MineMusic 벨소리" }
+        if name.count > 60 { name = String(name.prefix(60)) }
+        let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+        guard FileManager.default.fileExists(atPath: path),
+              let ex = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+            rtDone(false, "벨소리를 만들지 못했어요: 곡 파일을 열 수 없어요"); return
+        }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ringtone", isDirectory: true)
+        try? FileManager.default.removeItem(at: dir)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let out = dir.appendingPathComponent(name + ".m4a")
+        let ms: (Double) -> CMTime = { CMTime(seconds: $0, preferredTimescale: 1000) }
+        ex.outputURL = out
+        ex.outputFileType = .m4a
+        ex.timeRange = CMTimeRange(start: ms(start), duration: ms(dur))
+        if let tr = asset.tracks(withMediaType: .audio).first {
+            let fi = fade ? min(1.5, dur / 4) : 0.02, fo = fade ? min(2.5, dur / 3) : 0.03 // 페이드를 꺼도 딸깍 소리만 막음
+            let p = AVMutableAudioMixInputParameters(track: tr)
+            p.setVolumeRamp(fromStartVolume: 0, toEndVolume: 1, timeRange: CMTimeRange(start: ms(start), duration: ms(fi)))
+            p.setVolumeRamp(fromStartVolume: 1, toEndVolume: 0, timeRange: CMTimeRange(start: ms(start + dur - fo), duration: ms(fo)))
+            let mix = AVMutableAudioMix()
+            mix.inputParameters = [p]
+            ex.audioMix = mix
+        }
+        ex.exportAsynchronously { [weak self] in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                guard ex.status == .completed else {
+                    self.rtDone(false, "벨소리를 만들지 못했어요: " + (ex.error?.localizedDescription ?? "알 수 없는 오류")); return
+                }
+                guard let t = self.top else { self.rtDone(false, "공유 창을 열지 못했어요"); return }
+                let vc = UIActivityViewController(activityItems: [out], applicationActivities: nil)
+                vc.popoverPresentationController?.sourceView = self.web // 아이패드
+                vc.popoverPresentationController?.sourceRect = CGRect(x: self.web.bounds.midX, y: self.web.bounds.midY, width: 1, height: 1)
+                t.present(vc, animated: true)
+                self.rtDone(true, "만들었어요. 공유 창에서 GarageBand 를 고른 뒤, GarageBand 의 내 음악에서 이 곡을 길게 눌러 ‘공유’ › ‘벨소리’로 내보내면 설정 › 사운드 › 벨소리에서 고를 수 있어요")
+            }
         }
     }
 }

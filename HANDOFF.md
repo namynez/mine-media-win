@@ -42,8 +42,8 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 
 ## 지금 버전 (2026-12-19)
 - PC 묶음 2.1.75 (TubeDeck 녹화 단추·생방송 녹화 고침) · PC 리모컨 1.2.4 · 트레이 1.1.9
-- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.53 (54) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.32 (34)
+- TubeDeck 안드로이드 1.5.14 (128) · MineMusic 안드로이드 1.0.54 (55) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.30 (32) · MineMusic 1.0.33 (35)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -78,6 +78,17 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-19 MineMusic 벨소리 만들기 (안드로이드 1.0.54, 아이폰 1.0.33) — 사용자: "음악을 벨소리로 만들어 보자 안드로이드/아이폰", "하이라이트 구간을 먼저 추천해서 지정, 사용자가 구간 변경", "음원 리스트 메뉴에 넣고 누르면 편집 전용 탭으로, 탭은 평소에는 안 보이게"
+- 규칙 예외로 허락받음 (위 사용자 규칙 참고). PC 에는 없음(RT.can: 폰 앱 다리에 ringtone 이 있을 때만).
+- 화면(kpopplayer/web/index.html RT): 곡 ⋯ 메뉴(songMenu·LM.menu) '벨소리 만들기' → 숨은 탭 '🔔 벨소리 편집'(#tabRt, section.list.rtMode) — 닫으면 탭 숨기고 전 탭으로.
+  하이라이트 추천: ① 싱크 가사에서 2번 넘게 나오는 줄이 길이 안에 가장 많이 몰린 구간(첫 번째 우선, 0.4초 앞) ② 유튜브 '가장 많이 다시 본 구간'(next 응답 markers intensityScoreNormalized, 처음 8초·6% 는 뺌) ③ 곡의 30%.
+  타임라인(다시 본 그래프 막대 + 후렴 줄 표시 + 끌어 옮기는 구간 상자), 시작 ±1·±5초, '추천 구간', 길이 15/20/25(30)/30·40초, 페이드, 미리 듣기(재생기로 그 구간만), 안드로이드 '바로 내 벨소리로 지정'.
+- 엔진 kpopplayer/ringtone.go: /api/ringtone/src?id=(유튜브 ID 는 startAudio 로 받아 둔 파일, l:경로 는 폰 음악 파일) → {path}, /api/ringtone/heat?id= → markers.
+- 안드로이드 RingtoneMaker.java: MediaExtractor+MediaCodec 으로 풀어 구간·페이드(꺼도 20~30ms 로 딸깍 막음) → AAC 192k m4a(MediaMuxer) → MediaStore Ringtones(IS_RINGTONE, 9 이하는 공용 폴더) → set 이면 Settings.System.canWrite 확인 후 RingtoneManager.setActualDefaultRingtoneUri(아니면 시스템 설정 변경 화면을 열고 안내). WRITE_SETTINGS 권한(tools:ignore).
+- 아이폰 WebScreen.swift makeRingtone: AVAssetExportSession(AppleM4A) timeRange + AVMutableAudioMix 볼륨 램프 → 임시 폴더 '이름.m4a' → 공유 창(GarageBand → 길게 눌러 공유 › 벨소리). 앱이 벨소리를 직접 넣는 길은 iOS 에 없음.
+- 사본: mine-media-android 에 kpopplayer·mmandroid 를 통째로 맞춤(MCP 파일들도 들어감, 폰에서는 안 씀), mine-media-ios 에 kpopplayer(제외 규칙대로)·ios-minemusic.
+- 리눅스 시험: 편집 탭(가짜 다리) — 가짜 후렴 가사로 0:59 추천, 끌기·길이·±·저장 요청 JSON·닫기 확인. 안드로이드 MediaCodec·아이폰 내보내기는 실기기 확인 필요.
 
 ## 2026-12-19 TubeDeck 녹화 단추 (PC 2.1.75) — 사용자: "실시간 방송 녹화는 에러", "구간 정하는 조작이 쉽지 않다", "녹화 버튼 보이기를 메뉴에, 재생 제어 아이콘 옆에 카세트 녹음 버튼처럼 붉은색, 녹화 중 표시를 잘 인지하게, 다른 앱 참고"
 - 생방송 녹화 오류 원인: PC 의 새 ffmpeg(2026 빌드)가 확장자 없는 HLS 조각 주소(/hls/s?u=…)를 보안상 거부("Invalid data found"). PC 에서 같은 방송으로 -extension_picky 0 이면 담기는 것 확인 → hlsInArgs()(ffmpeg 가 그 옵션을 알면 넣음)를 생방송 녹화·td_frame 생방송에 씀.

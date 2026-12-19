@@ -279,6 +279,7 @@ func main() {
 	registerLMAndroid(mux)
 	registerSync(mux)
 	registerPhone(mux)
+	registerRingtone(mux)
 	appMux = mux
 	registerRemote(mux)
 	registerStandby(mux)
