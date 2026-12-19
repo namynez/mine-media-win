@@ -47,9 +47,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.93 (폰 TubeDeck 구간 분석) · PC 리모컨 1.2.4 · 트레이 1.1.10
-- TubeDeck 안드로이드 1.5.16 (130) · MineMusic 안드로이드 1.0.67 (68) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.33 (35) · MineMusic 1.0.45 (47)
+- PC 묶음 2.1.94 (구간 분석 메뉴 늘 보임) · PC 리모컨 1.2.4 · 트레이 1.1.10
+- TubeDeck 안드로이드 1.5.17 (131) · MineMusic 안드로이드 1.0.67 (68) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.34 (36) · MineMusic 1.0.45 (47)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -84,6 +84,11 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 03시 구간 분석 메뉴가 아이폰에서 안 보임 (PC 2.1.94 · 안드로이드 TD 1.5.17 · 아이폰 TD 1.0.34) — 사용자: "아이폰 보고있는데 구간분석 요청하는 메뉴가 없다", 조건(1.0.33·6분 넘음·챕터 없음) "다 만족하는데 안보여"
+- 1.0.33 ipa 안에 segCan 코드가 든 것은 확인. 원인은 못 찾음(길이를 못 읽어 0/NaN 이었을 수 있음 → 전에는 숨김).
+- player.js: segBase(보통 영상) 이면 메뉴 '구간 분석'을 늘 보임. 못 하면 segWhy() 까닭을 흐리게(.mi.dim): 앱 버전·6분 이하·챕터로 나뉨. segOK 는 길이를 모르면 됨으로(엔진은 길이를 안 씀), segDur() 은 NaN·Infinity 막음.
+- 다음: 아이폰에서 메뉴가 보이는지, 보이면 흐린 까닭이 나오는지 사용자 확인.
 
 ## 2026-12-20 새벽 3단계: 폰 TubeDeck 자체 구간 분석 (PC 2.1.93 · 안드로이드 TD 1.5.16 · 아이폰 TD 1.0.33)
 - tubedeck/segs_phone.go: POST /api/segments(폰) → fastPlayer·fastMasterBody 의 HLS 에서 소리 재생목록(segAudioCands = MineMusic ytxAudioCandidates 순서: AAC-LC 234 먼저, 소리가 따로 없으면 가장 작은 묶음) → offHlsMedia 조각 → 4개씩 나란히 받되 순서대로 풀어(segFetchM4A) seg/<id>.m4a 에 바로 씀 (m4aStream: ftyp·mdat·끝에 moov, 메모리는 조각 몇 개 + 프레임 크기 목록). TS·ADTS(ID3)·fMP4 모두, TS 가 혼자 안 풀리면 다음 조각과 붙여 다시.

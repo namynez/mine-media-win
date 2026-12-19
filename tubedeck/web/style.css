@@ -1818,3 +1818,4 @@ html.tdios .deckMain.fakeFs > .fakeFsR{right:auto;left:max(10px,env(safe-area-in
 #recbar .rb{display:flex;align-items:center;gap:10px;background:rgba(20,20,20,.92);color:#fff;border:1px solid rgba(229,57,53,.6);border-radius:12px;padding:8px 10px 8px 14px;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.4)}
 #recbar .rb .t{font-variant-numeric:tabular-nums;color:#ffb4b4;font-weight:700}
 #recbar .rb .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8}
+.menu .mi.dim{opacity:.55}

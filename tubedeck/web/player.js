@@ -1063,7 +1063,17 @@ class Player {
   // ---- MineMusic 으로 듣기 (PC): 'TubeDeck' 리스트에 (챕터가 있으면 챕터마다 한 곡), 기본은 바로 재생 ----
   // ---- 구간 분석: 한 영상에 여러 곡이 든 경우 곡 경계 (PC 는 MineMusic 엔진이 분석, 결과는 MineMusic 에도 남음) ----
   //  진행 막대에 경계, 시간 옆에 지금 곡 이름, 다음·이전 단추(미디어 키·Shift+N/P)는 다음·이전 구간으로 (마지막 구간에서 다음은 다음 영상)
-  segOK() { return this.mode === 'main' && this.info && !this.info.live && !this.info.tv && /^[A-Za-z0-9_-]{11}$/.test(this.info.id || '') && (this.duration() || this.info.duration || 0) > 360; }
+  segBase() { return this.mode === 'main' && this.info && !this.info.live && !this.info.tv && /^[A-Za-z0-9_-]{11}$/.test(this.info.id || ''); }
+  segDur() { const d = +this.duration() || +this.info.duration || 0; return isFinite(d) ? d : 0; }
+  segOK() { const d = this.segDur(); return this.segBase() && !(d > 0 && d <= 360); }   // 길이를 아직 모르면 일단 됨 (엔진이 다시 봄)
+  // 메뉴에 늘 보이되, 못 하면 까닭을 (2026-12-20 아이폰에서 메뉴가 안 보인다고 해서)
+  segWhy() {
+    const d = this.segDur();
+    if (!this.segCan()) return '이 앱 버전에서는 안 돼요 (앱 업데이트)';
+    if (d > 0 && d <= 360) return '6분 넘는 영상만 (여러 곡 영상)';
+    if ((this.chapters || []).length >= 2) return '챕터 ' + this.chapters.length + '곡으로 이미 나뉜 영상';
+    return '';
+  }
   // 폰: 엔진이 받은 소리를 앱이 재야 함 (안드로이드 TDAndroid.gapLevels · 아이폰 td 'gapLevels'). PC 는 MineMusic 엔진이 다 함
   segCan() { return !this.mmPhone() || !!((window.TDAndroid && TDAndroid.gapLevels) || window.TDiOS); }
   segLabel(m, i) { return m.title || (m.c ? '곡 정보 없음' : '곡 ' + (i + 1)); }
@@ -1077,7 +1087,7 @@ class Player {
     try { const r = await API.get('/api/segments?id=' + id, { timeout: 8000 }); if (this.info && this.info.id === id) { this.segApply(r); if (r.state === 'working' || r.state === 'levels') this.segPoll(id); } } catch (e) { }
   }
   async segStart() {
-    const id = this.info.id, d = Math.round(this.duration() || this.info.duration || 0);
+    const id = this.info.id, d = Math.round(this.segDur());
     try {
       const r = await API.send('/api/segments?id=' + id + '&dur=' + d, {});
       this.segApply(r);
@@ -1408,7 +1418,8 @@ class Player {
         const abK = !this.ab ? '꺼짐' : this.ab.b === undefined ? 'A ' + fmtTime(this.ab.a) + ' → B?' : fmtTime(this.ab.a) + ' ~ ' + fmtTime(this.ab.b);
         add(`${ic('replay')}구간 반복 (A-B)<span class="k">${abK}</span>`, () => { this.abStep(); this.closeMenu(); });
       }
-      if (this.segOK() && this.segCan() && !(this.chapters.length >= 2)) {
+      if (this.segBase() && this.segWhy()) { const why = this.segWhy(); add(`${ic('queue')}구간 분석<span class="k">${esc(why)}</span>`, () => { this.closeMenu(); toast('구간 분석: ' + why); }, 'dim'); }
+      else if (this.segBase()) {
         const st = this.segSt || {}, n = this.segs.length;
         const k = st.state === 'working' ? (st.bytes ? '받는 중 ' + Math.round(st.bytes / 1e6) + 'MB' : (st.msg || '분석 중…')) : st.state === 'levels' ? '곡 사이 찾는 중' + (st.upto ? ' (' + fmtTime(st.upto) + '까지)' : '') : n >= 2 ? n + '곡 · 제목 ' + this.segs.filter(m => m.title).length + '곡' : st.state === 'error' ? '실패 · 다시' : '여러 곡이 든 영상의 곡 경계 찾기';
         add(`${ic('queue')}구간 분석<span class="k">${k}</span>`, () => { this.closeMenu(); if (st.state !== 'working' && st.state !== 'levels' && !(n >= 2 && st.state === 'done')) this.segStart(); else toast(n >= 2 ? '구간 ' + n + '곡 · 다음/이전 단추로 구간을 옮겨 다녀요' : '구간을 찾는 중이에요'); });
