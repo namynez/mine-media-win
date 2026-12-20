@@ -29,7 +29,50 @@ type aiWork struct {
 	Title, Msg string
 	Percent    float64 // <0 = 모름
 	Queued     bool
-	Warn       bool // 사용자가 손봐야 함 (빨간색)
+	Warn       bool   // 사용자가 손봐야 함 (빨간색)
+	Stop       string // 작은 창 [■ 멈추기] 가 하는 일 ("songid" = MineMusic 곡 이름 찾기)
+}
+
+// MineMusic 이 AI 로 곡 이름을 찾는 중이면 (12-20 사용자: "뭘 하고 있는지 표시도 없고 중단도 안 된다")
+func mmSongIDWork() (aiWork, bool) {
+	resp, err := aiClient.Get("http://127.0.0.1:37851/api/songid/status")
+	if err != nil {
+		return aiWork{}, false
+	}
+	defer resp.Body.Close()
+	var v struct {
+		State, Title              string
+		Done, Total, Found, Queue int
+		Cur                       float64
+	}
+	if json.NewDecoder(resp.Body).Decode(&v) != nil || v.State != "running" {
+		return aiWork{}, false
+	}
+	msg := clipR(v.Title, 22)
+	if v.Total > 0 {
+		msg += fmt.Sprintf(" · %d/%d곡", v.Done, v.Total)
+	}
+	if v.Found > 0 {
+		msg += fmt.Sprintf(" · 찾음 %d", v.Found)
+	}
+	if v.Cur >= 0 && v.Total > 0 {
+		msg += " · " + hms(int(v.Cur)) + " 곡"
+	}
+	if v.Queue > 0 {
+		msg += fmt.Sprintf(" · 다음 영상 %d개", v.Queue)
+	}
+	w := aiWork{Title: "MineMusic 곡 이름 찾기 (가사 듣기)", Msg: msg, Percent: -1, Stop: "songid"}
+	if v.Total > 0 {
+		w.Percent = float64(v.Done) * 100 / float64(v.Total)
+	}
+	return w, true
+}
+
+func mmSongIDStop() {
+	if resp, err := aiClient.Post("http://127.0.0.1:37851/api/songid/stop", "application/json", nil); err == nil {
+		resp.Body.Close()
+	}
+	guiAIUpdate()
 }
 
 var aiKindName = map[string]string{
@@ -224,8 +267,15 @@ func aiLiveNow() (string, string, []aiWork) {
 	}
 	json.NewDecoder(resp.Body).Decode(&s)
 	var work []aiWork
+	sw, sidOn := mmSongIDWork()
+	if sidOn {
+		work = append(work, sw)
+	}
 	for _, j := range s.Jobs {
 		if j.State != "running" && j.State != "queued" {
+			continue
+		}
+		if sidOn && j.Kind == "transcribe" { // MineMusic 곡 이름 찾기가 맡긴 받아 적기 (위 줄에 함께 보임)
 			continue
 		}
 		t := aiKindName[j.Kind]

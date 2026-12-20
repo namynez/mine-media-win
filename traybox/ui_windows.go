@@ -599,6 +599,8 @@ func flyAct(act string) {
 	case "recbox":
 		flyHide()
 		recOpen("")
+	case "stop:songid":
+		go mmSongIDStop()
 	case "aimini":
 		f.m.aiMini = !f.m.aiMini
 		v := f.m.aiMini
@@ -1087,6 +1089,9 @@ func miniProc(hwnd, msg, wp, lp uintptr) uintptr {
 			if id := a.p.RecID; id != "" {
 				go aiStopRec(id)
 			}
+		}
+		if h == "stop:songid" && p == "stop:songid" {
+			go mmSongIDStop()
 		}
 		miniRender()
 		return 0

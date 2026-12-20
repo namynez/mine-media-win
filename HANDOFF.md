@@ -47,7 +47,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.98 (곡 사이 찾기 v3) · PC 리모컨 1.2.4 · 트레이 1.1.10
+- PC 묶음 2.1.99 (AI 곡 이름 찾기 표시·멈추기) · PC 리모컨 1.2.4 · 트레이 1.1.11
 - TubeDeck 안드로이드 1.5.22 (136) · MineMusic 안드로이드 1.0.69 (70) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.38 (40) · MineMusic 1.0.47 (49)
 
@@ -84,6 +84,12 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 12시 AI 곡 이름 찾기 표시·멈추기 (PC 2.1.99 · 트레이 1.1.11, 폰 저장소에는 아직 안 옮김 — 다음 폰 판 올릴 때 kpopplayer 같이)
+- 사용자: "ai 가 계속 음악 분석을 하는것 같은데 뭘 하고 있는지 표시도 없고 중단도 안된다". (v3 로 곡이 70곡쯤 생기면 곡마다 Whisper 두 번 → 오래 돎)
+- 엔진 songid.go: GET /api/songid/status {state, id, title, done, total, found, cur, queue, off}, POST /api/songid/stop → 지금 일 ctx 끊기(AI 도우미 /job/cancel 도) + 줄 비움 + off(appDir/songid-off, 다시 켜도 그대로). songIDKick 은 off 면 안 함, 곡 목록 [AI로 곡 이름 찾기](POST /api/songid?id=) 가 off 를 풂. 화면 songIdWatch 는 off 면 저절로 시작하지 않고 단추를 보임.
+- MineMusic 화면: 왼쪽 아래 .sidPill 'AI 곡 이름 찾기 · 영상 제목 · 12/72곡 · 찾음 3 · 다음 N개 [멈추기]' (5초/15초마다 status).
+- 트레이: aiLiveNow 가 MineMusic status 를 보고 'MineMusic 곡 이름 찾기 (가사 듣기)' 줄(같이 돌던 '받아 적기' 줄은 숨김), aiWork.Stop="songid" → 작은 창·트레이 AI 카드에 [■ 멈추기] (hit "stop:songid").
 
 ## 2026-12-20 12시 곡 사이 찾기 v3 (PC 2.1.98 · 안드로이드 TD 1.5.22·MM 1.0.69 · 아이폰 TD 1.0.38·MM 1.0.47)
 - 사용자: v2 는 "구간을 자르지 못하고 건너뛰는 경우가 더 많아졌다", 'TOP 100' 두 영상이 PC 47·35곡(폰 42곡).

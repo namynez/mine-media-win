@@ -643,6 +643,12 @@
   .rtMsg.ok{color:#7ee2a2}.rtMsg.err{color:#ff8a80}
 
   /* 내보내기 */
+  .sidPill{position:fixed;left:16px;bottom:96px;z-index:55;display:flex;align-items:center;gap:8px;max-width:min(520px,calc(100vw - 32px));padding:6px 6px 6px 12px;border-radius:18px;background:#1c2029ee;border:1px solid #333947;color:#d7dbe6;font-size:12.5px;box-shadow:0 6px 20px #0008}
+  .sidPill .tx{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sidPill .sp{flex:none;width:10px;height:10px;border:2px solid #8b5cf655;border-top-color:#8b5cf6;border-radius:50%;animation:sidspin 1s linear infinite}
+  .sidPill button{flex:none;background:#2a2f3c;border:1px solid #3d4455;color:#fff;border-radius:12px;padding:3px 10px;font-size:12px;cursor:pointer}
+  .sidPill button:hover{background:#c42b1c;border-color:#c42b1c}
+  @keyframes sidspin{to{transform:rotate(360deg)}}
   #expBox{position:fixed;right:16px;bottom:96px;z-index:60;width:min(380px,calc(100vw - 32px));background:var(--panel);border:1px solid #333947;border-radius:14px;padding:12px 14px;box-shadow:0 12px 40px #000a;font-size:13.5px;display:none}
   #expBox.on{display:block}
   #expBox .eh{display:flex;align-items:center;gap:8px;font-weight:800;margin-bottom:6px}
@@ -1787,6 +1793,34 @@ function showTrackList(s, marks){
   box.scrollTop = 0;
   syncLyrics(true);
 }
+/* AI 곡 이름 찾기가 도는 동안 화면 왼쪽 아래 작은 표시 + [멈추기] (어느 곡을 듣든, 12-20 사용자: "뭘 하고 있는지 표시도 없고 중단도 안 된다")
+   멈추면 다시 켤 때까지(곡 목록의 [AI로 곡 이름 찾기]) 저절로 하지 않음 — 트레이 AI 작은 창에도 같은 줄·단추 */
+(function sidPillLoop(){
+  if (window.ANDROID || window.MMNative) return;
+  let pill = null;
+  const draw = (v) => {
+    if (!v || v.state !== 'running'){ if (pill){ pill.remove(); pill = null; } return; }
+    if (!pill){
+      pill = el('div', 'sidPill'); document.body.appendChild(pill);
+      pill.innerHTML = '<span class="sp"></span><span class="tx"></span><button title="AI 곡 이름 찾기 멈추기 (다시 하려면 곡 목록의 [AI로 곡 이름 찾기])">멈추기</button>';
+      pill.querySelector('button').onclick = async (e) => {
+        e.currentTarget.disabled = true;
+        try { await fetch('/api/songid/stop', {method: 'POST'}); } catch(err){}
+        toast('AI 곡 이름 찾기를 멈췄어요 · 다시 하려면 곡 목록의 [AI로 곡 이름 찾기]', 4000);
+        draw(null);
+      };
+    }
+    const t = (v.title || '').length > 26 ? v.title.slice(0, 25) + '…' : (v.title || '영상');
+    pill.querySelector('.tx').textContent = 'AI 곡 이름 찾기 · ' + t + (v.total ? ' · ' + (v.done || 0) + '/' + v.total + '곡' : '') + (v.found ? ' · 찾음 ' + v.found : '') + (v.queue ? ' · 다음 ' + v.queue + '개' : '');
+    pill.title = '가사를 들어 제목 없는 곡의 이름을 찾는 중 (MineMedia AI)';
+  };
+  const tick = async () => {
+    let v = null; try { v = await fetch('/api/songid/status').then(r => r.ok ? r.json() : null); } catch(e){}
+    draw(v);
+    setTimeout(tick, v && v.state === 'running' ? 5000 : 15000);
+  };
+  setTimeout(tick, 3000);
+})();
 /* 제목 없는 곡('곡 N')의 이름을 AI(PC 의 MineMedia AI·Whisper)로 가사에서 찾기 — 엔진 /api/songid
    모델이 있으면 엔진이 저절로 하고 여기서는 진행만 보여 주며 찾은 제목을 바로 넣음, 모델이 없으면 [AI로 곡 이름 찾기] 단추 */
 let sidTimer = null;
@@ -1802,9 +1836,9 @@ function songIdWatch(s){
     const src = $('lyrSrc'); src.querySelectorAll('.sidBtn,.sidMsg').forEach(x => x.remove());
     if (!v || v.avail === 'none') return;
     if (v.state === 'idle' && busy){ busy = false; await refreshTitles(s, t, -1); }   // 끝남: 찾은 제목 넣기
-    if (v.state === 'idle' && v.total > 0 && v.avail === 'ready' && !start){ return tick(true); }   // 모델이 있으면 저절로
+    if (v.state === 'idle' && v.total > 0 && v.avail === 'ready' && !start && !v.off){ return tick(true); }   // 모델이 있으면 저절로 (멈춰 두지 않았으면)
     if (v.state === 'idle'){
-      if (v.total > 0 && v.avail === 'model'){
+      if (v.total > 0 && (v.avail === 'model' || (v.avail === 'ready' && v.off))){
         const b = document.createElement('button'); b.className = 'sidBtn'; b.textContent = 'AI로 곡 이름 찾기';
         b.title = '제목 없는 곡의 가운데를 AI가 받아 적어 멜론 가사로 찾아요 (처음엔 받아 적기 모델 약 3GB를 받아요)';
         b.onclick = () => { b.disabled = true; tick(true); }; src.appendChild(b);

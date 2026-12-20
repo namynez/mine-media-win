@@ -896,6 +896,7 @@ func (f *flyout) appCard(c *canvas, i int, s appState, x, y, w float64) float64 
 func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 	t, dp, sc := f.th, f.dp, f.sc
 	p := f.m.ai
+	var stopHits []rectf // 작업 줄의 [■ 멈추기] (카드 전체보다 뒤에 넣어야 먼저 잡힘)
 	busy := p.Phase == "setup" || p.Phase == "models"
 	headH := dp(60)
 	if busy {
@@ -993,9 +994,17 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 					col = t.bad
 				}
 				c.circle(x+dp(20), yy+dp(11), dp(3.5), col)
-				c.te.text(c, wk.Title, 12.5*sc, 600, t.text, rectf{x + dp(32), yy + dp(2), w - dp(100), dp(18)}, 0)
+				tw, px := w-dp(100), x+w-dp(66)
+				if wk.Stop != "" {
+					tw, px = w-dp(166), x+w-dp(132)
+					br := rectf{x + w - dp(80), yy, dp(64), dp(20)}
+					hov, prs := f.on("stop:" + wk.Stop)
+					c.button(t, br, "■ 멈추기", false, hov, prs, sc*0.8)
+					stopHits = append(stopHits, br)
+				}
+				c.te.text(c, wk.Title, 12.5*sc, 600, t.text, rectf{x + dp(32), yy + dp(2), tw, dp(18)}, 0)
 				if wk.Percent >= 0 {
-					c.te.text(c, fmt.Sprintf("%.0f%%", wk.Percent), 12*sc, 600, t.text2, rectf{x + w - dp(66), yy + dp(2), dp(50), dp(18)}, 2)
+					c.te.text(c, fmt.Sprintf("%.0f%%", wk.Percent), 12*sc, 600, t.text2, rectf{px, yy + dp(2), dp(50), dp(18)}, 2)
 				}
 				c.te.text(c, wk.Msg, 11.5*sc, 400, t.text2, rectf{x + dp(32), yy + dp(20), w - dp(48), dp(16)}, 0)
 				if wk.Percent >= 0 {
@@ -1020,6 +1029,9 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 	f.addHit(card, "aiprog", true)
 	f.addHit(rectf{x + dp(14), recBY, w - dp(28), dp(34)}, "recbox", true)
 	f.addHit(rectf{x + dp(8), miniY, w - dp(16), dp(34)}, "aimini", true)
+	for _, r := range stopHits {
+		f.addHit(r, "stop:songid", true)
+	}
 	return y + headH
 }
 
@@ -1318,9 +1330,17 @@ func (a *miniPanel) build(c *canvas) float64 {
 			col = t.bad
 		}
 		c.circle(P.X+dp(16), y+dp(10), dp(3.5), col)
-		c.te.text(c, wk.Title, 12*sc, 600, t.text, rectf{P.X + dp(28), y + dp(1), P.W - dp(86), dp(18)}, 0)
+		tw, px := P.W-dp(86), P.X+P.W-dp(62)
+		if wk.Stop != "" { // [■ 멈추기]
+			tw, px = P.W-dp(150), P.X+P.W-dp(126)
+			br := rectf{P.X + P.W - dp(74), y - dp(1), dp(62), dp(20)}
+			hov, prs := a.on("stop:" + wk.Stop)
+			c.button(t, br, "■ 멈추기", false, hov, prs, sc*0.8)
+			a.hits = append(a.hits, hit{br, "stop:" + wk.Stop})
+		}
+		c.te.text(c, wk.Title, 12*sc, 600, t.text, rectf{P.X + dp(28), y + dp(1), tw, dp(18)}, 0)
 		if wk.Percent >= 0 {
-			c.te.text(c, fmt.Sprintf("%.0f%%", wk.Percent), 11.5*sc, 600, t.text2, rectf{P.X + P.W - dp(62), y + dp(1), dp(50), dp(18)}, 2)
+			c.te.text(c, fmt.Sprintf("%.0f%%", wk.Percent), 11.5*sc, 600, t.text2, rectf{px, y + dp(1), dp(50), dp(18)}, 2)
 		}
 		c.te.text(c, wk.Msg, 11*sc, 400, t.text2, rectf{P.X + dp(28), y + dp(18), P.W - dp(40), dp(16)}, 0)
 		if wk.Percent >= 0 {

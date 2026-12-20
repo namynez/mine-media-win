@@ -130,6 +130,10 @@ func aiTranscribe(ctx context.Context, src string, from, to float64) ([]string, 
 	for {
 		select {
 		case <-ctx.Done():
+			cb, _ := json.Marshal(map[string]any{"id": r.ID}) // 멈춤: AI 도우미 쪽 받아 적기도 끔
+			if cr, err := aiHTTP.Post(mmAIBase()+"/job/cancel", "application/json", bytes.NewReader(cb)); err == nil {
+				cr.Body.Close()
+			}
 			return nil, ctx.Err()
 		case <-time.After(time.Second):
 		}
@@ -374,6 +378,10 @@ type songIDView struct {
 	Found int     `json:"found"`
 	Cur   float64 `json:"cur"` // 지금 확인 중인 곡의 시작(초), 없으면 -1
 	Msg   string  `json:"msg,omitempty"`
+	ID    string  `json:"id,omitempty"`    // (/api/songid/status) 지금 하는 영상
+	Title string  `json:"title,omitempty"` // 그 영상 제목
+	Queue int     `json:"queue,omitempty"` // 뒤에 기다리는 영상 수
+	Off   bool    `json:"off,omitempty"`   // 사용자가 멈춤 → 저절로 하지 않음 (단추로 다시)
 }
 
 var sid = struct {
@@ -382,7 +390,37 @@ var sid = struct {
 	running string
 	prog    songIDView
 	tried   map[string][]float64
+	cancel  context.CancelFunc
+	off     int // 0 모름(파일 읽기 전) 1 켜짐 2 멈춤
 }{}
+
+// 멈춤(12-20 사용자: "AI 가 계속 음악 분석을 하는 것 같은데 뭘 하는지 표시도 없고 중단도 안 된다"):
+// 멈추면 지금 일을 끊고 줄도 비우고, 다시 켤 때까지(곡 목록의 [AI로 곡 이름 찾기]) 저절로 하지 않음. PC 를 다시 켜도 그대로
+func sidOffPath() string { return filepath.Join(appDir, "songid-off") }
+
+func sidOffLocked() bool {
+	if sid.off == 0 {
+		sid.off = 1
+		if _, err := os.Stat(sidOffPath()); err == nil {
+			sid.off = 2
+		}
+	}
+	return sid.off == 2
+}
+
+func songIDStop() {
+	sid.Lock()
+	sid.off = 2
+	os.WriteFile(sidOffPath(), []byte("off"), 0644)
+	q := len(sid.queue)
+	sid.queue = nil
+	c, run := sid.cancel, sid.running
+	sid.Unlock()
+	if c != nil {
+		c()
+	}
+	logf("곡 이름 찾기: 사용자가 멈춤 (하던 영상 %s, 기다리던 %d개)", run, q)
+}
 
 // 2.1.84~88 의 첫 AI(한 군데·가수까지)가 해 본 곡 기록 → 새 방식으로 다시: 그때 붙인 제목은 지우고 해 본 표시도 지움
 // (설명란·댓글에서 온 제목은 그 기록에 없으므로 그대로)
@@ -461,7 +499,24 @@ func songIDKick(id string) {
 	if aiAvail() != "ready" {
 		return
 	}
+	sid.Lock()
+	off := sidOffLocked()
+	sid.Unlock()
+	if off {
+		return
+	}
 	songIDStart(id)
+}
+
+// 단추로 시작: 멈춤도 풂
+func songIDStartUser(id string) bool {
+	sid.Lock()
+	if sidOffLocked() {
+		sid.off = 1
+		os.Remove(sidOffPath())
+	}
+	sid.Unlock()
+	return songIDStart(id)
 }
 
 func songIDStart(id string) bool {
@@ -496,9 +551,19 @@ func sidWorker() {
 		id := sid.queue[0]
 		sid.queue = sid.queue[1:]
 		sid.running = id
-		sid.prog = songIDView{State: "running"}
+		sid.prog = songIDView{State: "running", Cur: -1}
+		ctx, cancel := context.WithCancel(context.Background())
+		sid.cancel = cancel
 		sid.Unlock()
-		if err := sidRun(id); err != nil {
+		err := sidRun(ctx, id)
+		cancel()
+		sid.Lock()
+		sid.cancel = nil
+		sid.Unlock()
+		if ctx.Err() != nil {
+			continue // 멈춤
+		}
+		if err != nil {
 			logf("곡 이름 찾기 %s: %v", id, err)
 			sid.Lock()
 			sid.prog.Msg = err.Error()
@@ -507,7 +572,7 @@ func sidWorker() {
 	}
 }
 
-func sidRun(id string) error {
+func sidRun(ctx0 context.Context, id string) error {
 	todo := sidTodo(id)
 	if len(todo) == 0 {
 		return nil
@@ -518,15 +583,20 @@ func sidRun(id string) error {
 	j := startAudio(id)
 	select {
 	case <-j.done:
+	case <-ctx0.Done():
+		return ctx0.Err()
 	case <-time.After(30 * time.Minute):
 		return errors.New("소리를 받는 데 너무 오래 걸려요")
 	}
 	if j.err != nil {
 		return j.err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(ctx0, 15*time.Second)
 	in, _ := ytVideoInfoX(ctx, id)
 	cancel()
+	sid.Lock()
+	sid.prog.ID, sid.prog.Title = id, in.Title
+	sid.Unlock()
 	dur := 0.0
 	if b, err := os.ReadFile(silenceFile(id)); err == nil {
 		var r silenceResult
@@ -539,6 +609,9 @@ func sidRun(id string) error {
 	sid.Unlock()
 	logf("곡 이름 찾기 %s: %d곡 차례로", id, len(todo))
 	for n, t0 := range todo {
+		if ctx0.Err() != nil {
+			return ctx0.Err()
+		}
 		m, _ := marksGet(id)
 		i := markAt(m, t0)
 		if i < 0 || m[i].Title != "" || m[i].Chk {
@@ -563,7 +636,7 @@ func sidRun(id string) error {
 				}
 				a := t0 + math.Max(8, L*f-12)
 				b := math.Min(a+25, end-2)
-				c2, cancel2 := context.WithTimeout(context.Background(), 10*time.Minute)
+				c2, cancel2 := context.WithTimeout(ctx0, 10*time.Minute)
 				lines, err := aiTranscribe(c2, j.path, a, b)
 				cancel2()
 				if err != nil {
@@ -627,7 +700,7 @@ func registerSongID(mux *http.ServeMux) {
 				jsonErr(w, 409, "이 PC 에는 MineMedia AI 가 없어요")
 				return
 			}
-			if !songIDStart(id) {
+			if !songIDStartUser(id) {
 				jsonErr(w, 409, "찾을 곡이 없어요 (모두 해 봤어요)")
 				return
 			}
@@ -649,6 +722,31 @@ func registerSongID(mux *http.ServeMux) {
 		if v.State == "idle" && av != "none" {
 			v.Total = len(sidTodo(id)) // 아직 해 볼 수 있는 곡 수
 		}
+		sid.Lock()
+		v.Off = sidOffLocked()
+		sid.Unlock()
 		writeJSON(w, v)
+	})
+	// 지금 무엇을 하는지 (MineMusic 화면 위·트레이 AI 작은 창) → {state idle|running, id, title, done, total, found, cur, queue, off}
+	mux.HandleFunc("/api/songid/status", func(w http.ResponseWriter, r *http.Request) {
+		sid.Lock()
+		v := songIDView{State: "idle", Cur: -1}
+		if sid.running != "" {
+			v = sid.prog
+			v.State = "running"
+		}
+		v.Queue = len(sid.queue)
+		v.Off = sidOffLocked()
+		sid.Unlock()
+		writeJSON(w, v)
+	})
+	// 멈추기: 지금 일을 끊고 줄을 비움, 다시 켤 때까지 저절로 하지 않음
+	mux.HandleFunc("/api/songid/stop", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST", 405)
+			return
+		}
+		songIDStop()
+		writeJSON(w, map[string]any{"ok": true})
 	})
 }
