@@ -107,6 +107,14 @@ var voicePending struct {
 
 var askAfterSpeak atomic.Bool // voiceHandleText 가 물음을 읽은 뒤 바로 대답을 들음
 
+// 물음을 걸어 두기만 (글은 부르는 쪽이 만듦)
+func voiceAskQ(q string, do func() (string, string, error)) {
+	voicePending.Lock()
+	voicePending.what, voicePending.do, voicePending.until = q, do, time.Now().Add(25*time.Second)
+	voicePending.Unlock()
+	askAfterSpeak.Store(true)
+}
+
 // q: "PC 를 끌까요" 처럼 물음 끝까지
 func voiceAsk(q string, do func() (string, string, error)) (string, string, error) {
 	voicePending.Lock()

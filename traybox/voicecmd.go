@@ -23,7 +23,7 @@ type myCmd struct {
 	Off    bool     `json:"off,omitempty"` // 잠시 끔
 }
 
-var myCmdKinds = map[string]string{"open": "열기", "web": "웹 주소", "keys": "키 누르기", "type": "글자 입력", "music": "음악 틀기", "claude": "Claude 에게 부탁", "plugin": "플러그인 실행"}
+var myCmdKinds = map[string]string{"open": "열기", "web": "웹 주소", "keys": "키 누르기", "type": "글자 입력", "music": "음악 틀기", "claude": "Claude 에게 부탁", "plugin": "플러그인 실행", "pc": "PC 설정"}
 
 func voiceSeedCmds() []myCmd {
 	return []myCmd{
@@ -180,6 +180,21 @@ func runMyCmd(c *myCmd, cap string) (string, string, error) {
 	case "music":
 		m, err := voicePlaySearch(fill(tg, false))
 		return m, "", err
+	case "pc": // 대상 = {"tool":"pc_sound","args":{...}} (Claude 가 처리한 뒤 '남겨 둘까요'로 만들어짐)
+		tool, args, err := pcTarget(tg)
+		if err != nil {
+			return "", "", err
+		}
+		for k, v := range args {
+			if s, ok := v.(string); ok {
+				args[k] = fill(s, false)
+			}
+		}
+		out, err := pcTool(tool, args)
+		if err != nil {
+			return "", "", err
+		}
+		return "했어요: " + clipR(out, 60), "", nil
 	case "plugin": // 대상 = 플러그인 id, * 자리 말은 text 로
 		return runPlugin(tg, "text", cap, "")
 	case "claude":
@@ -187,6 +202,7 @@ func runMyCmd(c *myCmd, cap string) (string, string, error) {
 		if err != nil {
 			return "", "", err
 		}
+		ans, _ = learnSplit(ans) // 이미 내 명령이라 남기기는 묻지 않음
 		return ans, ans, nil
 	}
 	return "", "", errors.New("모르는 할 일: " + c.Do)

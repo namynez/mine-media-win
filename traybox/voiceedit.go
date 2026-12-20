@@ -202,6 +202,11 @@ func voiceCfgCheck(c *voiceUserCfg) string {
 		if m.Target == "" && m.Do != "type" {
 			return where + " (" + says[0] + "): 대상을 넣어 주세요"
 		}
+		if m.Do == "pc" {
+			if _, _, err := pcTarget(m.Target); err != nil {
+				return where + " (" + says[0] + "): " + err.Error()
+			}
+		}
 		if m.Do == "keys" {
 			for _, one := range strings.Split(m.Target, ", ") {
 				if _, err := parseKeyCombo(one); err != nil {

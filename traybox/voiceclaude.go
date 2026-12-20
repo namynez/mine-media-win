@@ -130,7 +130,7 @@ func claudeAsk(prompt string) (string, error) {
 	if voiceUser().ClaudeTools == "full" {
 		tools = append(tools, "Bash", "Write", "Edit")
 	}
-	args := []string{"-p", prompt, "--output-format", "json", "--append-system-prompt", claudeSys, "--allowedTools", strings.Join(tools, ",")}
+	args := []string{"-p", prompt, "--output-format", "json", "--append-system-prompt", claudeSys + claudeLearnSys, "--allowedTools", strings.Join(tools, ",")}
 	if aiMCPExe() != "" {
 		args = append(args, "--mcp-config", mcp)
 	}

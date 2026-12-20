@@ -693,6 +693,11 @@ func voiceClaude(text string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
+	ans, prop := learnSplit(ans)
+	if prop != nil {
+		m, s := learnOffer(ans, ans, prop, text)
+		return m, s, nil
+	}
 	return ans, ans, nil
 }
 

@@ -156,6 +156,7 @@ const PH = {
   music: '찾을 말 (예: 아이유, {} )',
   claude: 'Claude 에게 할 부탁 (예: 오늘 일정과 날씨를 짧게 알려 줘)',
   plugin: '플러그인 id (예: translate) · * 자리 말은 text 로 넘어감',
+  pc: '{"tool":"pc_sound","args":{"action":"set","value":30}} ( {} = * 자리 말 )',
 };
 function rowHTML() {
   const opts = Object.entries(KINDS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
