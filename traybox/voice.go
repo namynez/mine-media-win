@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 )
@@ -64,7 +65,9 @@ type voiceUserCfg struct {
 	// Claude 에게 허락할 일: "basic"(기본: MineMedia 도구·웹 검색·파일 읽기) · "full"(+ 명령 실행·파일 쓰기)
 	ClaudeTools string            `json:"claude_tools,omitempty"`
 	Commands    []myCmd           `json:"commands,omitempty"`
-	Seeded      bool              `json:"seeded,omitempty"` // 처음 기본 명령을 넣었음
+	Wake        *bool             `json:"wake,omitempty"`      // 이름 불러 깨우기 (기본 켬)
+	WakeName    string            `json:"wake_name,omitempty"` // 부르는 이름 (기본 "마인아")
+	Seeded      bool              `json:"seeded,omitempty"`    // 처음 기본 명령을 넣었음
 	Aliases     map[string]string `json:"aliases"`
 	Note        string            `json:"설명,omitempty"`
 }
@@ -269,29 +272,31 @@ func voiceDismiss() {
 	guiVoiceUpdate()
 }
 
-func voiceRun(gen int, stop chan struct{}) {
-	finish := func(phase, msg string) {
-		vst.Lock()
-		if vst.gen == gen {
-			vst.s.Phase, vst.s.Msg, vst.s.At = phase, msg, time.Now()
-		}
-		vst.Unlock()
-		guiVoiceUpdate()
-		if phase == "done" || phase == "error" {
-			stay := 4*time.Second + time.Duration(len([]rune(msg)))*120*time.Millisecond // 긴 대답은 읽을 시간만큼
-			if stay > 40*time.Second {
-				stay = 40 * time.Second
-			}
-			time.AfterFunc(stay, func() {
-				vst.Lock()
-				if vst.gen == gen && time.Since(vst.s.At) >= stay-100*time.Millisecond {
-					vst.s = voiceState{}
-				}
-				vst.Unlock()
-				guiVoiceUpdate()
-			})
-		}
+func voiceFinish(gen int, phase, msg string) {
+	vst.Lock()
+	if vst.gen == gen {
+		vst.s.Phase, vst.s.Msg, vst.s.At = phase, msg, time.Now()
 	}
+	vst.Unlock()
+	guiVoiceUpdate()
+	if phase == "done" || phase == "error" {
+		stay := 4*time.Second + time.Duration(len([]rune(msg)))*120*time.Millisecond // 긴 대답은 읽을 시간만큼
+		if stay > 40*time.Second {
+			stay = 40 * time.Second
+		}
+		time.AfterFunc(stay, func() {
+			vst.Lock()
+			if vst.gen == gen && time.Since(vst.s.At) >= stay-100*time.Millisecond {
+				vst.s = voiceState{}
+			}
+			vst.Unlock()
+			guiVoiceUpdate()
+		})
+	}
+}
+
+func voiceRun(gen int, stop chan struct{}) {
+	finish := func(phase, msg string) { voiceFinish(gen, phase, msg) }
 	pcm, err := micListen(stop, func(lv float64) {
 		vst.Lock()
 		if vst.gen == gen {
@@ -334,6 +339,26 @@ func voiceRun(gen int, stop chan struct{}) {
 		finish("error", err.Error())
 		return
 	}
+	voiceHandleText(gen, text)
+}
+
+// 이름을 부르며 명령까지 한 번에 말함 ("마인아, 오늘 날씨 알려 줘") → 바로 처리
+func voiceStartText(text string) {
+	vst.Lock()
+	if vst.s.Phase == "listen" || vst.s.Phase == "think" {
+		vst.Unlock()
+		return
+	}
+	vst.gen++
+	gen := vst.gen
+	vst.s = voiceState{Phase: "think", Heard: text, At: time.Now()}
+	vst.Unlock()
+	guiVoiceUpdate()
+	go voiceHandleText(gen, text)
+}
+
+func voiceHandleText(gen int, text string) {
+	finish := func(phase, msg string) { voiceFinish(gen, phase, msg) }
 	text = strings.TrimSpace(text)
 	vst.Lock()
 	if vst.gen == gen {
@@ -367,7 +392,10 @@ func voiceRun(gen int, stop chan struct{}) {
 
 var voiceHTTP = &http.Client{Timeout: 120 * time.Second}
 
-func voiceASR(pcm []byte) (string, error) {
+func voiceASR(pcm []byte) (string, error) { return voiceASRq(pcm, false) }
+
+// quiet: 이름 듣기 — 받아 적은 말을 AI 도우미 기록에 남기지 않음
+func voiceASRq(pcm []byte, quiet bool) (string, error) {
 	switch aiCur().Phase {
 	case "none":
 		return "", errors.New("음성 명령에는 MineMedia AI 가 필요해요 (설치 파일에서 'Claude 연결'을 골라 설치)")
@@ -378,7 +406,11 @@ func voiceASR(pcm []byte) (string, error) {
 		return "", err
 	}
 	for try := 0; try < 2; try++ {
-		resp, err := voiceHTTP.Post("http://127.0.0.1:37891/voice/asr?lang=ko", "application/octet-stream", bytes.NewReader(pcm))
+		u := "http://127.0.0.1:37891/voice/asr?lang=ko"
+		if quiet {
+			u += "&quiet=1"
+		}
+		resp, err := voiceHTTP.Post(u, "application/octet-stream", bytes.NewReader(pcm))
 		if err != nil {
 			return "", fmt.Errorf("AI 도우미에 연결하지 못했어요: %v", err)
 		}
@@ -659,7 +691,11 @@ func voiceSpokenErr(s string) string {
 
 // ---------- 목소리로 읽기 (AI 도우미 /voice/say → wav → 재생) ----------
 
-var speakMu sync.Mutex
+var (
+	speakMu  sync.Mutex
+	speaking atomic.Bool
+	speakEnd atomic.Int64
+)
 
 func voiceSpeak(text string) {
 	text = strings.TrimSpace(text)
@@ -677,6 +713,8 @@ func voiceSpeak(text string) {
 	go func() {
 		speakMu.Lock() // 하나씩 차례로
 		defer speakMu.Unlock()
+		speaking.Store(true) // 읽는 동안은 이름 듣기를 쉼 (스피커 소리를 다시 듣지 않게)
+		defer func() { speaking.Store(false); speakEnd.Store(time.Now().UnixMilli()) }()
 		if err := aiEnsureUp(); err != nil {
 			logf("읽기: %v", err)
 			return

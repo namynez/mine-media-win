@@ -2026,7 +2026,8 @@ def voice_asr(h, q, raw):
         a = np.frombuffer(raw[: len(raw) // 2 * 2], dtype="<i2").astype(np.float32) / 32768.0
         t0 = time.time()
         text = asr_live(a, q.get("lang") or "ko") if len(a) >= 8000 else ""
-        log("음성 명령 받아 적기", round(len(a) / 16000, 1), "초 →", round(time.time() - t0, 2), "초:", text)
+        if not q.get("quiet"):  # 이름 듣기(quiet=1): 방 안의 말은 기록에 남기지 않음
+            log("음성 명령 받아 적기", round(len(a) / 16000, 1), "초 →", round(time.time() - t0, 2), "초:", text)
         return h.send(200, {"text": text})
     except Exception as e:
         log("음성 명령 받아 적기 실패", repr(e), traceback.format_exc())
@@ -2041,6 +2042,25 @@ def voice_say(q, b):
     return 200, {"path": p}
 
 
+_VWARM = threading.Lock()
+
+
+def voice_hold(q):
+    """트레이가 이름 부르기를 듣는 동안 1분마다: 도우미가 30분 뒤 저절로 끝나지 않게, warm=1 이면 받아 적기 모델을 올려 둠"""
+    LAST_ACTIVE[0] = time.time()
+    if q.get("warm") and not FAKE and _VWARM.acquire(blocking=False):
+        def warm():
+            try:
+                get_model("whisper@live", load_whisper_live, heavy=False)  # 올라가 있으면 쓴 시각만 새로 (5분 뒤 내리지 않게)
+            except Exception as e:
+                log("받아 적기 모델 미리 올리기 실패", repr(e))
+            finally:
+                _VWARM.release()
+        threading.Thread(target=warm, daemon=True).start()
+    return 200, {"ok": True}
+
+
+GET_ROUTES.update({"/voice/hold": voice_hold})
 POST_ROUTES.update({"/voice/say": voice_say})
 RAW_ROUTES.update({"/live/push": live_push, "/tts": tts_file, "/voice/asr": voice_asr})
 

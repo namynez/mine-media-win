@@ -25,3 +25,6 @@ func typeText(s string) error    { return errors.New("Windows 에서만") }
 func hideCmd(c *exec.Cmd)        {}
 func openEditorWindow(u string)  { logf("편집 창: %s", u) }
 func voiceEditNames()            { voiceCmdsInit(); openEditorWindow(voiceEditURL()) }
+
+func micStream(stop <-chan struct{}, chunk func([]byte)) error { <-stop; return nil }
+func wakeBeep()                                                {}

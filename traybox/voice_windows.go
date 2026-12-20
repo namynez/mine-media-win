@@ -521,3 +521,63 @@ func openEditorWindow(u string) {
 	}
 	shellOpen(u)
 }
+
+// 마이크를 계속 열어 두고 0.1초씩 넘김 (stop 까지). 이름 듣기용
+func micStream(stop <-chan struct{}, chunk func([]byte)) error {
+	const rate, n, nbuf = 16000, 1600, 8
+	wf := waveFormatEx{FormatTag: 1, Channels: 1, SamplesPerSec: rate, AvgBytesPerSec: rate * 2, BlockAlign: 2, BitsPerSample: 16}
+	var h uintptr
+	if r, _, _ := pWaveInOpen.Call(uintptr(unsafe.Pointer(&h)), waveMapper, uintptr(unsafe.Pointer(&wf)), 0, 0, 0); r != 0 {
+		if r == 2 || r == 6 {
+			return errors.New("마이크를 찾지 못했어요")
+		}
+		return fmt.Errorf("마이크를 열지 못했어요 (오류 %d)", r)
+	}
+	bufs := make([][]byte, nbuf)
+	hdrs := make([]waveHdr, nbuf)
+	for i := range hdrs {
+		bufs[i] = make([]byte, n*2)
+		hdrs[i] = waveHdr{Data: uintptr(unsafe.Pointer(&bufs[i][0])), BufferLength: n * 2}
+		pWaveInPrep.Call(h, uintptr(unsafe.Pointer(&hdrs[i])), unsafe.Sizeof(hdrs[i]))
+		pWaveInAdd.Call(h, uintptr(unsafe.Pointer(&hdrs[i])), unsafe.Sizeof(hdrs[i]))
+	}
+	defer func() {
+		pWaveInReset.Call(h)
+		for i := range hdrs {
+			pWaveInUnprep.Call(h, uintptr(unsafe.Pointer(&hdrs[i])), unsafe.Sizeof(hdrs[i]))
+		}
+		pWaveInClose.Call(h)
+		runtime.KeepAlive(bufs)
+		runtime.KeepAlive(hdrs)
+	}()
+	pWaveInStart.Call(h)
+	next, idle := 0, time.Now()
+	for {
+		select {
+		case <-stop:
+			return nil
+		default:
+		}
+		hd := &hdrs[next]
+		if hd.Flags&whdrDone == 0 {
+			if time.Since(idle) > 30*time.Second {
+				return errors.New("마이크에서 소리가 오지 않아요")
+			}
+			time.Sleep(20 * time.Millisecond)
+			continue
+		}
+		b := append([]byte(nil), bufs[next][:hd.BytesRecorded]...)
+		pWaveInAdd.Call(h, uintptr(unsafe.Pointer(hd)), unsafe.Sizeof(*hd))
+		next = (next + 1) % nbuf
+		idle = time.Now()
+		if len(b) >= 2 {
+			chunk(b)
+		}
+	}
+}
+
+// 이름을 들었음: 짧은 알림 소리 (끝난 뒤 명령을 들음)
+func wakeBeep() {
+	p, _ := syscall.UTF16PtrFromString("SystemAsterisk")
+	pPlaySound.Call(uintptr(unsafe.Pointer(p)), 0, 0x10000|0x2 /*SND_ALIAS|SND_NODEFAULT, 동기*/)
+}
