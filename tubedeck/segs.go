@@ -33,7 +33,7 @@ type segMark struct {
 	V     int     `json:"v,omitempty"` // 첫 곡에만: 곡 사이 찾은 방식 (MineMusic silenceVer 와 같은 수)
 }
 
-const segGapVer = 2 // findSongGaps v2 — kpopplayer silenceVer 와 같이 올림
+const segGapVer = 3 // findSongGaps v3 — kpopplayer silenceVer 와 같이 올림
 
 type segJob struct {
 	mu      sync.Mutex
@@ -239,7 +239,8 @@ func registerSegments(mux *http.ServeMux) {
 
 func segKnownOld(id string) ([]segMark, bool) {
 	if onAndroid {
-		return segPhoneKnown(id), false
+		m := segPhoneKnown(id)
+		return m, len(m) > 0 && m[0].V > 0 && m[0].V < segGapVer // 폰: 예전 방식으로 나눈 것 → 메뉴에 '구간 다시 찾기'
 	}
 	return mmKnownMarksOld(id)
 }

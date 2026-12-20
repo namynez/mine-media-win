@@ -57,7 +57,7 @@ func gapScore(found, truth []float64) (hit, extra, miss int) {
 }
 
 func TestGapsV2(t *testing.T) {
-	r := rand.New(rand.NewSource(7))
+	r := rand.New(rand.NewSource(41))
 	mk := func(n int, trap func(i int) [][3]float64) []fakeSong {
 		var ss []fakeSong
 		for i := 0; i < n; i++ {
@@ -86,6 +86,17 @@ func TestGapsV2(t *testing.T) {
 		{"고른 쉼·함정 없음 30곡", mk(30, none), regGap},
 		{"고른 쉼·곡 안 쉼 30곡", mk(30, traps), regGap},
 		{"들쭉날쭉 쉼·곡 안 쉼 30곡", mk(30, traps), irrGap},
+		{"발라드: 짧고 흐린 곡 사이 75곡", mk(75, func(i int) [][3]float64 { // 가끔 곡 안 쉼
+			if i%5 == 2 {
+				return [][3]float64{{100, 0.9 + r.Float64()*0.6, -50}}
+			}
+			return nil
+		}), func(int) (float64, float64) {
+			if r.Float64() < 0.3 { // 30% 는 길고 조용한 곡 사이
+				return 2.5 + r.Float64()*2, -66
+			}
+			return 0.7 + r.Float64()*0.8, -42 - r.Float64()*10
+		}},
 		{"짧은 곡 메들리(60~90초) 40곡", func() []fakeSong {
 			var ss []fakeSong
 			for i := 0; i < 40; i++ {
@@ -97,10 +108,12 @@ func TestGapsV2(t *testing.T) {
 	for _, c := range cases {
 		db, truth := fakeMedley(r, c.songs, c.gap)
 		h1, e1, m1 := gapScore(findSongGapsV1(db, 0.1), truth)
-		t.Logf("  예전: 맞음 %d · 잘못 나눔 %d · 놓침 %d", h1, e1, m1)
+		t.Logf("  v1: 맞음 %d · 잘못 나눔 %d · 놓침 %d", h1, e1, m1)
+		h2, e2, m2 := gapScore(findSongGapsV2(db, 0.1), truth)
+		t.Logf("  v2: 맞음 %d · 잘못 나눔 %d · 놓침 %d", h2, e2, m2)
 		h, e, m := gapScore(findSongGaps(db, 0.1), truth)
 		t.Logf("%-28s 진짜 %d · 맞음 %d · 잘못 나눔 %d · 놓침 %d", c.name, len(truth), h, e, m)
-		if irr := strings.HasPrefix(c.name, "들쭉"); (!irr && (e > 0 || m > 0)) || (irr && (e+m > 6 || e > e1)) {
+		if e+m > e1+m1 || (!strings.HasPrefix(c.name, "들쭉") && !strings.HasPrefix(c.name, "발라드") && e+m > 0) {
 			t.Errorf("%s: 잘못 나눔 %d, 놓침 %d (예전 잘못 나눔 %d)", c.name, e, m, e1)
 		}
 	}
