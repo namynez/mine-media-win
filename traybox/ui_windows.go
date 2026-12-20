@@ -517,6 +517,7 @@ func flyShow() {
 	pSetFg.Call(fly.lw.hwnd)
 	fly.shown = true
 	pSetTimer.Call(fly.lw.hwnd, 1, 10, 0)
+	pSetTimer.Call(fly.lw.hwnd, 2, 100, 0) // 마이크 막대 (열려 있는 동안)
 	fly.mu.Lock()
 	fly.gen++
 	g := fly.gen
@@ -529,6 +530,7 @@ func flyHide() {
 		return
 	}
 	pKillTimer.Call(fly.lw.hwnd, 1)
+	pKillTimer.Call(fly.lw.hwnd, 2)
 	pShowWnd.Call(fly.lw.hwnd, 0)
 	fly.shown, fly.closedAt, fly.tracking = false, time.Now(), false
 	fly.f.hover, fly.f.press = "", ""
@@ -641,6 +643,12 @@ func flyProc(hwnd, msg, wp, lp uintptr) uintptr {
 		}
 		return 0
 	case wmTimer:
+		if wp == 2 { // 마이크 막대
+			if f.m.voice {
+				flyRender()
+			}
+			return 0
+		}
 		flyPlace()
 		fly.lw.move()
 		if flyEase() >= 1 {

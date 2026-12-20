@@ -992,6 +992,18 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 			c.toggle(t, sw, f.m.voice, hov, sc)
 			tx := rectf{sw.X + sw.W + dp(10), voiceY + dp(4), w - dp(184), dp(20)}
 			c.te.text(c, "음성 명령", 12.5*sc, 400, t.text, tx, 0)
+			if f.m.voice { // 마이크 소리 크기 막대 (들어오지 않으면 흐린 빈 막대)
+				lv, live := micLevel()
+				bar := rectf{tx.X + dp(70), voiceY + dp(11), dp(84), dp(5)}
+				c.rr(bar, bar.H/2, t.track)
+				if live {
+					k := t.ok
+					if lv > 0.97 { // 거의 꽉 참: 소리가 너무 큼
+						k = t.bad
+					}
+					c.rr(rectf{bar.X, bar.Y, math.Max(bar.H, bar.W*lv), bar.H}, bar.H/2, k)
+				}
+			}
 			sub := "꺼 둠"
 			if f.m.voice {
 				sub = voiceKeyName() + wakeLabel()

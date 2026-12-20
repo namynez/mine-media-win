@@ -229,6 +229,45 @@ func (w *wakeSeg) push(b []byte) []byte {
 	return nil
 }
 
+// ---------- 마이크 소리 크기 (트레이 창 막대, 12-20 사용자: "마이크 입력이 되고 있는지 볼 수 있게") ----------
+
+var micLv struct {
+	sync.Mutex
+	v  float64
+	at time.Time
+}
+
+func micLevelPut(b []byte) {
+	var sum float64
+	n := len(b) / 2
+	for i := 0; i+1 < len(b); i += 2 {
+		v := float64(int16(binary.LittleEndian.Uint16(b[i:])))
+		sum += v * v
+	}
+	if n == 0 {
+		return
+	}
+	lv := math.Min(1, math.Max(0, math.Log10(math.Max(math.Sqrt(sum/float64(n)), 1)/60)/1.8))
+	micLv.Lock()
+	if lv > micLv.v {
+		micLv.v = lv
+	} else {
+		micLv.v = micLv.v*0.6 + lv*0.4 // 내려갈 때는 부드럽게
+	}
+	micLv.at = time.Now()
+	micLv.Unlock()
+}
+
+// 지금 크기 0~1 과 들어오는지 (1초 넘게 조각이 안 오면 false)
+func micLevel() (float64, bool) {
+	micLv.Lock()
+	defer micLv.Unlock()
+	if time.Since(micLv.at) > time.Second {
+		return 0, false
+	}
+	return micLv.v, true
+}
+
 // ---------- 켜고 끄기 ----------
 
 var wakeRun struct {
@@ -285,6 +324,7 @@ func wakeListen(stop chan struct{}) {
 	logf("이름 듣기 시작: %s", name)
 	var seg wakeSeg
 	err := micStream(stop, func(b []byte) {
+		micLevelPut(b)
 		ph := voiceGet().Phase
 		if ph == "listen" || ph == "think" || speaking.Load() || time.Since(time.UnixMilli(speakEnd.Load())) < 700*time.Millisecond {
 			seg = wakeSeg{noise: seg.noise} // 명령을 듣거나 대답을 읽는 동안은 쉼

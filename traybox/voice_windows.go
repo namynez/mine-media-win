@@ -219,6 +219,7 @@ func micListen(stop <-chan struct{}, lv func(float64)) ([]byte, error) {
 			continue
 		}
 		all = append(all, b...)
+		micLevelPut(b)
 		var sum float64
 		for i := 0; i+1 < len(b); i += 2 {
 			v := float64(int16(binary.LittleEndian.Uint16(b[i:])))
