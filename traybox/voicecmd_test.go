@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -109,5 +110,26 @@ func TestClaudeToken(t *testing.T) {
 	claudeTokenSet("")
 	if claudeToken() != "" {
 		t.Error("지우기")
+	}
+}
+
+func TestRunCmdAPI(t *testing.T) {
+	voiceCfgDirForTest(t)
+	mux := http.NewServeMux()
+	voiceEditRoutes(mux)
+	post := func(body any) string {
+		b, _ := json.Marshal(body)
+		r := httptest.NewRequest("POST", "/api/voice/runcmd", bytes.NewReader(b))
+		r.Host = hostAddr
+		r.Header.Set("X-Voice-Token", voiceTok)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w.Body.String()
+	}
+	if s := post(map[string]any{"cmd": myCmd{Say: []string{"x"}, Do: "keys", Target: "Ctrl+엔터키"}}); !strings.Contains(s, "모르는 키") {
+		t.Error(s)
+	}
+	if s := post(map[string]any{"cmd": myCmd{Say: []string{"유튜브에서 * 찾아"}, Do: "web", Target: "https://www.youtube.com/results?search_query={}"}, "cap": "고양이", "off": true}); !strings.Contains(s, "error") && !strings.Contains(s, "고양이") {
+		t.Error(s)
 	}
 }

@@ -121,9 +121,42 @@ func voiceEditRoutes(mux *http.ServeMux) {
 			time.Sleep(3 * time.Second) // 그사이 시험할 창을 누름 (안 그러면 이 편집 창에 눌림)
 		}
 		msg, say, err := voiceDo(b.Text)
+		logf("편집 창 말로 시험 %q → %s %v", b.Text, clipR(msg, 80), err)
 		if err != nil {
 			writeJSON(w, map[string]string{"error": err.Error()})
 			voiceSpeak(voiceSpokenErr(err.Error()))
+			return
+		}
+		voiceSpeak(say)
+		writeJSON(w, map[string]string{"msg": msg})
+	})
+	// 편집 창의 ▶: 저장하지 않은 그 줄 그대로 시험 (12-20 사용자: 겹친 스위치가 눌려 꺼지고, 저장 안내가 안 보여 '안 된다')
+	mux.HandleFunc("/api/voice/runcmd", func(w http.ResponseWriter, r *http.Request) {
+		if !voiceAPIOK(w, r) || r.Method != http.MethodPost {
+			return
+		}
+		var b struct {
+			Cmd myCmd  `json:"cmd"`
+			Cap string `json:"cap"`
+		}
+		json.NewDecoder(r.Body).Decode(&b)
+		c := voiceUserCfg{Commands: []myCmd{b.Cmd}}
+		c.Commands[0].Off = false
+		if msg := voiceCfgCheck(&c); msg != "" || len(c.Commands) == 0 {
+			if msg == "" {
+				msg = "부르는 말과 대상을 넣어 주세요"
+			}
+			writeJSON(w, map[string]string{"error": strings.TrimPrefix(msg, "명령 1")})
+			return
+		}
+		m := c.Commands[0]
+		if m.Do == "keys" || m.Do == "type" {
+			time.Sleep(3 * time.Second)
+		}
+		msg, say, err := runMyCmd(&m, b.Cap)
+		logf("편집 창 시험 %q (%s %s) → %s %v", m.Say[0], m.Do, m.Target, clipR(msg, 80), err)
+		if err != nil {
+			writeJSON(w, map[string]string{"error": err.Error()})
 			return
 		}
 		voiceSpeak(say)
