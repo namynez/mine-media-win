@@ -83,3 +83,15 @@ func TestJosa(t *testing.T) {
 }
 
 func voiceCfgDirForTest(t *testing.T) { dataDir = t.TempDir() }
+
+func TestMostlyKorean(t *testing.T) {
+	for s, want := range map[string]bool{"서울은 지금 영하 1도예요.": true, "Claude: Failed to authenticate: OAuth session expired": false,
+		"BTS 다이너마이트를 틀어요": true, "Claude 가 대답하지 못했어요": true, "123": false} {
+		if mostlyKorean(s) != want {
+			t.Error(s)
+		}
+	}
+	if claudeAuthErr("Failed to authenticate: OAuth session expired and could not be refreshed") != true || voiceSpokenErr(errClaudeLogin.Error()) != "Claude Code 로그인이 필요해요." {
+		t.Error(voiceSpokenErr(errClaudeLogin.Error()))
+	}
+}

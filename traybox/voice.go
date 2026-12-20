@@ -683,10 +683,27 @@ func voiceSpokenErr(s string) string {
 	if i := strings.Index(s, " ("); i > 0 {
 		s = s[:i]
 	}
+	if !mostlyKorean(s) {
+		return ""
+	}
 	if strings.HasPrefix(s, "아직 모르는 명령") {
 		return "아직 모르는 명령이에요."
 	}
 	return strings.TrimSuffix(s, ".") + "."
+}
+
+// 글자 중 한글이 40% 넘음 (숫자·문장부호는 안 셈)
+func mostlyKorean(s string) bool {
+	h, n := 0, 0
+	for _, c := range s {
+		if c >= 0xAC00 && c <= 0xD7A3 {
+			h++
+			n++
+		} else if unicode.IsLetter(c) {
+			n++
+		}
+	}
+	return n > 0 && h*10 > n*4
 }
 
 // ---------- 목소리로 읽기 (AI 도우미 /voice/say → wav → 재생) ----------
@@ -700,6 +717,10 @@ var (
 func voiceSpeak(text string) {
 	text = strings.TrimSpace(text)
 	if text == "" {
+		return
+	}
+	if !mostlyKorean(text) { // 한국어로 학습한 목소리가 영어 오류 글을 읽으면 알 수 없는 말이 됨 → 작은 창에만
+		logf("읽지 않음 (한국어가 아님): %s", clipR(text, 80))
 		return
 	}
 	u := voiceUser()

@@ -52,6 +52,19 @@ var claudeRun struct {
 	last   time.Time
 }
 
+// 12-20 사용자 PC: "Failed to authenticate: OAuth session expired and could not be refreshed" 를 그대로 보여 주고 8523 이 영어로 읽었음
+var errClaudeLogin = errors.New("Claude Code 로그인이 필요해요 (명령 프롬프트에서 claude 를 실행하고 /login)")
+
+func claudeAuthErr(s string) bool {
+	low := strings.ToLower(s)
+	for _, w := range []string{"authenticate", "oauth", "login", "log in", "api key", "unauthorized", "401", "credential"} {
+		if strings.Contains(low, w) {
+			return true
+		}
+	}
+	return false
+}
+
 func claudeCancel() {
 	claudeRun.Lock()
 	if claudeRun.cancel != nil {
@@ -123,9 +136,8 @@ func claudeAsk(prompt string) (string, error) {
 	}
 	if json.Unmarshal(raw, &r) != nil || (r.Result == "" && !r.IsError) {
 		msg := strings.TrimSpace(errb.String() + " " + out.String())
-		low := strings.ToLower(msg)
-		if strings.Contains(low, "login") || strings.Contains(low, "auth") || strings.Contains(low, "api key") {
-			return "", errors.New("Claude Code 로그인이 필요해요 (명령 프롬프트에서 claude 를 한 번 실행해 로그인)")
+		if claudeAuthErr(msg) {
+			return "", errClaudeLogin
 		}
 		if err != nil {
 			return "", errors.New("Claude 실행 실패: " + clipR(msg, 120))
@@ -136,7 +148,11 @@ func claudeAsk(prompt string) (string, error) {
 	claudeRun.last = time.Now()
 	claudeRun.Unlock()
 	if r.IsError {
-		return "", errors.New("Claude: " + clipR(strings.TrimSpace(r.Result+" "+r.Subtype), 160))
+		if claudeAuthErr(r.Result) {
+			return "", errClaudeLogin
+		}
+		logf("Claude 오류: %s", clipR(r.Result, 300))
+		return "", errors.New("Claude 가 대답하지 못했어요 (" + clipR(strings.TrimSpace(r.Result), 80) + ")")
 	}
 	return strings.TrimSpace(r.Result), nil
 }
