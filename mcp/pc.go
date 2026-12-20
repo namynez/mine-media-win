@@ -332,6 +332,17 @@ func pcInit() {
 					}
 				}
 			}
+			if act == "devices" {
+				// 이 PC 에서 목록이 오래 걸릴 때가 있어 20초가 넘으면 Windows 블루투스 설정 창을 대신 보여 줌 (사용자 결정 12-21)
+				r, err := psCall("Bluetooth", psArgs(a, nil), 20*time.Second)
+				if err != nil {
+					if e := startVisibleX("explorer.exe", "ms-settings:bluetooth"); e == nil {
+						return pcOK(map[string]any{"opened": "Windows 블루투스 설정 창", "note": "기기 목록을 가져오지 못해(" + err.Error() + ") 설정 창을 열었어요. 화면에서 확인해 주세요."})
+					}
+					return nil, err
+				}
+				return pcOK(r)
+			}
 			r, err := psCall("Bluetooth", psArgs(a, nil), pcTimeout)
 			if err != nil {
 				return nil, err
