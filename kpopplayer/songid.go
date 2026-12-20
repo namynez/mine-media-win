@@ -278,10 +278,21 @@ func descSongs(desc string) []Song {
 	return out
 }
 
+// Whisper 가 음악에서 자주 지어내는 말 (방송 자막 끝말 등) — 가사가 아니므로 뺌
+var reWhisperJunk = regexp.MustCompile(`자막|구독|시청해 ?주셔서|좋아요|알림 ?설정|광고|홈페이지|플러스친구|MBC|KBS|SBS|뉴스|다음 영상|감사합니다\.?$`)
+
 func identifySong(wins [][]string, in ytInfo) (string, float64) {
 	var heardAll []string
 	var texts []string
-	for _, w := range wins {
+	for wi, w := range wins {
+		var keep []string
+		for _, ln := range w {
+			if !reWhisperJunk.MatchString(ln) {
+				keep = append(keep, ln)
+			}
+		}
+		w = keep
+		wins[wi] = keep
 		t := strings.Join(w, " ")
 		texts = append(texts, t)
 		heardAll = append(heardAll, w...)
@@ -369,12 +380,18 @@ func identifySong(wins [][]string, in ytInfo) (string, float64) {
 				text += x.Text + " "
 			}
 		}
-		ok := true
-		for _, t := range texts { // 두 군데 모두 맞아야 (글이 충분한 군데만)
-			if len([]rune(norm(t))) >= 15 && lyricOverlap(t, text) < 0.2 {
-				ok = false
+		// 글이 충분한 군데 중 두 군데까지는 모두, 세 군데 넘으면 절반 넘게 맞아야
+		// (전에는 모두 → 간주·잘못 들은 한 군데가 맞는 곡을 버리게 함, 12-20)
+		have, pass := 0, 0
+		for _, t := range texts {
+			if len([]rune(norm(t))) >= 15 {
+				have++
+				if lyricOverlap(t, text) >= 0.2 {
+					pass++
+				}
 			}
 		}
+		ok := pass == have || (have >= 3 && pass*2 > have)
 		c.raw = lyricOverlap(heard, text)
 		if !ok {
 			c.raw = math.Min(c.raw, 0.3)
@@ -434,7 +451,15 @@ var sid = struct {
 	off     int             // 0 모름(파일 읽기 전) 1 켜짐 2 멈춤
 	retry   map[string]bool // "영상ID@시각": 사용자가 고른 곡 다시 찾기 → 다른 세 군데를 들음
 	retryN  map[string]int  // 그 곡을 몇 번 다시 찾았나 → 누를 때마다 다른 세 군데
+	prio    []sidReq        // 사용자가 고른 곡: 하던 일보다 먼저 (12-20 "개별 곡 다시 찾기를 누르면 그것부터 처리하고 다음 하던 거 계속")
 }{}
+
+type sidReq struct {
+	id string
+	t  float64
+}
+
+var errSidYield = errors.New("다른 영상의 다시 찾기 먼저")
 
 // 다시 찾을 때 들을 곳 (누를 때마다 돌아가며, 처음 35%·70% 와도 다름)
 var sidRetrySpots = [][]float64{{0.2, 0.5, 0.82}, {0.12, 0.42, 0.62}, {0.28, 0.56, 0.9}, {0.08, 0.46, 0.76}}
@@ -465,9 +490,25 @@ func songIDRetry(id string, t float64) error {
 		sid.retry = map[string]bool{}
 	}
 	sid.retry[sidRetryKey(id, m[k].T)] = true
+	sid.prio = append(sid.prio, sidReq{id, m[k].T})
+	if sidOffLocked() {
+		sid.off = 1
+		os.Remove(sidOffPath())
+	}
+	// 하던 영상이 아니면 줄 맨 앞에 (하던 영상은 지금 곡이 끝나는 대로 이 곡부터)
+	if sid.running != id {
+		q := []string{id}
+		for _, x := range sid.queue {
+			if x != id {
+				q = append(q, x)
+			}
+		}
+		sid.queue = q
+	}
+	start := sid.running == ""
 	sid.Unlock()
-	if !songIDStartUser(id) {
-		return errors.New("다시 찾을 곡이 없어요")
+	if start {
+		go sidWorker()
 	}
 	return nil
 }
@@ -492,6 +533,7 @@ func songIDStop() {
 	os.WriteFile(sidOffPath(), []byte("off"), 0644)
 	q := len(sid.queue)
 	sid.queue = nil
+	sid.prio = nil
 	c, run := sid.cancel, sid.running
 	sid.Unlock()
 	if c != nil {
@@ -634,6 +676,15 @@ func sidWorker() {
 		cancel()
 		sid.Lock()
 		sid.cancel = nil
+		if err == errSidYield { // 다른 영상의 '다시 찾기' 를 먼저 하고 이 영상은 이어서
+			if len(sid.queue) > 0 {
+				sid.queue = append([]string{sid.queue[0]}, append([]string{id}, sid.queue[1:]...)...)
+			} else {
+				sid.queue = []string{id}
+			}
+			sid.Unlock()
+			continue
+		}
 		sid.Unlock()
 		if ctx.Err() != nil {
 			continue // 멈춤
@@ -683,10 +734,42 @@ func sidRun(ctx0 context.Context, id string) error {
 	sid.prog.Total, sid.prog.Cur = len(todo), -1
 	sid.Unlock()
 	logf("곡 이름 찾기 %s: %d곡 차례로", id, len(todo))
-	for n, t0 := range todo {
+	done := map[float64]bool{}
+	next := func() (float64, bool, bool) { // (곡 시각, 사용자가 고른 곡, 남음)
+		sid.Lock()
+		defer sid.Unlock()
+		for i, r := range sid.prio { // 사용자가 고른 곡이 먼저
+			if r.id == id {
+				sid.prio = append(sid.prio[:i:i], sid.prio[i+1:]...)
+				return r.t, true, true
+			}
+		}
+		for _, t := range todo {
+			if !done[t] {
+				return t, false, true
+			}
+		}
+		return 0, false, false
+	}
+	n := 0
+	for {
 		if ctx0.Err() != nil {
 			return ctx0.Err()
 		}
+		sid.Lock()
+		other := false
+		for _, r := range sid.prio {
+			other = other || r.id != id
+		}
+		sid.Unlock()
+		if other {
+			return errSidYield
+		}
+		t0, user, okNext := next()
+		if !okNext {
+			break
+		}
+		done[t0] = true
 		m, _ := marksGet(id)
 		i := markAt(m, t0)
 		if i < 0 || m[i].Title != "" || m[i].Chk {
@@ -701,54 +784,13 @@ func sidRun(ctx0 context.Context, id string) error {
 		}
 		sid.Lock()
 		sid.prog.Cur = t0
+		if user && !containsF(todo, t0) {
+			sid.prog.Total++
+		}
 		sid.Unlock()
-		name := ""
-		if L := end - t0; L >= 40 { // 너무 짧은 건(인트로 등) 확인만
-			var wins [][]string
-			listen := func(fs []float64) error {
-				for fi, f := range fs {
-					if fi > 0 && L < 70 {
-						break
-					}
-					a := t0 + math.Max(8, L*f-12)
-					b := math.Min(a+25, end-2)
-					c2, cancel2 := context.WithTimeout(ctx0, 10*time.Minute)
-					lines, err := aiTranscribe(c2, j.path, a, b)
-					cancel2()
-					if err != nil {
-						return err
-					}
-					wins = append(wins, lines)
-				}
-				return nil
-			}
-			other := sidRetrySpots[0] // 처음과 다른 세 군데
-			sid.Lock()
-			userRetry := sid.retry[sidRetryKey(id, t0)] // 사용자가 고른 곡 다시
-			delete(sid.retry, sidRetryKey(id, t0))
-			if userRetry {
-				if sid.retryN == nil {
-					sid.retryN = map[string]int{}
-				}
-				other = sidRetrySpots[sid.retryN[sidRetryKey(id, t0)]%len(sidRetrySpots)]
-				sid.retryN[sidRetryKey(id, t0)]++
-			}
-			sid.Unlock()
-			first := []float64{0.35, 0.7}
-			if userRetry {
-				first = other
-			}
-			if err := listen(first); err != nil {
-				return err // AI 도우미 문제: 이 곡부터 다음에 (확인 표시 안 함)
-			}
-			name, _ = identifySong(wins, in)
-			// 처음 두 군데로 못 찾으면 다른 세 군데를 더 들어 다섯 군데로 다시 (12-20 사용자: "처음부터 못 찾으면 다른 곳을 골라 찾는 것도")
-			if name == "" && !userRetry && L >= 70 {
-				if err := listen(other); err != nil {
-					return err
-				}
-				name, _ = identifySong(wins, in)
-			}
+		name, err := sidListenFind(ctx0, j.path, in, t0, end, sidSpotsFor(id, t0, user))
+		if err != nil {
+			return err // AI 도우미 문제·멈춤: 이 곡부터 다음에 (확인 표시 안 함)
 		}
 		// 결과 넣기 (그사이 목록이 바뀌었을 수 있어 시각으로 다시 찾음)
 		cur, ok := marksGet(id)
@@ -767,11 +809,14 @@ func sidRun(ctx0 context.Context, id string) error {
 					cur = append(cur[:k+1], cur[k+2:]...)
 				}
 				logf("곡 이름 찾기 %s: %s → %s", id, fmtClock(t0), name)
+			} else {
+				logf("곡 이름 찾기 %s: %s 못 찾음", id, fmtClock(t0))
 			}
 			marksPut(id, cur)
 		}
+		n++
 		sid.Lock()
-		sid.prog.Done = n + 1
+		sid.prog.Done = n
 		if name != "" {
 			sid.prog.Found++
 		}
@@ -781,6 +826,73 @@ func sidRun(ctx0 context.Context, id string) error {
 	sid.prog.Cur = -1
 	sid.Unlock()
 	return nil
+}
+
+func containsF(a []float64, x float64) bool {
+	for _, v := range a {
+		if math.Abs(v-x) < 0.5 {
+			return true
+		}
+	}
+	return false
+}
+
+// 들을 곳 묶음들 (차례로 해 보다가 찾으면 그만): 저절로는 35·70% → 다른 세 군데 → 또 다른 세 군데,
+// 사용자가 고른 곡은 누를 때마다 다른 묶음부터 두 번
+func sidSpotsFor(id string, t0 float64, user bool) [][]float64 {
+	sid.Lock()
+	defer sid.Unlock()
+	key := sidRetryKey(id, t0)
+	delete(sid.retry, key)
+	if !user {
+		return [][]float64{{0.35, 0.7}, sidRetrySpots[0], sidRetrySpots[1]}
+	}
+	if sid.retryN == nil {
+		sid.retryN = map[string]int{}
+	}
+	r := sid.retryN[key]
+	sid.retryN[key] = r + 2
+	return [][]float64{sidRetrySpots[r%len(sidRetrySpots)], sidRetrySpots[(r+1)%len(sidRetrySpots)]}
+}
+
+// 한 곡: 묶음마다 받아 적고 (그 묶음만으로, 지금까지 들은 것 모두로) 찾아봄 — 찾으면 그만
+// (12-20 사용자: "왜 처음 찾을 때 반복적으로 시도해서 찾기를 안 하는지")
+func sidListenFind(ctx context.Context, src string, in ytInfo, t0, end float64, sets [][]float64) (string, error) {
+	L := end - t0
+	if L < 40 { // 너무 짧은 건(인트로 등) 확인만
+		return "", nil
+	}
+	var all [][]string
+	for si, fs := range sets {
+		if si > 0 && L < 70 {
+			break
+		}
+		var wins [][]string
+		for fi, f := range fs {
+			if fi > 0 && L < 70 {
+				break
+			}
+			a := t0 + math.Max(8, L*f-12)
+			b := math.Min(a+25, end-2)
+			c2, cancel2 := context.WithTimeout(ctx, 10*time.Minute)
+			lines, err := aiTranscribe(c2, src, a, b)
+			cancel2()
+			if err != nil {
+				return "", err
+			}
+			wins = append(wins, lines)
+		}
+		all = append(all, wins...)
+		if name, _ := identifySong(wins, in); name != "" {
+			return name, nil
+		}
+		if si > 0 {
+			if name, _ := identifySong(all, in); name != "" {
+				return name, nil
+			}
+		}
+	}
+	return "", nil
 }
 
 func fmtClock(t float64) string {
