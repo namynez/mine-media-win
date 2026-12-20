@@ -1806,7 +1806,7 @@ function showTrackList(s, marks){
     p.append(n, document.createTextNode(l.text), tt);
     if (!marks[i].title) p.classList.add(marks[i].c ? 'noinfo' : 'unchk');
     // PC: AI 가 못 찾은 곡(곡 정보 없음)·AI 가 붙인 제목은 그 곡만 다시 찾기 (12-20 사용자)
-    if (!window.ANDROID && !window.MMNative && !REMOTE && s.vid && ((marks[i].c && !marks[i].title) || marks[i].ai)){
+    if (!window.ANDROID && !window.MMNative && !REMOTE && s.vid && (!marks[i].title || marks[i].ai)){   // '곡 N'·'곡 정보 없음'·AI 제목 (12-20: 곡 N·곡 정보 없음에도)
       const rb = document.createElement('button'); rb.className = 'reSid'; rb.textContent = '다시 찾기';
       rb.title = marks[i].ai ? 'AI가 붙인 제목이 틀렸으면 이 곡만 다시 찾아요 (다른 부분을 들어요)' : '이 곡만 AI로 다시 찾아요 (처음과 다른 세 군데를 들어요)';
       rb.onclick = async (e) => {

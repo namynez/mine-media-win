@@ -248,6 +248,36 @@ func cleanTitle(t string) string {
 //	· 후보: 멜론 가사 검색(군데마다 줄 2개) + 유튜브 뮤직 검색(가장 긴 줄) + 유튜브 '음악' 칸
 //	· 후보마다 전체 가사와 겹침: 두 군데 모두 글이 있으면 둘 다 0.2 넘어야, 합친 겹침 ≥0.4, (+차트·음악 칸·여러 줄에서 걸림) ≥0.55
 //	· 같은 제목(가수만 다른 것)은 한 후보로 봄. 다른 제목의 2등과 0.08 안이면 애매 → ""
+//
+// 같은 노래의 다른 판(Cover Ver.·Live·MR·Inst 등)을 한 곡으로: 괄호 속을 다 빼고 비교
+// (12-20 '모르시나요' 와 '모르시나요 (Cover Ver.)' 가 0.92 로 같아 '1·2등이 비슷함'으로 못 찾던 것)
+func songBaseKey(t string) string {
+	b := norm(reParen.ReplaceAllString(t, ""))
+	if b == "" {
+		return norm(t)
+	}
+	return b
+}
+
+// 설명란의 '제목 – 가수' 줄 (번호 없는 목록도) → 후보
+var reDashSong = regexp.MustCompile(`^\s*(?:\d{1,3}[.)]\s*)?(.{1,40}?)\s+[-–—]\s+(.{1,30})\s*$`)
+
+func descSongs(desc string) []Song {
+	var out []Song
+	for _, ln := range strings.Split(desc, "\n") {
+		if strings.Contains(ln, "http") || strings.HasPrefix(strings.TrimSpace(ln), "#") {
+			continue
+		}
+		if m := reDashSong.FindStringSubmatch(ln); m != nil {
+			out = append(out, Song{Title: strings.TrimSpace(m[1]), Artist: strings.TrimSpace(m[2])})
+			if len(out) >= 200 {
+				break
+			}
+		}
+	}
+	return out
+}
+
 func identifySong(wins [][]string, in ytInfo) (string, float64) {
 	var heardAll []string
 	var texts []string
@@ -269,14 +299,14 @@ func identifySong(wins [][]string, in ytInfo) (string, float64) {
 	cs := map[string]*cand{}
 	add := func(s Song, music bool) {
 		s.Title = cleanTitle(s.Title)
-		k := norm(s.Title) // 제목만 (가수가 달라도 같은 곡으로)
+		k := songBaseKey(s.Title) // 제목만 (가수가 달라도, 커버·라이브 판도 같은 곡으로)
 		if k == "" {
 			return
 		}
 		if c, ok := cs[k]; ok {
 			c.hits++
 			c.fromMusic = c.fromMusic || music
-			if c.s.SongID == "" && s.SongID != "" {
+			if (c.s.SongID == "" && s.SongID != "") || (strings.ContainsAny(c.s.Title, "([") && !strings.ContainsAny(s.Title, "([")) { // 괄호 없는 원래 제목·멜론 곡을 대표로
 				c.s = s
 			}
 			return
@@ -285,6 +315,9 @@ func identifySong(wins [][]string, in ytInfo) (string, float64) {
 	}
 	for _, m := range in.Music {
 		add(Song{Title: m.Title, Artist: m.Artist}, true)
+	}
+	for _, d := range descSongs(in.Desc) { // 설명란 곡 목록 (영상 주인이 적어 둔 것 → 음악 칸처럼 가산)
+		add(d, true)
 	}
 	longest := ""
 	for _, w := range wins {
@@ -360,6 +393,12 @@ func identifySong(wins [][]string, in ytInfo) (string, float64) {
 	if len(list) == 0 || list[0].raw < 0.4 || list[0].fin < 0.55 {
 		if len(list) > 0 {
 			logf("곡 이름 찾기: 애매함 %.2f/%.2f %s (%s)", list[0].raw, list[0].fin, list[0].s.Title, heard)
+		} else {
+			hr := []rune(heard)
+			if len(hr) > 80 {
+				hr = hr[:80]
+			}
+			logf("곡 이름 찾기: 후보 없음 (들은 말: %s)", string(hr))
 		}
 		return "", 0
 	}
