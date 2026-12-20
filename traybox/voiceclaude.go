@@ -44,7 +44,7 @@ func claudeExe() string {
 const claudeSys = `너는 이 사용자의 Windows PC 음성 비서다. 요청은 마이크로 들은 말을 받아 적은 것(Whisper)이라 글자가 틀렸을 수 있으니 뜻을 짐작해서 처리한다.
 MineMedia 도구(mcp__minemedia__*)로 음악(MineMusic)·영상(TubeDeck)·사진·화면 녹화·음성 합성 등을 다룰 수 있다. 사용자가 지금 직접 말로 시킨 일이므로 음악·영상을 틀 때 night_ok=true 를 써도 된다.
 파일을 지우거나 덮어쓰기, 돈·결제·계정 설정, 메시지 보내기처럼 되돌리기 어려운 일은 하지 말고 무엇을 하려면 어떻게 하면 되는지 말로 알려라.
-마지막 대답은 소리 내어 읽힌다: 한국어로 1~3문장, 말하듯이. 마크다운·목록·표·이모지·주소(URL)는 쓰지 않는다.`
+마지막 대답은 한국어로만 학습한 목소리가 소리 내어 읽는다: 한국어로 1~3문장, 말하듯이. 마크다운·목록·표·이모지·주소(URL)는 쓰지 않는다. 영어 이름·낱말은 한글 발음으로 적는다 (예: 스팀, 비티에스, 클로드).`
 
 var claudeRun struct {
 	sync.Mutex
@@ -53,7 +53,7 @@ var claudeRun struct {
 }
 
 // 12-20 사용자 PC: "Failed to authenticate: OAuth session expired and could not be refreshed" 를 그대로 보여 주고 8523 이 영어로 읽었음
-var errClaudeLogin = errors.New("Claude Code 로그인이 필요해요 (명령 프롬프트에서 claude 를 실행하고 /login)")
+var errClaudeLogin = errors.New("Claude Code 로그인이 필요해요 (명령 프롬프트에서 claude 를 실행하고 /login, 또는 '내 명령' 창에 1년 토큰 넣기)")
 
 func claudeAuthErr(s string) bool {
 	low := strings.ToLower(s)
@@ -63,6 +63,44 @@ func claudeAuthErr(s string) bool {
 		}
 	}
 	return false
+}
+
+// ---- 1년짜리 로그인 토큰 (claude setup-token 이 주는 sk-ant-oat01-…) ----
+// 넣어 두면 claude 를 부를 때 CLAUDE_CODE_OAUTH_TOKEN 으로 줌 → 평소 로그인이 만료돼도 1년 동안 됨.
+// 파일은 Windows DPAPI 로 이 사용자만 풀 수 있게 (%LOCALAPPDATA%\MineMediaTray\claude-token.bin)
+
+func claudeTokenPath() string { return filepath.Join(dataDir, "claude-token.bin") }
+
+func claudeToken() string {
+	b, err := os.ReadFile(claudeTokenPath())
+	if err != nil {
+		return ""
+	}
+	t, err := secretLoad(b)
+	if err != nil {
+		logf("Claude 토큰을 풀지 못함: %v", err)
+		return ""
+	}
+	return strings.TrimSpace(string(t))
+}
+
+func claudeTokenSet(tok string) error {
+	tok = strings.TrimSpace(tok)
+	if tok == "" {
+		err := os.Remove(claudeTokenPath())
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if !strings.HasPrefix(tok, "sk-ant-") || strings.ContainsAny(tok, " \t\r\n") || len(tok) < 40 {
+		return errors.New("토큰 모양이 아니에요 (claude setup-token 이 보여 주는 sk-ant-oat01-… 전체를 붙여 넣어 주세요)")
+	}
+	b, err := secretSave([]byte(tok))
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(claudeTokenPath(), b, 0600)
 }
 
 func claudeCancel() {
@@ -113,6 +151,9 @@ func claudeAsk(prompt string) (string, error) {
 		cmd = exec.CommandContext(ctx, exe, args...)
 	}
 	cmd.Dir = dir
+	if tok := claudeToken(); tok != "" {
+		cmd.Env = append(os.Environ(), "CLAUDE_CODE_OAUTH_TOKEN="+tok)
+	}
 	hideCmd(cmd)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb

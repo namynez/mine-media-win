@@ -420,7 +420,7 @@ func flyCached() flyModel {
 			ss = append(ss, appState{Key: a.Key, Name: a.Name, Installed: isInstalled(a), def: a})
 		}
 	}
-	m := flyModel{apps: ss, stay: stayOn(), ai: aiCur(), aiHas: aiMCPExe() != "", aiMini: aiMiniOn(), voice: voiceOn()}
+	m := flyModel{apps: ss, stay: stayOn(), ai: aiCur(), aiHas: aiMCPExe() != "", aiMini: aiMiniOn(), voice: voiceOn(), micShare: micShareOn()}
 	fly.mu.Lock()
 	if fly.last != nil {
 		m.aiUp = fly.last.aiUp
@@ -431,7 +431,7 @@ func flyCached() flyModel {
 
 func flyRefresh(gen int, hwnd uintptr) {
 	for {
-		m := flyModel{apps: collect(), stay: stayOn(), ai: aiCur(), aiMini: aiMiniOn(), voice: voiceOn()}
+		m := flyModel{apps: collect(), stay: stayOn(), ai: aiCur(), aiMini: aiMiniOn(), voice: voiceOn(), micShare: micShareOn()}
 		if aiMCPExe() != "" {
 			m.aiHas = true
 			m.aiUp = aiHelperUp()
@@ -615,6 +615,11 @@ func flyAct(act string) {
 		f.m.voice = !f.m.voice
 		v := f.m.voice
 		go setVoice(v)
+		flyRender()
+	case "micshare":
+		f.m.micShare = !f.m.micShare
+		v := f.m.micShare
+		go setMicShare(v)
 		flyRender()
 	case "voicecfg":
 		flyHide()

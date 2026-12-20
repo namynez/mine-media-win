@@ -581,3 +581,120 @@ func wakeBeep() {
 	p, _ := syscall.UTF16PtrFromString("SystemAsterisk")
 	pPlaySound.Call(uintptr(unsafe.Pointer(p)), 0, 0x10000|0x2 /*SND_ALIAS|SND_NODEFAULT, 동기*/)
 }
+
+// ---------- 다른 앱이 마이크를 쓰는지 (Windows 의 '마이크 사용 중' 기록) ----------
+// HKCU\...\CapabilityAccessManager\ConsentStore\microphone\(NonPackaged\)<앱> 의 LastUsedTimeStop 이 0 이면 지금 쓰는 중
+
+var (
+	pRegEnumKey = adv.NewProc("RegEnumKeyExW")
+	pRegQueryV  = adv.NewProc("RegQueryValueExW")
+)
+
+const micStoreKey = `Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone`
+
+func regSubKeys(path string) []string {
+	var h uintptr
+	p, _ := syscall.UTF16PtrFromString(path)
+	if r, _, _ := pRegOpen.Call(0x80000001 /*HKCU*/, uintptr(unsafe.Pointer(p)), 0, 0x20019 /*KEY_READ*/, uintptr(unsafe.Pointer(&h))); r != 0 {
+		return nil
+	}
+	defer pRegClose.Call(h)
+	var out []string
+	for i := 0; i < 2000; i++ {
+		buf := make([]uint16, 512)
+		n := uint32(len(buf))
+		if r, _, _ := pRegEnumKey.Call(h, uintptr(i), uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)), 0, 0, 0, 0); r != 0 {
+			break
+		}
+		out = append(out, syscall.UTF16ToString(buf[:n]))
+	}
+	return out
+}
+
+func regQword(path, name string) (uint64, bool) {
+	var h uintptr
+	p, _ := syscall.UTF16PtrFromString(path)
+	if r, _, _ := pRegOpen.Call(0x80000001, uintptr(unsafe.Pointer(p)), 0, 0x20019, uintptr(unsafe.Pointer(&h))); r != 0 {
+		return 0, false
+	}
+	defer pRegClose.Call(h)
+	nm, _ := syscall.UTF16PtrFromString(name)
+	var v uint64
+	sz := uint32(8)
+	if r, _, _ := pRegQueryV.Call(h, uintptr(unsafe.Pointer(nm)), 0, 0, uintptr(unsafe.Pointer(&v)), uintptr(unsafe.Pointer(&sz))); r != 0 {
+		return 0, false
+	}
+	return v, true
+}
+
+// 지금 마이크를 쓰는 다른 앱 이름 ("" = 없음). MineMedia 자신은 뺌
+func micOtherUser() string {
+	check := func(path, label string) string {
+		st, ok1 := regQword(path, "LastUsedTimeStart")
+		sp, ok2 := regQword(path, "LastUsedTimeStop")
+		if ok1 && ok2 && st != 0 && sp == 0 {
+			return label
+		}
+		return ""
+	}
+	for _, k := range regSubKeys(micStoreKey + `\NonPackaged`) {
+		if strings.Contains(strings.ToLower(k), "minemedia") {
+			continue
+		}
+		name := k[strings.LastIndex(k, "#")+1:]
+		name = strings.TrimSuffix(strings.TrimSuffix(name, ".exe"), ".EXE")
+		if r := check(micStoreKey+`\NonPackaged\`+k, name); r != "" {
+			return r
+		}
+	}
+	for _, k := range regSubKeys(micStoreKey) {
+		if k == "NonPackaged" {
+			continue
+		}
+		name := k
+		if i := strings.Index(name, "_"); i > 0 {
+			name = name[:i]
+		}
+		if i := strings.LastIndex(name, "."); i > 0 {
+			name = name[i+1:]
+		}
+		if r := check(micStoreKey+`\`+k, name); r != "" {
+			return r
+		}
+	}
+	return ""
+}
+
+// ---------- Claude 장기 토큰: Windows DPAPI 로 이 사용자만 풀 수 있게 ----------
+
+var (
+	crypt32    = syscall.NewLazyDLL("crypt32.dll")
+	pProtect   = crypt32.NewProc("CryptProtectData")
+	pUnprotect = crypt32.NewProc("CryptUnprotectData")
+	pLocalFree = k32.NewProc("LocalFree")
+)
+
+type dataBlob struct {
+	n uint32
+	p *byte
+}
+
+func dpapi(in []byte, protect bool) ([]byte, error) {
+	if len(in) == 0 {
+		return nil, errors.New("빈 내용")
+	}
+	src := dataBlob{uint32(len(in)), &in[0]}
+	var dst dataBlob
+	proc := pUnprotect
+	if protect {
+		proc = pProtect
+	}
+	if r, _, e := proc.Call(uintptr(unsafe.Pointer(&src)), 0, 0, 0, 0, 0x1 /*UI_FORBIDDEN*/, uintptr(unsafe.Pointer(&dst))); r == 0 {
+		return nil, e
+	}
+	defer pLocalFree.Call(uintptr(unsafe.Pointer(dst.p)))
+	return append([]byte(nil), unsafe.Slice(dst.p, dst.n)...), nil
+}
+
+func secretSave(b []byte) ([]byte, error) { return dpapi(b, true) }
+func secretLoad(b []byte) ([]byte, error) { return dpapi(b, false) }

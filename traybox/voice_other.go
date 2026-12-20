@@ -28,3 +28,7 @@ func voiceEditNames()            { voiceCmdsInit(); openEditorWindow(voiceEditUR
 
 func micStream(stop <-chan struct{}, chunk func([]byte)) error { <-stop; return nil }
 func wakeBeep()                                                {}
+
+func micOtherUser() string                { return "" }
+func secretSave(b []byte) ([]byte, error) { return append([]byte("T:"), b...), nil } // 시험용
+func secretLoad(b []byte) ([]byte, error) { return b[2:], nil }

@@ -47,7 +47,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.122 · 트레이 1.4.1 (Claude 로그인 만료 안내·영어 글은 읽지 않음) ← 2.1.121 · 트레이 1.4.0 (음성 명령: 이름 불러 깨우기 "마인아" · 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
+- PC 묶음 2.1.123 · 트레이 1.5.0 (마이크 같이 쓰기 스위치·Claude 1년 토큰·트레이 두 줄) ← 2.1.121 · 트레이 1.4.0 (음성 명령: 이름 불러 깨우기 "마인아" · 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
 - TubeDeck 안드로이드 1.5.28 (142) · MineMusic 안드로이드 1.0.74 (75) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.44 (46) · MineMusic 1.0.52 (54)
 
@@ -84,6 +84,12 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 21시 30분 마이크 같이 쓰기·Claude 1년 토큰·트레이 줄 (PC 2.1.123 · 트레이 1.5.0) — 사용자: "로그인은 매번 해 줘야 하나? … 음성명령 Ctrl Alt J … 글자가 모두 표시되지 못하고 … 마이크를 같이 쓸지 쓰지 않을지 스위치"
+- 트레이 창: '음성 명령' 줄을 두 줄(이름 / 단축키 · “마인아”)로, 그 아래 '다른 앱과 마이크 같이 쓰기' 스위치(음성 명령이 켜져 있을 때만, 끄면 '쉬는 중: Zoom 이(가) 마이크를 씀'). voice.json "mic_share"(기본 끔), 편집 창에도.
+- micOtherUser(): HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone(\NonPackaged)\<앱> 의 LastUsedTimeStart≠0·LastUsedTimeStop=0 = 지금 씀 (MineMedia 는 뺌). wakeManager 2초마다 → 쓰는 앱이 있으면 이름 듣기를 닫고, 끝나면 다시. 단축키 명령은 그대로 됨.
+- Claude 1년 토큰: 'claude setup-token' 의 sk-ant-oat01-… 를 편집 창 설정에 넣으면 DPAPI(CryptProtectData, 이 사용자만)로 %LOCALAPPDATA%\MineMediaTray\claude-token.bin, claude 부를 때 CLAUDE_CODE_OAUTH_TOKEN. POST /api/voice/token(빈 값 = 지움). 평소 /login 은 저절로 갱신되지만 이번처럼 만료될 수 있음.
+- Claude 시스템 글: 영어 이름·낱말은 한글 발음으로 (8523 은 한국어로만 학습해 영어 문장은 알 수 없는 소리, 짧은 영어 낱말은 어색하게 읽음).
 
 ## 2026-12-20 21시 15분 영어 오류를 8523 이 읽음 (PC 2.1.122 · 트레이 1.4.1) — 사용자: "이상한 언어로 먼저 들려주고 한국어로 답한다 … 다른 걸 물어보면 이상한 언어로 답하면서 인증 실패"
 - 사용자 PC 기록: 이름 듣기는 잘 됨("마이나 내일 날씨 알려줘" → 처리). Claude Code 는 설치돼 있으나 "Failed to authenticate: OAuth session expired and could not be refreshed" (is_error, exit 1) → "Claude: …" 영어 그대로 보이고 8523(한국어 학습)이 읽어 알 수 없는 말. 앞 질문 오류를 19초 걸려 만든 뒤 다음 날씨와 이어 들려서 "먼저 이상한 말 → 한국어".

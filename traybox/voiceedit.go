@@ -43,6 +43,7 @@ type voiceEditState struct {
 	HotkeyNow string            `json:"hotkeyNow"`
 	VoiceOn   bool              `json:"voiceOn"`
 	ClaudeOK  bool              `json:"claudeOk"`
+	TokenSet  bool              `json:"tokenSet"` // 1년 로그인 토큰을 넣어 둠
 	Kinds     map[string]string `json:"kinds"`
 	Seed      []myCmd           `json:"seed"`
 }
@@ -80,7 +81,20 @@ func voiceEditRoutes(mux *http.ServeMux) {
 			guiVoiceHotkey()
 			time.Sleep(300 * time.Millisecond) // 단축키를 다시 건 뒤의 이름
 		}
-		writeJSON(w, voiceEditState{Cfg: voiceUser(), HotkeyNow: voiceKeyName(), VoiceOn: voiceOn(), ClaudeOK: claudeExe() != "", Kinds: myCmdKinds, Seed: voiceSeedCmds()})
+		writeJSON(w, voiceEditState{Cfg: voiceUser(), HotkeyNow: voiceKeyName(), VoiceOn: voiceOn(), ClaudeOK: claudeExe() != "", TokenSet: claudeToken() != "", Kinds: myCmdKinds, Seed: voiceSeedCmds()})
+	})
+	mux.HandleFunc("/api/voice/token", func(w http.ResponseWriter, r *http.Request) {
+		if !voiceAPIOK(w, r) || r.Method != http.MethodPost {
+			return
+		}
+		var b struct{ Token string }
+		json.NewDecoder(r.Body).Decode(&b)
+		if err := claudeTokenSet(b.Token); err != nil {
+			writeJSON(w, map[string]string{"error": err.Error()})
+			return
+		}
+		logf("Claude 1년 토큰: %v", b.Token != "")
+		writeJSON(w, map[string]bool{"ok": true, "tokenSet": claudeToken() != ""})
 	})
 	mux.HandleFunc("/api/voice/apps", func(w http.ResponseWriter, r *http.Request) {
 		if !voiceAPIOK(w, r) {

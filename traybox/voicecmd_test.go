@@ -96,3 +96,18 @@ func TestVoiceEditAPI(t *testing.T) {
 		t.Error("못 쓰는 키는 저장 안 함", w.Body.String())
 	}
 }
+
+func TestClaudeToken(t *testing.T) {
+	voiceCfgDirForTest(t)
+	if claudeTokenSet("abc") == nil {
+		t.Error("잘못된 토큰")
+	}
+	tok := "sk-ant-oat01-" + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	if err := claudeTokenSet(tok); err != nil || claudeToken() != tok {
+		t.Error(err, claudeToken())
+	}
+	claudeTokenSet("")
+	if claudeToken() != "" {
+		t.Error("지우기")
+	}
+}

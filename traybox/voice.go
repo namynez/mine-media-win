@@ -67,6 +67,7 @@ type voiceUserCfg struct {
 	Commands    []myCmd           `json:"commands,omitempty"`
 	Wake        *bool             `json:"wake,omitempty"`      // 이름 불러 깨우기 (기본 켬)
 	WakeName    string            `json:"wake_name,omitempty"` // 부르는 이름 (기본 "마인아")
+	MicShare    bool              `json:"mic_share,omitempty"` // 다른 앱이 마이크를 쓸 때도 이름 듣기 (기본 끔: 쉼)
 	Seeded      bool              `json:"seeded,omitempty"`    // 처음 기본 명령을 넣었음
 	Aliases     map[string]string `json:"aliases"`
 	Note        string            `json:"설명,omitempty"`

@@ -23,6 +23,28 @@ func wakeOn() bool {
 	return voiceOn() && (u.Wake == nil || *u.Wake)
 }
 
+func micShareOn() bool { return voiceUser().MicShare }
+
+func setMicShare(on bool) {
+	u := voiceUser()
+	u.MicShare = on
+	if err := saveVoiceUser(u); err != nil {
+		logf("마이크 같이 쓰기 저장 실패: %v", err)
+	}
+	logf("마이크 같이 쓰기: %v", on)
+}
+
+var wakePause struct {
+	sync.Mutex
+	by string // 지금 마이크를 쓰는 다른 앱 (쉬는 까닭)
+}
+
+func wakePausedFor() string {
+	wakePause.Lock()
+	defer wakePause.Unlock()
+	return wakePause.by
+}
+
 func wakeName() string {
 	if n := strings.TrimSpace(voiceUser().WakeName); n != "" {
 		return n
@@ -221,6 +243,18 @@ func wakeManager() {
 	lastHold := time.Time{}
 	for {
 		want := wakeOn()
+		by := ""
+		if want && !micShareOn() { // 다른 앱(통화·녹음)이 마이크를 쓰면 쉼
+			if by = micOtherUser(); by != "" {
+				want = false
+			}
+		}
+		wakePause.Lock()
+		if wakePause.by != by {
+			logf("이름 듣기 %s", map[bool]string{true: "쉼: " + by + " 이(가) 마이크를 씀", false: "다시 들음"}[by != ""])
+		}
+		wakePause.by = by
+		wakePause.Unlock()
 		wakeRun.Lock()
 		running := wakeRun.stop != nil
 		if want && !running {
@@ -232,7 +266,7 @@ func wakeManager() {
 			wakeRun.stop = nil
 		}
 		wakeRun.Unlock()
-		if want && time.Since(lastHold) > time.Minute { // 도우미가 꺼지지 않게·받아 적기 모델을 올려 둠
+		if want && wakeOn() && time.Since(lastHold) > time.Minute { // 도우미가 꺼지지 않게·받아 적기 모델을 올려 둠
 			lastHold = time.Now()
 			go func() {
 				if aiEnsureUp() == nil {

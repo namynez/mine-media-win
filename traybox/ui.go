@@ -489,13 +489,14 @@ func hitAt(hs []hit, x, y float64) string {
 }
 
 type flyModel struct {
-	apps   []appState
-	stay   bool
-	ai     aiProg
-	aiHas  bool // MineMediaMCP 가 깔려 있음
-	aiUp   bool // AI 도우미 켜짐
-	aiMini bool // 일할 때 작은 창
-	voice  bool // 음성 명령 단축키
+	apps     []appState
+	stay     bool
+	ai       aiProg
+	aiHas    bool // MineMediaMCP 가 깔려 있음
+	aiUp     bool // AI 도우미 켜짐
+	aiMini   bool // 일할 때 작은 창
+	voice    bool // 음성 명령 단축키
+	micShare bool // 다른 앱과 마이크 같이 쓰기
 }
 
 type flyout struct {
@@ -924,7 +925,11 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 	miniY := y + headH
 	headH += dp(36)
 	voiceY := y + headH
-	headH += dp(36)
+	headH += dp(46) // 두 줄: '음성 명령' + 단축키·이름 (12-20 사용자: 한 줄이면 다 안 보임)
+	shareY := y + headH
+	if f.m.voice {
+		headH += dp(46)
+	}
 	recBY := y + headH
 	headH += dp(42)
 	workY := y + headH
@@ -978,17 +983,41 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 			c.te.text(c, "일할 때 작은 창으로 보기", 12.5*sc, 400, t.text, rectf{sw.X + sw.W + dp(10), miniY, w - dp(80), dp(34)}, 0)
 		}
 		{
-			mr := rectf{x + dp(8), voiceY, w - dp(16), dp(34)}
+			mr := rectf{x + dp(8), voiceY, w - dp(16), dp(44)}
 			hov, prs := f.on("voice")
 			if prs {
 				c.rr(mr, dp(5), t.press)
 			}
-			sw := rectf{x + dp(14), voiceY + (dp(34)-dp(20))/2, dp(40), dp(20)}
+			sw := rectf{x + dp(14), voiceY + (dp(44)-dp(20))/2, dp(40), dp(20)}
 			c.toggle(t, sw, f.m.voice, hov, sc)
-			c.te.text(c, "음성 명령 · "+voiceKeyName()+wakeLabel(), 12.5*sc, 400, t.text, rectf{sw.X + sw.W + dp(10), voiceY, w - dp(190), dp(34)}, 0)
-			br := rectf{x + w - dp(110), voiceY + dp(5), dp(96), dp(24)}
+			tx := rectf{sw.X + sw.W + dp(10), voiceY + dp(4), w - dp(184), dp(20)}
+			c.te.text(c, "음성 명령", 12.5*sc, 400, t.text, tx, 0)
+			sub := "꺼 둠"
+			if f.m.voice {
+				sub = voiceKeyName() + wakeLabel()
+			}
+			c.te.text(c, sub, 11*sc, 400, t.text2, rectf{tx.X, tx.Y + dp(18), tx.W, dp(18)}, 0)
+			br := rectf{x + w - dp(110), voiceY + dp(10), dp(96), dp(24)}
 			hov2, prs2 := f.on("voicecfg")
 			c.button(t, br, "내 명령…", false, hov2, prs2, sc*0.85)
+		}
+		if f.m.voice {
+			mr := rectf{x + dp(8), shareY, w - dp(16), dp(44)}
+			hov, prs := f.on("micshare")
+			if prs {
+				c.rr(mr, dp(5), t.press)
+			}
+			sw := rectf{x + dp(14), shareY + (dp(44)-dp(20))/2, dp(40), dp(20)}
+			c.toggle(t, sw, f.m.micShare, hov, sc)
+			tx := rectf{sw.X + sw.W + dp(10), shareY + dp(4), w - dp(80), dp(20)}
+			c.te.text(c, "다른 앱과 마이크 같이 쓰기", 12.5*sc, 400, t.text, tx, 0)
+			sub := "꺼 둠: 다른 앱이 마이크를 쓰면 이름 듣기를 쉼"
+			if f.m.micShare {
+				sub = "통화·녹음 중에도 이름을 들음"
+			} else if wakePausedFor() != "" {
+				sub = "쉬는 중: " + wakePausedFor() + " 이(가) 마이크를 씀"
+			}
+			c.te.text(c, sub, 11*sc, 400, t.text2, rectf{tx.X, tx.Y + dp(18), tx.W, dp(18)}, 0)
 		}
 		{
 			hov, prs := f.on("recbox")
@@ -1045,8 +1074,11 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 	f.addHit(card, "aiprog", true)
 	f.addHit(rectf{x + dp(14), recBY, w - dp(28), dp(34)}, "recbox", true)
 	f.addHit(rectf{x + dp(8), miniY, w - dp(16), dp(34)}, "aimini", true)
-	f.addHit(rectf{x + dp(8), voiceY, w - dp(16), dp(34)}, "voice", true)
-	f.addHit(rectf{x + w - dp(110), voiceY + dp(5), dp(96), dp(24)}, "voicecfg", true)
+	f.addHit(rectf{x + dp(8), voiceY, w - dp(16), dp(44)}, "voice", true)
+	f.addHit(rectf{x + w - dp(110), voiceY + dp(10), dp(96), dp(24)}, "voicecfg", true)
+	if f.m.voice {
+		f.addHit(rectf{x + dp(8), shareY, w - dp(16), dp(44)}, "micshare", true)
+	}
 	for _, r := range stopHits {
 		f.addHit(r, "stop:songid", true)
 	}

@@ -89,6 +89,8 @@ td.act{width:150px} td.btns{width:120px;text-align:right}
       <label>부르는 이름</label>
       <div><input id="wakeName" placeholder="마인아" style="max-width:320px">
         <div class="hint">예: "마인아, 오늘 날씨 알려 줘" 처럼 이어서 말하거나, "마인아" 하고 띵 소리 뒤에 말하기. 너무 흔한 말은 잘못 깨어날 수 있어요.</div></div>
+      <label>다른 앱과 마이크 같이 쓰기</label>
+      <div class="row"><label class="sw"><input type="checkbox" id="micShare"><span></span></label><span class="hint" style="margin:0">끄면 통화·녹음 앱이 마이크를 쓰는 동안 이름 듣기를 쉼</span></div>
       <label>단축키</label>
       <div><input class="cap" id="hotkey" readonly placeholder="비우면 자동 (Ctrl+Alt+M 부터 비어 있는 것)" style="max-width:320px">
         <div class="hint">누르고 원하는 키를 누르세요 · Delete = 자동 · 지금: <b id="hkNow"></b></div></div>
@@ -100,6 +102,10 @@ td.act{width:150px} td.btns{width:120px;text-align:right}
       <div class="row"><label class="sw"><input type="checkbox" id="speak"><span></span></label><span class="hint" style="margin:0">날씨·Claude 대답·오류를 목소리로 (음악·열기는 읽지 않음)</span></div>
       <label>모르는 말은 Claude 에게</label>
       <div class="row"><label class="sw"><input type="checkbox" id="claude"><span></span></label><span class="hint" style="margin:0" id="claudeHint"></span></div>
+      <label>Claude 로그인 (1년)</label>
+      <div><div class="row"><input id="token" type="password" autocomplete="off" placeholder="sk-ant-oat01-… (선택)" style="max-width:320px">
+          <button onclick="setToken()">넣기</button><button class="del" onclick="setToken(true)">지우기</button><span id="tokSt" class="hint" style="margin:0"></span></div>
+        <div class="hint">평소 로그인은 가끔 만료돼요. 명령 프롬프트에서 <code>claude setup-token</code> 을 실행해 나온 토큰을 넣으면 1년 동안 다시 로그인하지 않아도 돼요. 이 PC 의 내 계정만 풀 수 있게 암호화해서 저장합니다.</div></div>
       <label>Claude 에게 허락할 일</label>
       <div><select id="claudeTools" style="max-width:420px">
           <option value="basic">MineMedia 도구 · 웹 검색 · 파일 읽기 (기본)</option>
@@ -231,8 +237,10 @@ function fill(st) {
   $('speak').checked = CFG.speak !== false;
   $('wake').checked = CFG.wake !== false;
   $('wakeName').value = CFG.wake_name || '';
+  $('micShare').checked = !!CFG.mic_share;
   $('claude').checked = CFG.claude !== false;
   $('claudeTools').value = CFG.claude_tools || 'basic';
+  $('tokSt').textContent = st.tokenSet ? '넣어 둠' : '없음';
   $('claudeHint').textContent = st.claudeOk ? 'Claude Code 찾음 · 몇 초~수십 초 걸리고 Claude 사용량이 듦' : 'Claude Code 를 찾지 못했어요 (설치하고 명령 프롬프트에서 claude 를 한 번 실행해 로그인)';
   $('st').textContent = '단축키 ' + (st.voiceOn ? st.hotkeyNow : '꺼 둠') + (st.voiceOn && CFG.wake !== false ? ' · 이름 “' + (CFG.wake_name || '마인아') + '”' : '') + ' · Claude ' + (st.claudeOk ? '연결됨' : '없음');
   dirty = false;
@@ -247,7 +255,7 @@ async function load() {
 async function save() {
   const c = Object.assign({}, CFG, {
     commands: rows(), hotkey: $('hotkey').value.trim(), region: $('region').value.trim(), voice: $('voice').value.trim(),
-    speak: $('speak').checked, claude: $('claude').checked, wake: $('wake').checked, wake_name: $('wakeName').value.trim(), claude_tools: $('claudeTools').value === 'basic' ? '' : $('claudeTools').value,
+    speak: $('speak').checked, claude: $('claude').checked, wake: $('wake').checked, wake_name: $('wakeName').value.trim(), mic_share: $('micShare').checked, claude_tools: $('claudeTools').value === 'basic' ? '' : $('claudeTools').value,
   });
   if (c.speak) delete c.speak; if (c.claude) delete c.claude; if (c.wake) delete c.wake;
   try {
@@ -271,6 +279,17 @@ function tryRow(b) {
   const tr = b.closest('tr'), s = tr.querySelector('.say').value.split(',')[0].trim();
   if (s) run(s.replace('*', '고양이'));
 }
+async function setToken(del) {
+  const t = del ? '' : $('token').value.trim();
+  if (!del && !t) return;
+  try {
+    const r = await api('/api/voice/token', { token: t });
+    if (r.error) { setMsg(r.error, 'bad'); return; }
+    $('token').value = '';
+    $('tokSt').textContent = r.tokenSet ? '넣어 둠' : '없음';
+    setMsg(del ? '토큰을 지웠어요' : '토큰을 넣었어요', 'ok');
+  } catch (e) { setMsg(e.message, 'bad'); }
+}
 async function listen() { try { await api('/api/voice/listen', {}); } catch (e) { setMsg(e.message, 'bad'); } }
 
 // 단축키 정하기
@@ -281,7 +300,7 @@ $('hotkey').addEventListener('keydown', e => {
   if (k) { $('hotkey').value = k; markDirty(); }
 });
 ['region', 'voice', 'wakeName'].forEach(id => $(id).addEventListener('input', markDirty));
-['speak', 'claude', 'claudeTools', 'wake'].forEach(id => $(id).addEventListener('change', markDirty));
+['speak', 'claude', 'claudeTools', 'wake', 'micShare'].forEach(id => $(id).addEventListener('change', markDirty));
 document.addEventListener('keydown', e => { if (e.ctrlKey && e.key === 's') { e.preventDefault(); save(); } });
 window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 load();
