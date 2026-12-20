@@ -72,10 +72,10 @@ func pluginSetDisabled(id string, off bool) {
 
 // 이 PC 에서 만든 것이 먼저, 없으면 설치된 것
 func pluginDir(id string) (string, bool) {
-	for i, d := range []string{pluginsDir(), bundledPluginsDir()} {
+	for i, d := range []string{pluginsDir(), pluginSyncedDir(), bundledPluginsDir()} { // 이 PC → GitHub 사본 → 설치 폴더
 		p := filepath.Join(d, id)
 		if _, err := os.Stat(filepath.Join(p, "plugin.json")); err == nil {
-			return p, i == 1
+			return p, i > 0
 		}
 	}
 	return "", false
@@ -108,7 +108,7 @@ func pluginList() []map[string]any {
 	var out []map[string]any
 	off := pluginDisabled()
 	var es []os.DirEntry
-	for _, d := range []string{pluginsDir(), bundledPluginsDir()} {
+	for _, d := range []string{pluginsDir(), pluginSyncedDir(), bundledPluginsDir()} {
 		l, _ := os.ReadDir(d)
 		es = append(es, l...)
 	}
@@ -261,7 +261,8 @@ func pluginInit() {
 		Desc: "새 기능을 플러그인으로 (MineMedia 를 다시 빌드하지 않음). id(영어 소문자), manifest(plugin.json 내용: name·description·run·params·voice·voice_param·confirm·admin·timeout), files({파일 이름: 내용}). " +
 			"스크립트는 MINEMEDIA_ARGS 의 JSON 파일(또는 표준 입력)로 인자를 받고 결과를 표준 출력에 한국어로 짧게. 되돌리기 어려운 일을 하면 manifest.confirm 을, 관리자 권한이 필요하면 admin:true(.ps1). " +
 			"반드시 먼저 사용자에게 무엇을 하는 플러그인인지와 스크립트 요지를 보여 주고 좋다고 하면 confirmed=true. 보안 끄기·계정·비밀번호·다른 사람 감시 같은 플러그인은 만들지 않음. 같은 id 면 고침(옛 판은 _removed 에 남김).",
-		Props:    []prop{{Name: "id", Type: "string"}, {Name: "manifest", Type: "object"}, {Name: "files", Type: "object"}, pConfirmed},
+		Props: []prop{{Name: "id", Type: "string"}, {Name: "manifest", Type: "object"}, {Name: "files", Type: "object"},
+			{Name: "share", Type: "boolean", Desc: "GitHub 에 올려 다른 PC 에서도 (기본 true)"}, pConfirmed},
 		Required: []string{"id", "manifest", "files"},
 		run: func(a argMap) ([]any, error) {
 			id := a.str("id")
@@ -315,8 +316,15 @@ func pluginInit() {
 			}
 			pluginSetDisabled(id, false)
 			logf("플러그인 저장: %s", id)
-			return pcOK(map[string]any{"saved": dir, "try": "plugin_run id=" + id, "voice": m.Voice,
-				"share": "다른 PC 에도 깔리게 하려면 사용자가 원할 때 이 폴더를 GitHub 저장소 plugins/" + id + " 에 올림 (Claude 대화에서). 비밀번호·개인 정보는 넣지 말 것."})
+			res := map[string]any{"saved": dir, "try": "plugin_run id=" + id, "voice": m.Voice}
+			if !a.has("share") || a.bool("share") {
+				if err := pluginGitPush(id, false); err != nil {
+					res["github"] = "이 PC 에는 저장했지만 GitHub 에 올리지 못했어요: " + err.Error()
+				} else {
+					res["github"] = "GitHub 저장소 plugins/" + id + " 에 올렸어요 (다른 PC 는 MineMedia 가 켜질 때 받음)"
+				}
+			}
+			return pcOK(res)
 		}})
 
 	reg(&tool{Name: "plugin_remove", Title: "플러그인 빼기", Destructive: true,
@@ -330,7 +338,13 @@ func pluginInit() {
 			if err := needConfirm(a, fmt.Sprintf("플러그인 '%s' 빼기", m.Name)); err != nil {
 				return nil, err
 			}
-			if _, bundled := pluginDir(a.str("id")); bundled {
+			if _, shared := pluginDir(a.str("id")); shared { // GitHub·설치 파일에서 온 것
+				if _, err := os.Stat(filepath.Join(pluginSyncedDir(), a.str("id"))); err == nil && pluginGitReady() {
+					if err := pluginGitPush(a.str("id"), true); err != nil {
+						return nil, fmt.Errorf("GitHub 에서 빼지 못했어요: %v", err)
+					}
+					return pcOK("GitHub 에서 뺐어요 (다른 PC 도 다음에 받을 때 빠짐, Git 기록에는 남음)")
+				}
 				pluginSetDisabled(a.str("id"), true)
 				return pcOK("설치 파일에 든 플러그인이라 이 PC 에서만 꺼 뒀어요 (다시 만들거나 plugin_save 로 같은 id 를 저장하면 켜짐)")
 			}
@@ -338,7 +352,15 @@ func pluginInit() {
 			if err := os.Rename(dir, filepath.Join(pluginsDir(), "_removed", a.str("id")+"-"+time.Now().Format("20060102-150405"))); err != nil {
 				return nil, err
 			}
-			return pcOK("뺐어요 (_removed 에 남아 있어요)")
+			msg := "뺐어요 (_removed 에 남아 있어요)"
+			if _, err := os.Stat(filepath.Join(pluginSyncedDir(), a.str("id"))); err == nil && pluginGitReady() {
+				if err := pluginGitPush(a.str("id"), true); err != nil {
+					msg += " · GitHub 에서는 빼지 못했어요: " + err.Error()
+				} else {
+					msg += " · GitHub 에서도 뺐어요 (Git 기록에는 남음)"
+				}
+			}
+			return pcOK(msg)
 		}})
 }
 

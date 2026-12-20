@@ -258,7 +258,7 @@ func orgUndo(p *orgPlan) (int, []string) {
 
 var reGUID = regexp.MustCompile(`([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s+\((.+?)\)(\s*\*)?`)
 
-func init() { pcInit(); pcAdminInit(); pluginInit() }
+func init() { pcInit(); pcAdminInit(); pluginInit(); pluginSyncInit() }
 
 func pcInit() {
 	pAct := func(enum []string, desc string) prop {

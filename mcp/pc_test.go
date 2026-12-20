@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,6 +53,9 @@ func TestOrganize(t *testing.T) {
 
 func TestPlugin(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	old := pluginRepo
+	pluginRepo = filepath.Join(t.TempDir(), "없는-저장소") // GitHub 에 가지 않게
+	defer func() { pluginRepo = old }()
 	py, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip()
@@ -120,5 +124,73 @@ func TestPluginBundled(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(b, "hello", "plugin.json")); err != nil {
 		t.Error("설치 폴더는 건드리지 않음")
+	}
+}
+
+// 두 PC: A 가 만들어 올리면 B 가 받음, A 가 빼면 B 에서도 빠짐
+func TestPluginGitSync(t *testing.T) {
+	if gitExe() == "" {
+		t.Skip()
+	}
+	root := t.TempDir()
+	bare := filepath.Join(root, "repo.git")
+	seed := filepath.Join(root, "seed")
+	run := func(dir string, args ...string) {
+		c := exec.Command("git", args...)
+		c.Dir = dir
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+	}
+	os.MkdirAll(seed, 0755)
+	run(root, "init", "-q", "--bare", "-b", "main", bare)
+	run(seed, "init", "-q", "-b", "main")
+	os.MkdirAll(filepath.Join(seed, "plugins"), 0755)
+	os.WriteFile(filepath.Join(seed, "plugins", "README.md"), []byte("x"), 0644)
+	os.WriteFile(filepath.Join(seed, "other.txt"), []byte("다른 소스"), 0644)
+	run(seed, "add", "-A")
+	run(seed, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "seed")
+	run(seed, "push", "-q", bare, "main")
+	run(bare, "config", "uploadpack.allowFilter", "true")
+	old := pluginRepo
+	pluginRepo = "file://" + bare
+	defer func() { pluginRepo = old }()
+
+	pcA, pcB := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", pcA)
+	if err := pluginGitSetup(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(pluginGitDir(), "other.txt")); err == nil {
+		t.Error("plugins/ 만 받아야 함")
+	}
+	args := map[string]any{"id": "hello", "manifest": map[string]any{"name": "인사", "description": "d", "run": "main.bat"},
+		"files": map[string]any{"main.bat": "echo 안녕"}, "confirmed": true}
+	out, err := toolByName("plugin_save").run(argMap{args})
+	if err != nil || !strings.Contains(fmt.Sprint(out), "올렸어요") {
+		t.Fatal(out, err)
+	}
+
+	t.Setenv("XDG_CACHE_HOME", pcB)
+	if l := pluginList(); len(l) != 0 {
+		t.Fatal("B 는 아직 없음", l)
+	}
+	if err := pluginGitSetup(); err != nil {
+		t.Fatal(err)
+	}
+	if l := pluginList(); len(l) != 1 || l[0]["id"] != "hello" {
+		t.Fatal("B 가 받음", l)
+	}
+
+	t.Setenv("XDG_CACHE_HOME", pcA)
+	if _, err := toolByName("plugin_remove").run(argMap{map[string]any{"id": "hello", "confirmed": true}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", pcB)
+	if err := pluginGitPull(false); err != nil {
+		t.Fatal(err)
+	}
+	if l := pluginList(); len(l) != 0 {
+		t.Fatal("A 가 빼면 B 에서도 빠짐", l)
 	}
 }

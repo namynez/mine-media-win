@@ -49,7 +49,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.126 · 트레이 1.6.0 (PC 제어 pc_* · 관리자 pc_admin · 플러그인 · 음성 PC 명령) ← 2.1.125 · 트레이 1.5.2 (편집 창 ▶ 시험 고침) ← 2.1.124 · 트레이 1.5.1 (마이크 소리 막대) ← 트레이 1.5.0 (마이크 같이 쓰기 스위치·Claude 1년 토큰·트레이 두 줄) (음성 명령: 이름 불러 깨우기 "마인아" · 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
+- PC 묶음 2.1.127 (플러그인 GitHub 동기화) · 트레이 1.6.0 (PC 제어 pc_* · 관리자 pc_admin · 플러그인 · 음성 PC 명령) ← 2.1.125 · 트레이 1.5.2 (편집 창 ▶ 시험 고침) ← 2.1.124 · 트레이 1.5.1 (마이크 소리 막대) ← 트레이 1.5.0 (마이크 같이 쓰기 스위치·Claude 1년 토큰·트레이 두 줄) (음성 명령: 이름 불러 깨우기 "마인아" · 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
 - TubeDeck 안드로이드 1.5.28 (142) · MineMusic 안드로이드 1.0.74 (75) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.44 (46) · MineMusic 1.0.52 (54)
 
@@ -86,6 +86,13 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-21 0시 플러그인 GitHub 동기화 (PC 2.1.127) — 사용자: "만들어지는 플러그인은 깃허브에 올려 두고 다른 피시에 설치할 때 함께 설치" (다른 제안들은 원하지 않음: "아니 그거 말고 플러그인 깃에 올리는 거")
+- mcp/plugingit.go: 그 PC 의 Git(사용자의 GitHub 로그인, GCM)으로 이 저장소를 plugins/ 만 얕게 sparse 로 받은 사본 %LOCALAPPDATA%\MineMedia\plugins-git. 찾는 순서: 그 PC 것 → plugins-git/plugins → 설치 폴더 plugins.
+  plugin_save(share 기본 true) → 저장 뒤 fetch·reset → 복사 → commit("플러그인 id: 이름 (PC명 에서)", 작성자 MineMedia (PC명)) → push origin HEAD:main (거절되면 한 번 다시). plugin_remove 는 GitHub 에서도 뺌(git rm, 기록은 남음).
+  MCP 가 켜질 때 연결해 둔 PC 면 조용히 받음(GCM_INTERACTIVE=never, GIT_TERMINAL_PROMPT=0). 처음 연결 plugin_sync setup(로그인 창은 사용자가), status·pull·push(id 비우면 모두). Git 이 없으면 "winget install Git.Git" 안내.
+- windows.yml paths-ignore 에 plugins/** (플러그인 커밋마다 설치 파일을 빌드하지 않음, 다음 빌드 때 설치 파일에 들어감).
+- 시험: pc_test.go TestPluginGitSync (로컬 bare 저장소로 두 PC: A 저장·올림 → B setup 으로 받음 → A 빼기 → B pull 로 빠짐, other.txt 는 안 받음). 다른 테스트는 저장소를 없는 경로로 바꿔 GitHub 에 가지 않게.
 
 ## 2026-12-20 23시 50분 PC 제어·관리자 작업·플러그인 (PC 2.1.126 · 트레이 1.6.0) — 사용자: "관리자 권한 필요한 거 외에 대부분 기능을 모두 … 한꺼번에", "프린터도", "관리자 권한이 필요하면 물어보시고", "플러그인 형태로 … 확장", "플러그인은 깃허브에 올려 두고 다른 PC 에 설치할 때 함께"
 - MCP 도구 (mcp/pc.go·pc_settings.go·pc_windows.go·pc.ps1·plugin.go): pc_sound(PC 볼륨·음소거·장치·앱별·마이크, Core Audio·IPolicyConfig) · pc_display(화면 끄기·잠금·다크·밝기 WMI+DDC/CI·모니터 배치 SetDisplayConfig·해상도 20초 시험 뒤 keep·화면 보호기) ·

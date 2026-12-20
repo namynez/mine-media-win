@@ -3,7 +3,7 @@ name: PC 설치 파일
 on:
   push:
     branches: [main]
-    paths-ignore: ["mmandroid/**", "tdandroid/**", "mrandroid/**", "ios/**", "android/**", "*.md"]
+    paths-ignore: ["mmandroid/**", "tdandroid/**", "mrandroid/**", "ios/**", "android/**", "*.md", "plugins/**"] # 플러그인은 PC 들이 GitHub 에서 바로 받음 (설치 파일에는 다음 빌드 때)
   workflow_dispatch:
 
 permissions:

@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const appVersion = "2.1.126"
+const appVersion = "2.1.127"
 
 var (
 	logger *log.Logger
@@ -101,7 +101,8 @@ const serverInstructions = `MineMedia: 이 PC의 TubeDeck(유튜브)·MineMusic(
 - PC 설정: pc_sound·pc_display·pc_power·pc_network·pc_bluetooth·pc_window(창·가상 화면)·pc_settings·pc_printer·pc_apps·pc_files·pc_info, 바꾼 것 되돌리기 pc_undo.
   구분: ① 내 계정 일·되돌리기 쉬운 일은 바로 ② 전원 끄기·창 닫기·인쇄·파일 옮기기·설치처럼 영향이 큰 일은 사용자 확인 뒤 confirmed=true
   ③ 관리자 권한이 필요한 일은 pc_admin(사용자에게 무엇을 왜 하는지 말하고 확인 → Windows 권한 창 '예'는 사용자가) ④ 백신·방화벽·UAC 끄기, 계정·비밀번호, 디스크 지우기는 하지 않음.
-- 도구에 없는 일은 plugin_list 로 플러그인을 찾아 plugin_run. 자주 쓸 새 기능은 사용자와 정해 plugin_save 로 플러그인을 만들 수 있음(MineMedia 를 다시 빌드하지 않음, 사용자 확인 뒤).`
+- 도구에 없는 일은 plugin_list 로 플러그인을 찾아 plugin_run. 자주 쓸 새 기능은 사용자와 정해 plugin_save 로 플러그인을 만들 수 있음(MineMedia 를 다시 빌드하지 않음, 사용자 확인 뒤).
+  만든 플러그인은 GitHub 저장소 plugins/ 에 저절로 올라가 다른 PC 도 MineMedia 가 켜질 때 받음 (처음 한 번 plugin_sync setup: 이 PC 의 Git·GitHub 로그인). 플러그인에 비밀번호·토큰·개인 정보는 넣지 않음.`
 
 func main() {
 	debug.SetGCPercent(50)
