@@ -28,7 +28,7 @@ import (
 
 const (
 	appName    = "MineMediaTray"
-	appVersion = "1.7.0"
+	appVersion = "1.7.1"
 	hostAddr   = "127.0.0.1:37890"
 	trayHeader = "X-MineMedia-Tray"
 )
@@ -93,6 +93,21 @@ var cfg struct {
 	Stay   bool  `json:"stay"`              // 모두 꺼도 트레이에 남기기 (Windows 시작할 때 켜기)
 	AIMini *bool `json:"ai_mini,omitempty"` // AI 가 일할 때 작은 창(항상 위)으로 보이기 (기본 켬)
 	Voice  *bool `json:"voice,omitempty"`   // 음성 명령 단축키 (기본 켬)
+	ActBar *bool `json:"act_bar,omitempty"` // Claude 작업 중 표시 (기본 켬)
+}
+
+func actBarOn() bool {
+	cfg.Lock()
+	defer cfg.Unlock()
+	return cfg.ActBar == nil || *cfg.ActBar
+}
+
+func setActBar(on bool) {
+	cfg.Lock()
+	cfg.ActBar = &on
+	cfg.Unlock()
+	saveCfg()
+	guiActUpdate()
 }
 
 func aiMiniOn() bool {
@@ -129,7 +144,8 @@ func saveCfg() {
 		Stay   bool  `json:"stay"`
 		AIMini *bool `json:"ai_mini,omitempty"`
 		Voice  *bool `json:"voice,omitempty"`
-	}{cfg.Stay, cfg.AIMini, cfg.Voice}, "", "  ")
+		ActBar *bool `json:"act_bar,omitempty"`
+	}{cfg.Stay, cfg.AIMini, cfg.Voice, cfg.ActBar}, "", "  ")
 	cfg.Unlock()
 	os.WriteFile(cfgPath(), b, 0644)
 }

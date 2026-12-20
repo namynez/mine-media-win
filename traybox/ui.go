@@ -495,6 +495,7 @@ type flyModel struct {
 	aiHas    bool // MineMediaMCP 가 깔려 있음
 	aiUp     bool // AI 도우미 켜짐
 	aiMini   bool // 일할 때 작은 창
+	actBar   bool // Claude 작업 중 표시
 	voice    bool // 음성 명령 단축키
 	micShare bool // 다른 앱과 마이크 같이 쓰기
 }
@@ -924,6 +925,8 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 	}
 	miniY := y + headH
 	headH += dp(36)
+	actY := y + headH
+	headH += dp(36)
 	voiceY := y + headH
 	headH += dp(46) // 두 줄: '음성 명령' + 단축키·이름 (12-20 사용자: 한 줄이면 다 안 보임)
 	shareY := y + headH
@@ -981,6 +984,16 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 			sw := rectf{x + dp(14), miniY + (dp(34)-dp(20))/2, dp(40), dp(20)}
 			c.toggle(t, sw, f.m.aiMini, hov, sc)
 			c.te.text(c, "일할 때 작은 창으로 보기", 12.5*sc, 400, t.text, rectf{sw.X + sw.W + dp(10), miniY, w - dp(80), dp(34)}, 0)
+		}
+		{
+			mr := rectf{x + dp(8), actY, w - dp(16), dp(34)}
+			hov, prs := f.on("actbar")
+			if prs {
+				c.rr(mr, dp(5), t.press)
+			}
+			sw := rectf{x + dp(14), actY + (dp(34)-dp(20))/2, dp(40), dp(20)}
+			c.toggle(t, sw, f.m.actBar, hov, sc)
+			c.te.text(c, "Claude 작업 중 표시 (화면 위)", 12.5*sc, 400, t.text, rectf{sw.X + sw.W + dp(10), actY, w - dp(80), dp(34)}, 0)
 		}
 		{
 			mr := rectf{x + dp(8), voiceY, w - dp(16), dp(44)}
@@ -1086,6 +1099,7 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 	f.addHit(card, "aiprog", true)
 	f.addHit(rectf{x + dp(14), recBY, w - dp(28), dp(34)}, "recbox", true)
 	f.addHit(rectf{x + dp(8), miniY, w - dp(16), dp(34)}, "aimini", true)
+	f.addHit(rectf{x + dp(8), actY, w - dp(16), dp(34)}, "actbar", true)
 	f.addHit(rectf{x + dp(8), voiceY, w - dp(16), dp(44)}, "voice", true)
 	f.addHit(rectf{x + w - dp(110), voiceY + dp(10), dp(96), dp(24)}, "voicecfg", true)
 	if f.m.voice {

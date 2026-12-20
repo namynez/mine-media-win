@@ -36,6 +36,9 @@ type actView struct {
 }
 
 func actGet() actView {
+	if !actBarOn() { // 트레이에서 끔
+		return actView{}
+	}
 	act.Lock()
 	defer act.Unlock()
 	now := time.Now()
