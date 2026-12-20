@@ -47,12 +47,114 @@ func setVoice(on bool) {
 	logf("음성 명령: %v", on)
 }
 
-const voiceKeyName = "Ctrl+Alt+Space"
+// 단축키: 기본 Ctrl+Alt+M (1.2.0 의 Ctrl+Alt+Space 는 Claude 데스크톱 앱의 빠른 실행과 겹침 — 12-20 사용자)
+// voice.json 의 "hotkey" 로 바꿈: "Ctrl+Alt+M", "Ctrl+Shift+F9", "Win+Alt+V" …
+const voiceKeyDefault = "Ctrl+Alt+M"
 
-// 내 이름표: %LOCALAPPDATA%\MineMediaTray\voice.json  {"aliases": {"작업 폴더": "D:\\Work", "메일": "https://mail.google.com"}}
+// 내 이름표: %LOCALAPPDATA%\MineMediaTray\voice.json  {"hotkey": "Ctrl+Alt+M", "aliases": {"작업 폴더": "D:\\Work"}}
 type voiceUserCfg struct {
+	Hotkey  string            `json:"hotkey,omitempty"`
 	Aliases map[string]string `json:"aliases"`
 	Note    string            `json:"설명,omitempty"`
+}
+
+// "Ctrl+Alt+M" → (MOD 값, 가상 키, 보기 좋은 이름). 모르면 ok=false
+func parseHotkey(s string) (mods, vk uint32, name string, ok bool) {
+	var parts []string
+	for _, p := range strings.Split(s, "+") {
+		p = strings.ToLower(strings.TrimSpace(p))
+		switch p {
+		case "":
+			continue
+		case "ctrl", "control", "컨트롤":
+			mods |= 0x2
+			parts = append(parts, "Ctrl")
+		case "alt", "알트":
+			mods |= 0x1
+			parts = append(parts, "Alt")
+		case "shift", "시프트":
+			mods |= 0x4
+			parts = append(parts, "Shift")
+		case "win", "windows", "윈도우":
+			mods |= 0x8
+			parts = append(parts, "Win")
+		default:
+			if vk != 0 {
+				return 0, 0, "", false
+			}
+			r := []rune(strings.ToUpper(p))
+			switch {
+			case len(r) == 1 && (r[0] >= 'A' && r[0] <= 'Z' || r[0] >= '0' && r[0] <= '9'):
+				vk = uint32(r[0])
+			case p == "space" || p == "스페이스":
+				vk = 0x20
+			case p == "pause":
+				vk = 0x13
+			case p == "scrolllock":
+				vk = 0x91
+			case p == "insert" || p == "ins":
+				vk = 0x2D
+			case len(r) >= 2 && r[0] == 'F':
+				n, err := strconv.Atoi(string(r[1:]))
+				if err != nil || n < 1 || n > 24 {
+					return 0, 0, "", false
+				}
+				vk = uint32(0x70 + n - 1)
+			default:
+				return 0, 0, "", false
+			}
+			k := string(r)
+			if vk == 0x20 {
+				k = "Space"
+			}
+			parts = append(parts, k)
+		}
+	}
+	// 꾸밈키 없는 한 글자는 타자 칠 때 걸리므로 안 됨 (F 키·Pause 등은 됨)
+	if vk == 0 || (mods == 0 && (vk < 0x70 || vk > 0x87) && vk != 0x13 && vk != 0x91) {
+		return 0, 0, "", false
+	}
+	return mods, vk, strings.Join(parts, "+"), true
+}
+
+func voiceHotkey() (mods, vk uint32, name string) {
+	if s := voiceUser().Hotkey; s != "" {
+		if m, v, n, ok := parseHotkey(s); ok {
+			return m, v, n
+		}
+		logf("voice.json 단축키를 알아보지 못함: %q → 기본 %s", s, voiceKeyDefault)
+	}
+	m, v, n, _ := parseHotkey(voiceKeyDefault)
+	return m, v, n
+}
+
+var voiceKeyNow struct {
+	sync.Mutex
+	name string
+}
+
+// 지금 걸린 단축키 이름 (화면에 보임)
+func voiceKeyName() string {
+	voiceKeyNow.Lock()
+	defer voiceKeyNow.Unlock()
+	if voiceKeyNow.name == "" {
+		return voiceKeyDefault
+	}
+	return voiceKeyNow.name
+}
+
+// voice.json 을 고치면 (메모장으로 저장) 단축키를 다시 걸음
+func voiceCfgWatch() {
+	var last time.Time
+	for {
+		if st, err := os.Stat(voiceCfgPath()); err == nil && !st.ModTime().Equal(last) {
+			if !last.IsZero() {
+				guiVoiceHotkey()
+			}
+			last = st.ModTime()
+		}
+		time.Sleep(3 * time.Second)
+	}
 }
 
 func voiceCfgPath() string { return filepath.Join(dataDir, "voice.json") }
@@ -61,8 +163,8 @@ func voiceUser() voiceUserCfg {
 	var c voiceUserCfg
 	b, err := os.ReadFile(voiceCfgPath())
 	if err != nil {
-		c = voiceUserCfg{Aliases: map[string]string{},
-			Note: "\"부르는 이름\": \"열 것\" — 프로그램(exe)·폴더·파일·웹 주소. 예: \"작업 폴더\": \"D:\\\\Work\", \"메일\": \"https://mail.google.com\". 고친 뒤 저장하면 바로 씀."}
+		c = voiceUserCfg{Hotkey: voiceKeyDefault, Aliases: map[string]string{},
+			Note: "hotkey: 음성 명령 단축키 (예: Ctrl+Alt+M, Ctrl+Shift+F9). aliases: \"부르는 이름\": \"열 것\" — 프로그램(exe)·폴더·파일·웹 주소. 예: \"작업 폴더\": \"D:\\\\Work\", \"메일\": \"https://mail.google.com\". 고친 뒤 저장하면 바로 씀."}
 		bb, _ := json.MarshalIndent(c, "", "  ")
 		os.WriteFile(voiceCfgPath(), bb, 0644)
 		return c

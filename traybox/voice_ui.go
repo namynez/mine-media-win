@@ -54,7 +54,7 @@ func (a *voicePanel) build(c *canvas) {
 	k1, k2 := t.text, t.text2
 	switch s.Phase {
 	case "listen":
-		line1, line2 = "듣고 있어요…", "말이 끝나면 저절로 · "+voiceKeyName+" 를 다시 누르면 바로"
+		line1, line2 = "듣고 있어요…", "말이 끝나면 저절로 · "+voiceKeyName()+" 를 다시 누르면 바로"
 	case "think":
 		line1, line2 = "알아듣는 중…", "잠깐만요"
 		if s.Slow {

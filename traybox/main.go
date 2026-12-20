@@ -28,7 +28,7 @@ import (
 
 const (
 	appName    = "MineMediaTray"
-	appVersion = "1.2.0"
+	appVersion = "1.2.1"
 	hostAddr   = "127.0.0.1:37890"
 	trayHeader = "X-MineMedia-Tray"
 )
@@ -506,6 +506,7 @@ func main() {
 	logf("%s %s 시작 (설치 폴더 %s, 남기기 %v)", appName, appVersion, baseDir, stayOn())
 	go serve(ln)
 	go aiWatch()
+	go voiceCfgWatch()
 	go func() {
 		refreshTip()
 		watch()

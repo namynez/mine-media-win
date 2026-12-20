@@ -55,3 +55,20 @@ func TestMatchStartApp(t *testing.T) {
 		t.Error("없는앱")
 	}
 }
+
+func TestParseHotkey(t *testing.T) {
+	for in, want := range map[string]string{"Ctrl+Alt+M": "Ctrl+Alt+M", "ctrl + shift + f9": "Ctrl+Shift+F9", "Win+Alt+v": "Win+Alt+V", "F10": "F10", "ctrl+alt+space": "Ctrl+Alt+Space"} {
+		_, _, n, ok := parseHotkey(in)
+		if !ok || n != want {
+			t.Errorf("%q → %q %v", in, n, ok)
+		}
+	}
+	for _, in := range []string{"M", "Ctrl+", "Ctrl+Alt+M+N", "Ctrl+Alt+엔터"} {
+		if _, _, _, ok := parseHotkey(in); ok {
+			t.Errorf("%q 는 안 돼야 함", in)
+		}
+	}
+	if m, v, _, _ := parseHotkey("Ctrl+Alt+M"); m != 3 || v != 'M' {
+		t.Error(m, v)
+	}
+}

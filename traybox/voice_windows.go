@@ -39,10 +39,7 @@ const (
 	wmVoiceHK  = 0x8001 + 40 // 단축키 다시 걸기 (GUI 스레드에서)
 	wmVoiceUI  = 0x8001 + 41 // 작은 창 다시 그리기
 	voiceHKID  = 0x4D4D
-	modAlt     = 0x1
-	modCtrl    = 0x2
 	modNoRep   = 0x4000
-	vkSpace    = 0x20
 	waveMapper = 0xFFFFFFFF
 	whdrDone   = 1
 )
@@ -51,7 +48,8 @@ const (
 
 var voiceHK struct {
 	on     bool
-	warned bool
+	key    string // 걸어 둔 단축키
+	warned string // 이 단축키로 이미 알렸음
 }
 
 func guiVoiceHotkey() {
@@ -63,25 +61,31 @@ func guiVoiceHotkey() {
 // GUI 스레드에서
 func voiceHotkeyApply(hwnd uintptr) {
 	want := voiceOn()
-	if want == voiceHK.on {
+	mods, vk, name := voiceHotkey()
+	if want == voiceHK.on && (!want || name == voiceHK.key) {
 		return
+	}
+	if voiceHK.on {
+		pUnregHotKey.Call(hwnd, voiceHKID)
+		voiceHK.on, voiceHK.key = false, ""
 	}
 	if !want {
-		pUnregHotKey.Call(hwnd, voiceHKID)
-		voiceHK.on = false
 		return
 	}
-	r, _, e := pRegHotKey.Call(hwnd, voiceHKID, modCtrl|modAlt|modNoRep, vkSpace)
+	r, _, e := pRegHotKey.Call(hwnd, voiceHKID, uintptr(mods|modNoRep), uintptr(vk))
 	if r == 0 {
-		logf("음성 명령 단축키 %s 를 걸지 못함: %v", voiceKeyName, e)
-		if !voiceHK.warned {
-			voiceHK.warned = true
-			go guiNotify("음성 명령 단축키를 쓸 수 없어요", voiceKeyName+" 를 다른 프로그램이 쓰고 있어요")
+		logf("음성 명령 단축키 %s 를 걸지 못함: %v", name, e)
+		if voiceHK.warned != name {
+			voiceHK.warned = name
+			go guiNotify("음성 명령 단축키를 쓸 수 없어요", name+" 를 다른 프로그램이 쓰고 있어요. 트레이 창 '이름 정하기…'의 hotkey 에서 바꿔 주세요")
 		}
 		return
 	}
-	voiceHK.on = true
-	logf("음성 명령 단축키 %s", voiceKeyName)
+	voiceHK.on, voiceHK.key = true, name
+	voiceKeyNow.Lock()
+	voiceKeyNow.name = name
+	voiceKeyNow.Unlock()
+	logf("음성 명령 단축키 %s", name)
 	go voiceStartApps() // 시작 메뉴 목록을 미리 (처음 '○○ 열어'가 빠르게)
 }
 
