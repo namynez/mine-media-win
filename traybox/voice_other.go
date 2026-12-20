@@ -9,6 +9,7 @@ import (
 
 func guiVoiceHotkey() {}
 func guiVoiceUpdate() {}
+func guiActUpdate()   {}
 
 func micListen(stop <-chan struct{}, lv func(float64)) ([]byte, error) {
 	return nil, errors.New("마이크는 Windows 에서만")

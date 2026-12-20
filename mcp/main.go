@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const appVersion = "2.1.132"
+const appVersion = "2.1.133"
 
 var (
 	logger *log.Logger
@@ -152,6 +152,7 @@ func main() {
 			}
 			os.Exit(0)
 		case "--pc-serve": // 트레이 음성 명령: PC 설정·플러그인을 한 줄씩
+			actOff = true
 			pcServe()
 			return
 		case "--version":
@@ -272,7 +273,9 @@ func handle(req rpcReq) {
 		t0 := time.Now()
 		var res []any
 		var err error
+		actEnd := actBegin(t, args) // 화면 위 'Claude 작업 중' 표시
 		withCtx(&callCtx{report: progressNotifier(p.Meta.ProgressToken)}, func() { res, err = t.run(args) })
+		actEnd()
 		if err != nil {
 			logf("%s 실패 (%s): %v", p.Name, time.Since(t0).Round(time.Millisecond), err)
 			reply(req.ID, map[string]any{"content": []any{textC(err.Error())}, "isError": true})

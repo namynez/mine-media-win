@@ -49,7 +49,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.132 (PC 시험 고침) · 트레이 1.6.0 (PC 제어 pc_* · 관리자 pc_admin · 플러그인 · 음성 PC 명령) ← 2.1.125 · 트레이 1.5.2 (편집 창 ▶ 시험 고침) ← 2.1.124 · 트레이 1.5.1 (마이크 소리 막대) ← 트레이 1.5.0 (마이크 같이 쓰기 스위치·Claude 1년 토큰·트레이 두 줄) (음성 명령: 이름 불러 깨우기 "마인아" · 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
+- PC 묶음 2.1.133 (Claude 작업 중 표시) · 트레이 1.7.0 (PC 제어 pc_* · 관리자 pc_admin · 플러그인 · 음성 PC 명령) ← 2.1.125 · 트레이 1.5.2 (편집 창 ▶ 시험 고침) ← 2.1.124 · 트레이 1.5.1 (마이크 소리 막대) ← 트레이 1.5.0 (마이크 같이 쓰기 스위치·Claude 1년 토큰·트레이 두 줄) (음성 명령: 이름 불러 깨우기 "마인아" · 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
 - TubeDeck 안드로이드 1.5.28 (142) · MineMusic 안드로이드 1.0.74 (75) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.44 (46) · MineMusic 1.0.52 (54)
 
@@ -97,6 +97,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 12-21 0:15 PC 2.1.130 — 2.1.129 시험: 전원 계획 지금 계획 OK, plugin_sync 연결됨. 블루투스 devices 는 AEP FindAllAsync 도 20초 넘김 → WinRT 는 6초만 기다리고, 안 되면 Get-PnpDevice -Class Bluetooth (BTHENUM\DEV_·BTHLE\DEV_) 목록, 연결 여부는 Status OK 로 대략.
 - 12-21 0:20 PC 2.1.131 — 2.1.130 에서도 블루투스 devices 45초 (다른 pc_* 는 됨). 배터리 확인이 BT 장치 항목마다 Get-PnpDeviceProperty 를 불러 느린 것으로 봄 → 한 번에 묻고 Start-Job 으로 8초까지만.
 - 12-21 0:20 PC 2.1.132 — 사용자 결정: 블루투스 목록이 안 되면 그 창을 보여 줌 → pc_bluetooth devices 는 20초 넘거나 실패하면 ms-settings:bluetooth 를 열고 그렇게 알림.
+- 12-21 0:30 PC 2.1.133 · 트레이 1.7.0 — 사용자 요청 "Claude 가 명령을 수행 중일 때 화면에 동작 중 표시, 투명창으로 다른 작업 창에 영향 없이": MineMediaMCP 가 도구 시작·끝마다 트레이 POST /api/activity {op begin|end, id, label(도구 Title · action)} (mcp/activity.go, 800ms, 트레이 꺼져 있으면 무시, --pc-serve 는 안 보냄). 트레이 activity*.go: 커서 화면 위 가운데 반투명(알파 215) 알약 'Claude 작업 중 · 소리 · set  3초', 여러 개면 개수, 끝나면 '작업 끝' 1.5초 뒤 숨김, WS_EX_TRANSPARENT+HTTRANSPARENT 로 클릭 통과·NOACTIVATE 로 초점 안 뺏음, 0.25초마다 다시 그림(점이 숨 쉼).
 - 주의: 처음 시험 한 번이 진짜 GitHub 에 시험 플러그인 echo 를 올렸다 뺌 (커밋 299cc82·da9cdb6 "MineMedia (vm)", plugins/ 에는 남은 것 없음). 그 뒤 테스트는 저장소를 바꿔 GitHub 에 가지 않음.
 - 시험: pc_test.go TestPluginGitSync (로컬 bare 저장소로 두 PC: A 저장·올림 → B setup 으로 받음 → A 빼기 → B pull 로 빠짐, other.txt 는 안 받음). 다른 테스트는 저장소를 없는 경로로 바꿔 GitHub 에 가지 않게.
 

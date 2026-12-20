@@ -164,7 +164,9 @@ func startTask(id json.RawMessage, tl *tool, args argMap, ttl int64, progTok any
 		t0 := time.Now()
 		var res []any
 		var err error
+		actEnd := actBegin(tl, args)
 		withCtx(t.ctx, func() { res, err = tl.run(args) })
+		actEnd()
 		tasksMu.Lock()
 		if t.Status == "cancelled" {
 			tasksMu.Unlock()

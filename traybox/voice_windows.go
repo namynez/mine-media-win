@@ -128,6 +128,9 @@ func voiceWndMsg(hwnd uintptr, msg uint32, wp uintptr) bool {
 	case wmVoiceUI:
 		voiceUIUpdate()
 		return true
+	case wmActUI:
+		actUIUpdate()
+		return true
 	}
 	return false
 }
