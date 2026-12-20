@@ -395,6 +395,15 @@ func registerOffState(mux *http.ServeMux) {
 				}
 				continue
 			}
+			// 유튜브 영상 곡(주소로 찾은 곡·TubeDeck 에서 넘긴 곡·영상 전체 곡): 영상 ID 로 바로 (12-20 사용자: 이런 곡은 저장 표시가 안 나옴)
+			if s.Vid != "" && findAudioFile(s.Vid) != "" {
+				if inList[songKey(s)] {
+					out[i] = "keep"
+				} else {
+					out[i] = "temp"
+				}
+				continue
+			}
 			if rr := cachedResolve(s); rr != nil && findAudioFile(rr.ID) != "" {
 				if inList[songKey(s)] {
 					out[i] = "keep"

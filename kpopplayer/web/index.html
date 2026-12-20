@@ -880,7 +880,7 @@ async function ocFetch(list){
   list = (list || []).filter(s => s && s.title);
   if (!list.length) return;
   try {
-    const r = await fetch('/api/offstate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(list.map(s => s.local ? {title: s.title, local: s.local} : {title: s.title, artist: s.artist, album: s.album || '', songId: s.songId || ''}))}).then(r => r.json());
+    const r = await fetch('/api/offstate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(list.map(s => s.local ? {title: s.title, local: s.local} : {title: s.title, artist: s.artist, album: s.album || '', songId: s.songId || '', vid: s.vid || '', from: +s.from || 0, to: +s.to || 0}))}).then(r => r.json());
     list.forEach((s, i) => OC.set(keyOf(s), (r && r[i]) || ''));
   } catch(e){}
 }
