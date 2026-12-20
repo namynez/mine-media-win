@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const appVersion = "2.1.125"
+const appVersion = "2.1.126"
 
 var (
 	logger *log.Logger
@@ -97,7 +97,11 @@ const serverInstructions = `MineMedia: 이 PC의 TubeDeck(유튜브)·MineMusic(
   실시간 강의는 live_watch(lecture=true, 창이면 window) 로 지켜본 뒤 lecture_prepare(watch=번호). 수식·그림은 lecture_frame 으로 직접 확인. 노트는 개인 공부용.
 - 회의록: live_watch(window=줌 등, meeting=true) → 끝나면 멈추고 lecture_prepare(watch=번호) → 회의록을 써서 notes_save(kind=meeting). 순간 영상은 live_watch 의 clip(초).
 - 사진: 키우기 photo_upscale, 낡은 사진 복원·컬러 photo_restore(결과를 원본과 비교해 확인), 폴더 정리 photo_organize(scan → 보여 주고 → name·apply).
-- 창·화면: app_window(열기·미니·끝내기), app_ui(화면 요소 보고 누르기), td_control·mm_control(재생 세부 조작).`
+- 창·화면: app_window(열기·미니·끝내기), app_ui(화면 요소 보고 누르기), td_control·mm_control(재생 세부 조작).
+- PC 설정: pc_sound·pc_display·pc_power·pc_network·pc_bluetooth·pc_window(창·가상 화면)·pc_settings·pc_printer·pc_apps·pc_files·pc_info, 바꾼 것 되돌리기 pc_undo.
+  구분: ① 내 계정 일·되돌리기 쉬운 일은 바로 ② 전원 끄기·창 닫기·인쇄·파일 옮기기·설치처럼 영향이 큰 일은 사용자 확인 뒤 confirmed=true
+  ③ 관리자 권한이 필요한 일은 pc_admin(사용자에게 무엇을 왜 하는지 말하고 확인 → Windows 권한 창 '예'는 사용자가) ④ 백신·방화벽·UAC 끄기, 계정·비밀번호, 디스크 지우기는 하지 않음.
+- 도구에 없는 일은 plugin_list 로 플러그인을 찾아 plugin_run. 자주 쓸 새 기능은 사용자와 정해 plugin_save 로 플러그인을 만들 수 있음(MineMedia 를 다시 빌드하지 않음, 사용자 확인 뒤).`
 
 func main() {
 	debug.SetGCPercent(50)
@@ -146,6 +150,9 @@ func main() {
 				os.Exit(1)
 			}
 			os.Exit(0)
+		case "--pc-serve": // 트레이 음성 명령: PC 설정·플러그인을 한 줄씩
+			pcServe()
+			return
 		case "--version":
 			fmt.Println(appVersion)
 			return

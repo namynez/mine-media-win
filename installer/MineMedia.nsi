@@ -9,7 +9,7 @@ ${StrStr}
 
 !define APPNAME "MineMedia"
 !define APPTITLE "MineMedia (TubeDeck + MineMusicPlayer + MineImageViewer + PC 리모컨)"
-!define VERSION "2.1.125"
+!define VERSION "2.1.126"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MineMedia"
 
 Name "${APPTITLE}"
@@ -19,7 +19,7 @@ InstallDirRegKey HKLM "Software\MineMedia" "InstallDir"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 BrandingText "MineMedia ${VERSION} · © octopusy"
-VIProductVersion "2.1.125.0"
+VIProductVersion "2.1.126.0"
 VIAddVersionKey /LANG=1042 "ProductName" "${APPTITLE}"
 VIAddVersionKey /LANG=1042 "FileDescription" "TubeDeck · MineMusicPlayer · MineImageViewer · PC 리모컨 설치"
 VIAddVersionKey /LANG=1042 "FileVersion" "${VERSION}"
@@ -417,6 +417,11 @@ Section "-mcp" SecMCPCore
     !insertmacro PrepExe "${MCP_EXE}"
     File "files\MineMediaMCP.exe"
     File "files\Claude 연결 사용법.txt"
+    ; 함께 쓰는 플러그인 (GitHub 저장소 plugins\): 설치 폴더 plugins 를 새로. 이 PC 에서 만든 것은 %LOCALAPPDATA%\MineMedia\plugins 에 따로 있어 그대로
+    RMDir /r "$INSTDIR\plugins"
+    SetOutPath "$INSTDIR\plugins"
+    File /nonfatal /r "files\plugins\*.*"
+    SetOutPath "$INSTDIR"
     Delete "$SMPROGRAMS\MineMedia\Claude 연결 끊기 (MineMedia).lnk"
     CreateShortcut "$SMPROGRAMS\MineMedia\AI 앱 연결 끊기 (MineMedia).lnk" "${MCP_EXE}" "--unregister" "${MCP_EXE}" 0 SW_SHOWMINIMIZED
     CreateShortcut "$SMPROGRAMS\MineMedia\AI 앱 연결 사용법.lnk" "$INSTDIR\Claude 연결 사용법.txt"
@@ -538,6 +543,7 @@ Section "Uninstall"
   Delete /REBOOTOK "$INSTDIR\MineMediaMCP.exe"
   Delete /REBOOTOK "$INSTDIR\MineMediaMCP.exe.*.old"
   Delete "$INSTDIR\Claude 연결 사용법.txt"
+  RMDir /r "$INSTDIR\plugins"
   Delete /REBOOTOK "$INSTDIR\MineMediaTray.exe"
   Delete /REBOOTOK "$INSTDIR\MineMediaTray.exe.*.old"
   Delete "$INSTDIR\Uninstall.exe"

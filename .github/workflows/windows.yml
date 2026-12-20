@@ -36,7 +36,9 @@ jobs:
           b traybox MineMediaTray
           # Claude 연결(MCP)은 표준 입출력을 쓰므로 콘솔 프로그램으로 (-H windowsgui 빼고)
           (cd mcp && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/installer/files/MineMediaMCP.exe" .)
-          ls -la installer/files
+          # 함께 쓰는 플러그인 (저장소 plugins/ → 설치 폴더 plugins)
+          rm -rf installer/files/plugins && mkdir -p installer/files/plugins && cp -r plugins/. installer/files/plugins/
+          ls -la installer/files installer/files/plugins
 
       - name: 설치 파일 (NSIS)
         run: |

@@ -26,7 +26,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 밤에 예고 없이 음악 자동 재생 허용한다.
 - 거절했던 것: Vanced식 로그인, 안드로이드 회원 전용 재생, BotGuard/attestation 흉내(PO token 포함)
 - 로그인은 사용자가 실제 로그인 페이지에 직접. 비밀번호 보지 않음. 구글 로그인 페이지에 JS 주입 금지. 쿠키는 로컬(DPAPI). 시험 중 계정 쓰기 금지.
-- Windows 설정·UAC·설치는 사용자가. PC 파일 삭제는 사용자에게 알려 줌. Apple ID·GitHub 로그인은 사용자가.
+- PC 제어 4단계 (12-20 사용자: "대부분의 컴퓨터 자원에 접근해서 제어할 수 있었으면 … 관리자 권한이 필요하면 물어보시고"): ① 내 계정 일·되돌리기 쉬운 일은 pc_* 로 바로 ② 전원 끄기·창 닫기·인쇄·파일 옮기기·설치 등은 사용자 확인(confirmed) 뒤 ③ 관리자 권한 일은 pc_admin: 사용자에게 무엇을 왜 하는지 묻고 좋다고 하면 실행, Windows 권한 창(UAC) '예'는 사용자가 (Claude 가 누르지 않음) ④ 백신·방화벽·UAC·SmartScreen 끄기, 계정·비밀번호, 디스크 지우기·포맷, 돈·결제는 하지 않음.
+- PC 파일 삭제는 사용자에게 알려 줌. Apple ID·GitHub 로그인은 사용자가.
+- 새 기능은 가능하면 플러그인으로 (MineMedia 를 다시 빌드하지 않게). 함께 쓸 플러그인은 저장소 plugins/ 에 올려 설치 파일에 넣음.
 - PC 묶음 버전은 PC 동작이 바뀔 때만 올림. 안드로이드 앱은 각자 버전.
 - 다시 제안 금지: 고정 ID 방식, 웹 영상(tvwiki 등), 곡 정보 추출(TubeDeck→MineMusic), 안드로이드 정보 카드 알림, 흔들어 기록/문제 기록 보내기 버튼, 유리/SF 테마, 아이폰 음악+TubeDeck 합치기, Mine 리모컨 iOS, 안드로이드 '다른 앱 위에 표시', 프리미엄 회원 로그인(AAC 256), Piper 엔진(사용자가 예전에 직접 학습한 C:\Work\PIPER_TTS\models\ko_8523_piper_v2_1000k.onnx 를 2026-12-19 시험: 자모+`_` 방식으로 읽히지만 문장 끝 숨소리 → 사용자 결정 "그만두고 우리가 학습시킨 XTTS 8523 을 쓰자").
 - 기본은 늘 가장 좋은 화질·음질(성능 위주), 딜레이 줄이기(싱크 우선). 모바일에서 안 보이거나 안 되는 게 있으면 먼저 말할 것. 증상 땜빵 말고 원인을 찾을 것.
@@ -47,7 +49,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.125 · 트레이 1.5.2 (편집 창 ▶ 시험 고침) ← 2.1.124 · 트레이 1.5.1 (마이크 소리 막대) ← 트레이 1.5.0 (마이크 같이 쓰기 스위치·Claude 1년 토큰·트레이 두 줄) (음성 명령: 이름 불러 깨우기 "마인아" · 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
+- PC 묶음 2.1.126 · 트레이 1.6.0 (PC 제어 pc_* · 관리자 pc_admin · 플러그인 · 음성 PC 명령) ← 2.1.125 · 트레이 1.5.2 (편집 창 ▶ 시험 고침) ← 2.1.124 · 트레이 1.5.1 (마이크 소리 막대) ← 트레이 1.5.0 (마이크 같이 쓰기 스위치·Claude 1년 토큰·트레이 두 줄) (음성 명령: 이름 불러 깨우기 "마인아" · 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
 - TubeDeck 안드로이드 1.5.28 (142) · MineMusic 안드로이드 1.0.74 (75) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.44 (46) · MineMusic 1.0.52 (54)
 
@@ -84,6 +86,21 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 23시 50분 PC 제어·관리자 작업·플러그인 (PC 2.1.126 · 트레이 1.6.0) — 사용자: "관리자 권한 필요한 거 외에 대부분 기능을 모두 … 한꺼번에", "프린터도", "관리자 권한이 필요하면 물어보시고", "플러그인 형태로 … 확장", "플러그인은 깃허브에 올려 두고 다른 PC 에 설치할 때 함께"
+- MCP 도구 (mcp/pc.go·pc_settings.go·pc_windows.go·pc.ps1·plugin.go): pc_sound(PC 볼륨·음소거·장치·앱별·마이크, Core Audio·IPolicyConfig) · pc_display(화면 끄기·잠금·다크·밝기 WMI+DDC/CI·모니터 배치 SetDisplayConfig·해상도 20초 시험 뒤 keep·화면 보호기) ·
+  pc_power(전원 계획·절전 시간·절전·최대 절전·다시 시작·끄기·로그아웃·N분 뒤·취소: 확인) · pc_network(와이파이 WinRT 켜고 끄기·목록·상태, 저장된 와이파이 netsh 연결·끊기, 비행기 모드, 핫스팟, VPN rasdial) · pc_bluetooth(켜고 끄기·기기·배터리, 소리 기기 연결·끊기 KS ONESHOT_RECONNECT 비공식) ·
+  pc_window(창 목록·앞으로·최소·최대·반쪽·다른 모니터·닫기/강제 끝내기 확인·가상 화면 키) · pc_settings(알림·작업 표시줄 숨기기·바탕 화면 아이콘·자동 정렬·정렬 IFolderView2·숨김 파일·확장자·마우스 속도·왼손잡이·키 반복·고대비·돋보기·내레이터·시간대 tzutil·날짜 형식) ·
+  pc_printer(목록·기본·공유 프린터 연결·인쇄(확인)·대기열·취소) · pc_apps(열린 앱·winget 찾기·설치/제거 새 콘솔 창(확인)·시작 프로그램 HKCU) · pc_files(폴더 정리 계획→확인→옮기기→되돌리기, 휴지통·비우기·임시 파일·디스크) · pc_info · pc_undo(바꾸기 전 값 pc-undo.json 40개).
+- PowerShell 은 하나를 켜 두고(%LOCALAPPDATA%\MineMedia\pc-host-<해시>.ps1 -File, 표준 입력 줄마다 base64 JSON → "@@PC@@"+base64 대답), C# 은 처음 쓸 때 Add-Type. 콘솔 프로그램 출력은 OEM 코드 페이지 → 유니코드(oemString). '-Command -' 는 시험에서 멈춰서 안 씀.
+- pc_admin: confirmed → 스크립트를 파일로, ShellExecuteEx runas 로 보이는 PowerShell 창 (UAC 는 사용자, '아니요'면 1223 → 알림), 결과 파일을 읽어 옴. reAdminDeny(백신·방화벽 끄기·UAC·계정·bcdedit·포맷·복원 지점 지우기 등)는 거절.
+- 플러그인: %LOCALAPPDATA%\MineMedia\plugins\<id>(이 PC, 먼저) + 설치 폴더 plugins(저장소 plugins/ 를 설치 파일이 깔음, CI 가 installer/files/plugins 로 복사, 제거 시 지움). plugin.json{name,description,run(.ps1·.py·.js·.bat·.cmd·.exe),params,voice,voice_param,confirm,admin,timeout}. 인자 MINEMEDIA_ARGS(JSON 파일)+표준 입력, 결과 표준 출력.
+  plugin_list·plugin_run(confirm/admin 이면 확인, admin 은 UAC)·plugin_save(확인, 옛 판은 _removed, reAdminDeny 검사, .ps1 은 BOM)·plugin_remove(이 PC 것은 _removed 로, 설치된 것은 _disabled.json 으로 이 PC 에서만 끔).
+  다른 PC 에 깔리게 하려면 사용자가 원할 때 Claude 대화에서 그 폴더를 저장소 plugins/<id> 로 커밋 (비밀번호·개인 정보 넣지 않음).
+- 트레이 음성(voicepc.go): MineMediaMCP.exe --pc-serve 를 켜 두고 {"tool","args"} 한 줄씩. 바로 처리: PC/컴퓨터 소리 N·키워·줄여·꺼, 음소거(해제), 화면 꺼, 잠가, 다크/라이트 모드, 밝기 N, 와이파이·블루투스·비행기 모드 켜/꺼, 다음/이전/N번/새 화면, 작업 보기, 바탕 화면 보여, PC 상태(읽어 줌), 아까대로(pc_undo).
+  전원(컴퓨터 꺼·다시 시작·절전·로그아웃·N분 뒤 꺼) → "정말 …할까요? 네 또는 아니요" 를 읽고 바로 듣기 → 네(실행)/아니요(취소)/다른 말(보통 명령). 순서: 확인 대답 → 내 명령 → 플러그인 voice 말 → PC 명령 → 기본 명령 → Claude. 내 명령 할 일에 '플러그인 실행'.
+  Claude(음성) 시스템 글: pc_*·plugin_* 사용, 확인이 필요한 일은 사용자 말이 바로 그 일이면 confirmed, 아니면 대답에서 묻기(--continue 로 이어 들음), pc_admin·plugin_save 는 먼저 묻고 다음 말에서.
+- 시험: 작업 공간 pwsh 7 로 pc.ps1 구문·C# 3묶음(Audio·Disp·Desk) 컴파일·호스트 왕복, mcp pc_test.go(폴더 정리·되돌리기, 플러그인 저장·실행·빼기·설치된 것 끄기, 관리자 거절 목록), 트레이 voicepc_test.go(PC 말 19·아닌 말 8, 네/아니요). 실제 Windows 동작(Core Audio·WinRT·IFolderView2·KS·SendInput·SetDisplayConfig 등)은 PC 에서 하나씩 확인 필요.
 
 ## 2026-12-20 22시 편집 창 시험·켜기 겹침 (PC 2.1.125 · 트레이 1.5.2) — 사용자: "시험/켜기가 겹쳐 있는 것 같다 … 처음에 되었는데 탭 닫기 하고 나서 안 된다"
 - 짐작한 원인: 단추 칸(120px)에 스위치+▶+✕ 가 겹쳐 ▶ 를 누르면 켜기 스위치가 눌려 명령이 꺼지고 '저장하지 않은 변경' → ▶ 가 '먼저 저장해 주세요'를 아래 '말로 시험' 칸에만 써서 안 보임. (시험은 기록에 안 남아 확인은 못 함)

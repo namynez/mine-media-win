@@ -385,7 +385,11 @@ func voiceHandleText(gen int, text string) {
 	}
 	finish("done", msg)
 	if live {
-		voiceSpeak(say)
+		if askAfterSpeak.Swap(false) { // "정말 끌까요?" → 읽고 나서 바로 대답을 들음
+			voiceSpeakThen(say, func() { time.Sleep(200 * time.Millisecond); voiceToggle() })
+		} else {
+			voiceSpeak(say)
+		}
 	}
 }
 
@@ -613,8 +617,21 @@ func voiceStripOpen(s string) string {
 
 // 화면에 보일 말, 목소리로 읽을 말 (""이면 읽지 않음: 음악을 틀거나 창을 여는 것은 그 자체가 대답)
 func voiceDo(text string) (string, string, error) {
+	if handled, m, s, err := voiceAnswer(text); handled { // "정말 끌까요?" 의 대답
+		return m, s, err
+	}
 	if mc, cap := findMyCmd(text, voiceUser().Commands); mc != nil { // 내 명령이 먼저
 		return runMyCmd(mc, cap)
+	}
+	for _, p := range pluginVoiceCmds() { // 플러그인이 정한 말
+		for _, s := range p.Say {
+			if ok, cap := myCmdMatch(text, s); ok {
+				return runPlugin(p.ID, p.Param, cap, p.Confirm)
+			}
+		}
+	}
+	if ok, m, s, err := voicePC(text); ok { // PC 설정
+		return m, s, err
 	}
 	c := parseVoice(text)
 	quiet := func(m string, err error) (string, string, error) { return m, "", err }
@@ -715,17 +732,28 @@ var (
 	speakEnd atomic.Int64
 )
 
-func voiceSpeak(text string) {
+func voiceSpeak(text string) { voiceSpeakThen(text, nil) }
+
+// 읽고 나서 after (읽지 않게 해 두었으면 바로)
+func voiceSpeakThen(text string, after func()) {
 	text = strings.TrimSpace(text)
+	done := func() {
+		if after != nil {
+			go after()
+		}
+	}
 	if text == "" {
+		done()
 		return
 	}
 	if !mostlyKorean(text) { // 한국어로 학습한 목소리가 영어 오류 글을 읽으면 알 수 없는 말이 됨 → 작은 창에만
 		logf("읽지 않음 (한국어가 아님): %s", clipR(text, 80))
+		done()
 		return
 	}
 	u := voiceUser()
 	if u.Speak != nil && !*u.Speak {
+		done()
 		return
 	}
 	voice := u.Voice
@@ -735,6 +763,7 @@ func voiceSpeak(text string) {
 	go func() {
 		speakMu.Lock() // 하나씩 차례로
 		defer speakMu.Unlock()
+		defer done()
 		speaking.Store(true) // 읽는 동안은 이름 듣기를 쉼 (스피커 소리를 다시 듣지 않게)
 		defer func() { speaking.Store(false); speakEnd.Store(time.Now().UnixMilli()) }()
 		if err := aiEnsureUp(); err != nil {

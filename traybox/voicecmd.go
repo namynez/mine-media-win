@@ -23,7 +23,7 @@ type myCmd struct {
 	Off    bool     `json:"off,omitempty"` // 잠시 끔
 }
 
-var myCmdKinds = map[string]string{"open": "열기", "web": "웹 주소", "keys": "키 누르기", "type": "글자 입력", "music": "음악 틀기", "claude": "Claude 에게 부탁"}
+var myCmdKinds = map[string]string{"open": "열기", "web": "웹 주소", "keys": "키 누르기", "type": "글자 입력", "music": "음악 틀기", "claude": "Claude 에게 부탁", "plugin": "플러그인 실행"}
 
 func voiceSeedCmds() []myCmd {
 	return []myCmd{
@@ -180,6 +180,8 @@ func runMyCmd(c *myCmd, cap string) (string, string, error) {
 	case "music":
 		m, err := voicePlaySearch(fill(tg, false))
 		return m, "", err
+	case "plugin": // 대상 = 플러그인 id, * 자리 말은 text 로
+		return runPlugin(tg, "text", cap, "")
 	case "claude":
 		ans, err := claudeAsk(fill(tg, false))
 		if err != nil {
