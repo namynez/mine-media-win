@@ -92,6 +92,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
   plugin_save(share 기본 true) → 저장 뒤 fetch·reset → 복사 → commit("플러그인 id: 이름 (PC명 에서)", 작성자 MineMedia (PC명)) → push origin HEAD:main (거절되면 한 번 다시). plugin_remove 는 GitHub 에서도 뺌(git rm, 기록은 남음).
   MCP 가 켜질 때 연결해 둔 PC 면 조용히 받음(GCM_INTERACTIVE=never, GIT_TERMINAL_PROMPT=0). 처음 연결 plugin_sync setup(로그인 창은 사용자가), status·pull·push(id 비우면 모두). Git 이 없으면 "winget install Git.Git" 안내.
 - windows.yml paths-ignore 에 plugins/** (플러그인 커밋마다 설치 파일을 빌드하지 않음, 다음 빌드 때 설치 파일에 들어감).
+- 주의: 처음 시험 한 번이 진짜 GitHub 에 시험 플러그인 echo 를 올렸다 뺌 (커밋 299cc82·da9cdb6 "MineMedia (vm)", plugins/ 에는 남은 것 없음). 그 뒤 테스트는 저장소를 바꿔 GitHub 에 가지 않음.
 - 시험: pc_test.go TestPluginGitSync (로컬 bare 저장소로 두 PC: A 저장·올림 → B setup 으로 받음 → A 빼기 → B pull 로 빠짐, other.txt 는 안 받음). 다른 테스트는 저장소를 없는 경로로 바꿔 GitHub 에 가지 않게.
 
 ## 2026-12-20 23시 50분 PC 제어·관리자 작업·플러그인 (PC 2.1.126 · 트레이 1.6.0) — 사용자: "관리자 권한 필요한 거 외에 대부분 기능을 모두 … 한꺼번에", "프린터도", "관리자 권한이 필요하면 물어보시고", "플러그인 형태로 … 확장", "플러그인은 깃허브에 올려 두고 다른 PC 에 설치할 때 함께"
