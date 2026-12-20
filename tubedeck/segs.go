@@ -12,6 +12,7 @@ package main
 // POST /api/segments?id=&dur=   → 분석 시작
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -168,6 +169,27 @@ func segStartPC(id string, dur float64) *segJob {
 
 func registerSegments(mux *http.ServeMux) {
 	registerSegPhone(mux)
+	// PC: MineMusic 엔진의 AI 곡 이름 찾기 (구간 분석 뒤 저절로 돎) — GET 상태 / POST {"on":bool} 저절로 찾기 켜고 끄기
+	mux.HandleFunc("/api/mm/songid", func(w http.ResponseWriter, r *http.Request) {
+		if onAndroid || !mmUp() {
+			writeJSON(w, map[string]any{"state": "idle", "none": true})
+			return
+		}
+		if r.Method == http.MethodPost {
+			b, _ := io.ReadAll(io.LimitReader(r.Body, 1024))
+			resp, err := http.Post("http://127.0.0.1:"+mmPort+"/api/songid/auto", "application/json", bytes.NewReader(b))
+			if err != nil {
+				http.Error(w, err.Error(), 502)
+				return
+			}
+			resp.Body.Close()
+		}
+		var v map[string]any
+		if mmGetJSON("/api/songid/status", 3*time.Second, &v) != nil {
+			v = map[string]any{"state": "idle", "none": true}
+		}
+		writeJSON(w, v)
+	})
 	mux.HandleFunc("/api/segments", func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("id")
 		if !validID(id) {

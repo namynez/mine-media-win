@@ -740,6 +740,24 @@ func registerSongID(mux *http.ServeMux) {
 		sid.Unlock()
 		writeJSON(w, v)
 	})
+	// 설정 'AI 로 곡 이름 저절로 찾기' (MineMusic 설정 · TubeDeck 영상 메뉴): POST {"on":bool} — 끄면 멈추기와 같음
+	mux.HandleFunc("/api/songid/auto", func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ On bool }
+		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&b) != nil {
+			http.Error(w, "bad", 400)
+			return
+		}
+		if b.On {
+			sid.Lock()
+			sid.off = 1
+			os.Remove(sidOffPath())
+			sid.Unlock()
+			logf("곡 이름 찾기: 저절로 찾기 켬")
+		} else {
+			songIDStop()
+		}
+		writeJSON(w, map[string]any{"off": !b.On})
+	})
 	// 멈추기: 지금 일을 끊고 줄을 비움, 다시 켤 때까지 저절로 하지 않음
 	mux.HandleFunc("/api/songid/stop", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

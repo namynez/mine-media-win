@@ -3419,6 +3419,8 @@ const Settings = {
           <label class="sw"><input type="checkbox" id="sRadio"${radioAuto ? ' checked' : ''}><span></span></label></div>
         <div class="setRow"><div class="sl2"><b>자주 듣는 가수 새 앨범 알림</b><span>자주 듣거나 리스트에 담은 가수의 새 앨범이 나오면 알려 줍니다.</span></div>
           <label class="sw"><input type="checkbox" id="sNr"${store.get('nrOn', true) ? ' checked' : ''}><span></span></label></div>
+        ${window.ANDROID || window.MMNative ? '' : `<div class="setRow"><div class="sl2"><b>AI로 곡 이름 저절로 찾기</b><span>제목 없는 곡('곡 N')의 가사를 MineMedia AI(Whisper)가 들어 곡 이름을 찾아요. 긴 영상은 오래 걸리고 PC가 바빠져요. 끄면 곡 목록의 [AI로 곡 이름 찾기]를 누를 때만 해요. (TubeDeck 구간 분석도 같음)</span></div>
+          <label class="sw"><input type="checkbox" id="sSid"><span></span></label></div>`}
         <div class="setRow"><div class="sl2"><b>최소화하면 미니 플레이어</b><span>창을 최소화하면 화면 구석에 작은 플레이어를 띄웁니다.</span></div>
           <label class="sw"><input type="checkbox" id="sMini"${srv.miniAuto !== false ? ' checked' : ''}><span></span></label></div>
         ${wm.supported ? `<div class="setRow"><div class="sl2"><b>Windows 11: 오른쪽 클릭하면 바로 전체 메뉴</b><span>켜면 탐색기에서 오른쪽 클릭하자마자 MineMusicPlayer·TubeDeck 메뉴가 보여요. 끄면 [추가 옵션 표시] 안에 들어가요. 바꾼 뒤 [지금 적용]을 누르거나 다음에 로그인하면 적용돼요.</span></div>
@@ -3448,6 +3450,14 @@ const Settings = {
       m.querySelector('#sWmGo').onclick = () => {
         if (!confirm('탐색기를 다시 시작해서 바로 적용할까요?\n열린 탐색기 창과 작업 표시줄이 잠깐 사라졌다가 돌아와요.')) return;
         jpost('/api/winmenu', {Apply: true}).catch(() => {}); m.querySelector('#sWmGo').style.display = 'none';
+      };
+    }
+    const sSid = m.querySelector('#sSid');
+    if (sSid){
+      fetch('/api/songid/status').then(r => r.json()).then(v => { sSid.checked = !v.off; }).catch(() => { sSid.checked = true; });
+      sSid.onchange = async e => {
+        try { await jpost('/api/songid/auto', {on: e.target.checked}); } catch(err){}
+        toast(e.target.checked ? 'AI로 곡 이름을 저절로 찾아요' : 'AI 곡 이름 찾기를 껐어요 · 곡 목록의 [AI로 곡 이름 찾기]를 누를 때만 해요', 3500);
       };
     }
     m.querySelector('#sMini').onchange = e => fetch('/api/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({miniAuto: e.target.checked})}).catch(() => {});
