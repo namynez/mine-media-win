@@ -131,6 +131,11 @@ func offlineStatus(s Song) string {
 	offBusyMu.Lock()
 	busy := offBusy[songKey(s)]
 	offBusyMu.Unlock()
+	// 영상 곡(주소로 찾은 곡·TubeDeck 에서 넘긴 곡·영상 전체 곡)은 검색 기록이 없어 영상 ID 로 바로 확인
+	// (전에는 저장돼 있어도 '저장 중' 으로 나오고 보관 작업이 돌 때마다 다시 받으려 함, 12-20 사용자)
+	if s.Vid != "" && findAudioFile(s.Vid) != "" {
+		return "ready"
+	}
 	if r := cachedResolve(s); r != nil && findAudioFile(r.ID) != "" {
 		return "ready"
 	}
