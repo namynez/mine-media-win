@@ -34,6 +34,8 @@ type segMark struct {
 	V     int     `json:"v,omitempty"` // 첫 곡에만: 곡 사이 찾은 방식 (MineMusic silenceVer 와 같은 수)
 }
 
+const segGapVerMusic = 4 // 앱이 음악 특징(seg/<id>.ft)도 잰 것 = MineMusic silenceVer 4
+
 const segGapVer = 3 // findSongGaps v3 — kpopplayer silenceVer 와 같이 올림
 
 type segJob struct {

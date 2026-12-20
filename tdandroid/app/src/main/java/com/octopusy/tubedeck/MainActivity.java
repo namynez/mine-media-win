@@ -615,7 +615,11 @@ public class MainActivity extends Activity {
         public void gapStop(int k) { gapStopped.add(k); }
 
         @JavascriptInterface
-        public void gapLevels(String path, int k) {
+        public void gapLevels(String path, int k) { gapLevels2(path, k, null); }
+
+        /** ft: 음악 특징도 재서 남길 파일 (seg/<id>.ft, 곡 사이 찾기 v4) */
+        @JavascriptInterface
+        public void gapLevels2(String path, int k, String ft) {
             new Thread(() -> {
                 String r = null, err = "";
                 try {
@@ -624,7 +628,7 @@ public class MainActivity extends Activity {
                         if (gapStopped.contains(k)) throw new RuntimeException("멈춤");
                         final String pj = "window.__gapPart&&window.__gapPart(" + k + "," + start + "," + JSONObject.quote(csv) + ")";
                         ui.post(() -> js(pj));
-                    });
+                    }, ft);
                     appLog("gapLevels " + (System.currentTimeMillis() - t0) + "ms " + r.length() + "B");
                 } catch (Throwable e) {
                     err = String.valueOf(e.getMessage());

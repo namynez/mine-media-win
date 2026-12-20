@@ -221,8 +221,10 @@ func saveFeat(id string, f *musicFeat) {
 	os.WriteFile(featFile(id), b, 0644)
 }
 
-func loadFeat(id string) *musicFeat {
-	b, err := os.ReadFile(featFile(id))
+func loadFeat(id string) *musicFeat { return loadFeatPath(featFile(id)) }
+
+func loadFeatPath(p string) *musicFeat {
+	b, err := os.ReadFile(p)
 	if err != nil || len(b) < ftDim*100 {
 		return nil
 	}

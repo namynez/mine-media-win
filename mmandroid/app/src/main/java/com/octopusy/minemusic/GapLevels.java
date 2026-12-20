@@ -21,7 +21,11 @@ final class GapLevels {
 
     interface Part { void part(int start, String csv); }
 
-    static String levels(String src, Part cb) throws Exception {
+    static String levels(String src, Part cb) throws Exception { return levels(src, cb, null); }
+
+    /** ftOut: 음악 특징(MusicFeat)도 재서 이 파일로 (곡 사이 찾기 v4, null 이면 크기만) */
+    static String levels(String src, Part cb, String ftOut) throws Exception {
+        MusicFeat mf = null;
         MediaExtractor ex = new MediaExtractor();
         MediaCodec dec = null;
         try {
@@ -78,12 +82,15 @@ final class GapLevels {
                         ob.position(bi.offset).limit(bi.offset + bi.size);
                         ob.order(ByteOrder.nativeOrder());
                         int bps = floatPcm ? 4 : 2, frames = bi.size / (bps * ch);
+                        if (ftOut != null && mf == null) mf = new MusicFeat(sr);
                         for (int f = 0; f < frames; f++) {
-                            double s2 = 0;
+                            double s2 = 0, mono = 0;
                             for (int c = 0; c < ch; c++) {
                                 double v = floatPcm ? ob.getFloat() : ob.getShort() / 32768.0;
                                 s2 += v * v;
+                                mono += v;
                             }
+                            if (mf != null) mf.push(mono / ch);
                             sum += s2 / ch;
                             if (++cnt >= win) {
                                 if (out.length() > 0) out.append(',');
@@ -102,6 +109,9 @@ final class GapLevels {
                     dec.releaseOutputBuffer(oi, false);
                     if ((bi.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outEos = true;
                 }
+            }
+            if (mf != null) {
+                try { mf.save(ftOut); } catch (Exception e) { /* 특징이 없으면 엔진이 크기만으로 */ }
             }
             return out.toString();
         } finally {

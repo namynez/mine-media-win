@@ -237,7 +237,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         case "gapStop": // 구간 분석 멈춤
             if let k = (a.first as? NSNumber)?.intValue { gapStopLock.lock(); gapStopSet.insert(k); gapStopLock.unlock() }
         case "gapLevels": // 구간 분석: 엔진이 받아 둔 소리(m4a)의 0.1초마다 크기 → __gapPart / __gapDone
-            if let p = a.first as? String, let k = a.count > 1 ? (a[1] as? NSNumber)?.intValue : nil { gapLevels(path: p, k: k) }
+            if let p = a.first as? String, let k = a.count > 1 ? (a[1] as? NSNumber)?.intValue : nil { gapLevels(path: p, k: k, ft: a.count > 2 ? (a[2] as? String ?? "") : "") }
         case "mm": // 'MineMusic으로 듣기': minemusic://add?d=... 로 MineMusic 앱을 띄움 (앱이 없으면 알림)
             if let s = a.first as? String, let u = URL(string: s) {
                 UIApplication.shared.open(u, options: [:]) { [weak self] ok in
@@ -267,7 +267,7 @@ var gapStopSet = Set<Int>()   // 구간 분석 멈춤 (gapStop)
 
 // 구간 분석 재료 (MineMusic 아이폰 NativeAudio.swift gapFile 과 같은 방식 — 고치면 양쪽 같이)
 extension WebController {
-    func gapLevels(path: String, k: Int) {
+    func gapLevels(path: String, k: Int, ft: String = "") {
         let send: (String) -> Void = { [weak self] js in DispatchQueue.main.async { self?.web.evaluateJavaScript(js, completionHandler: nil) } }
         DispatchQueue.global(qos: .utility).async {
             guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)) else {
@@ -282,6 +282,7 @@ extension WebController {
             out.reserveCapacity(1 << 16)
             var sum = 0.0, cnt = 0
             var sent = 0, inOut = 0 // 넘긴 칸 수, out 에 든 칸 수 (5분 = 3000칸마다 먼저 넘김)
+            let mf: MusicFeat? = ft.isEmpty ? nil : MusicFeat(srcRate: fmt.sampleRate) // 음악 특징 (v4)
             while file.framePosition < file.length {
                 gapStopLock.lock(); let stop = gapStopSet.contains(k); gapStopLock.unlock()
                 if stop { return send("window.__gapDone&&window.__gapDone(\(k),null,'멈춤')") }
@@ -289,8 +290,9 @@ extension WebController {
                 let n = Int(buf.frameLength)
                 guard n > 0, let data = buf.floatChannelData else { break }
                 for i in 0..<n {
-                    var s2 = 0.0
-                    for c in 0..<ch { let x = Double(data[c][i]); s2 += x * x }
+                    var s2 = 0.0, mono = 0.0
+                    for c in 0..<ch { let x = Double(data[c][i]); s2 += x * x; mono += x }
+                    mf?.push(mono / Double(max(1, ch)))
                     sum += s2 / Double(max(1, ch)); cnt += 1
                     if cnt >= Int(win) {
                         if !out.isEmpty { out.append(",") }
@@ -304,6 +306,7 @@ extension WebController {
                     }
                 }
             }
+            mf?.save(ft)
             send(out.isEmpty && sent == 0 ? "window.__gapDone&&window.__gapDone(\(k),null,'소리 없음')" : "window.__gapDone&&window.__gapDone(\(k),'\(out)','')")
         }
     }

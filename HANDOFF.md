@@ -47,9 +47,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.102 (챕터가 앞쪽만: 마지막 챕터부터 분석) · PC 리모컨 1.2.4 · 트레이 1.1.11
-- TubeDeck 안드로이드 1.5.24 (138) · MineMusic 안드로이드 1.0.69 (70) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.40 (42) · MineMusic 1.0.47 (49)
+- PC 묶음 2.1.103 (폰도 곡 사이 찾기 v4) · PC 리모컨 1.2.4 · 트레이 1.1.11
+- TubeDeck 안드로이드 1.5.25 (139) · MineMusic 안드로이드 1.0.70 (71) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.41 (43) · MineMusic 1.0.48 (50)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -84,6 +84,16 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 13시 폰도 곡 사이 찾기 v4 (PC 2.1.103 · 안드로이드 TD 1.5.25·MM 1.0.70 · 아이폰 TD 1.0.41·MM 1.0.48) — 사용자: "같은 방식으로 맞추자"
+- 앱이 소리를 풀어 크기를 잴 때 음악 특징도 같이 재서 엔진이 알려 준 파일(seg/<id>.ft, PC 와 같은 36바이트 형식)로 남김 → 엔진 마지막 계산(/api/silence/levels · TubeDeck /api/segments/levels)이 loadFeat 로 findSongGapsM (V 4). 임시(partial) 구간은 크기만.
+  - 안드로이드: MusicFeat.java (mmandroid·tdandroid 같은 것, 원래 표본률을 정수배로 평균내 약 8kHz → 4096 FFT 0.5초마다), GapLevels.levels(src, cb, ftOut) 가 표본마다 mono 를 넣음, 다리 gapLevels2(path, k, ft).
+  - 아이폰: MusicFeat.swift (ios-minemusic·ios-tubedeck 같은 것), MineMusic NativeAudio gapLevels(id,k,ft)·gapFile(ft:), JS MMNative.gapLevels(id, onPart, ft). TubeDeck WebScreen gapLevels(path,k,ft), JS td 'gapLevels' a:[path,k,ft].
+  - 엔진이 ft 를 알려 줌: /api/silence 의 need:levels 응답과 /api/silence/src 에 "ft". TubeDeck 은 path 의 .m4a → .ft.
+  - 자바 MusicFeat 를 리눅스에서 실제 소리(44.1kHz)로 돌려 Go 와 비교(javaft_test.go): 곡 75 vs 75, 경계 74개 같음. (스위프트는 여기서 돌려 볼 수 없음, 같은 계산)
+- 공용 코드: kpopplayer/silence.go(findSongGaps…musicCut)·music.go → tubedeck/gaps_shared.go·music.go 는 python3 tools/sync_gaps.py 로 복사(고치지 말 것).
+- 폰이 크기만 잰 예전 결과(V 3)는 저절로 다시 재지 않음(새 분석부터 v4, PC 와 동기화하면 PC v4 가 이김).
+- 폰 저장소에 kpopplayer 도 이번에 옮김 (2.1.99~ 의 AI 표시 등은 PC 에서만 켜짐).
 
 ## 2026-12-20 13시 챕터가 앞쪽만: 마지막 챕터부터 (PC 2.1.102 · 폰 TD 1.5.24·1.0.40) — 사용자: "마지막 챕터부터 하는게 맞나? 아니면 그이후가 맞나? 잘 판단해봐"
 - 판단: 마지막 챕터 시작은 진짜 곡 시작이지만 그 곡이 어디서 끝나는지 모르므로 분석은 마지막 챕터 시작부터. 그 앞 챕터들은 그대로 믿고 그 안은 더 자르지 않음.

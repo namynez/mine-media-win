@@ -57,8 +57,9 @@ function segMeasure(id, path) {
   };
   segDoneCb[k] = end;
   try {
-    if (nat === 'android') TDAndroid.gapLevels(path, k);
-    else webkit.messageHandlers.td.postMessage({ m: 'gapLevels', a: [path, k] });
+    const ft = path.replace(/\.m4a$/, '.ft');   // 음악 특징도 (곡 사이 찾기 v4, 엔진이 seg/<id>.ft 를 읽음)
+    if (nat === 'android') { if (TDAndroid.gapLevels2) TDAndroid.gapLevels2(path, k, ft); else TDAndroid.gapLevels(path, k); }
+    else webkit.messageHandlers.td.postMessage({ m: 'gapLevels', a: [path, k, ft] });
   } catch (e) { window.__gapDone(k, null, String(e && e.message || e)); }
 }
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3];

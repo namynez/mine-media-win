@@ -527,7 +527,11 @@ public class MainActivity extends Activity {
 
         // 한 영상 여러 곡: 받아 둔 소리의 0.1초마다 크기 → 화면(__gapDone) → 엔진이 곡 사이를 찾음
         @JavascriptInterface
-        public void gapLevels(String path, int k) {
+        public void gapLevels(String path, int k) { gapLevels2(path, k, null); }
+
+        /** ft: 음악 특징도 재서 남길 파일 (엔진이 알려 줌, 곡 사이 찾기 v4) */
+        @JavascriptInterface
+        public void gapLevels2(String path, int k, String ft) {
             new Thread(() -> {
                 String r = null;
                 try {
@@ -535,7 +539,7 @@ public class MainActivity extends Activity {
                     r = GapLevels.levels(path, (start, csv) -> { // 푼 만큼 먼저 (화면이 곡 구간을 앞에서부터 채움)
                         final String pj = "window.__gapPart&&window.__gapPart(" + k + "," + start + "," + JSONObject.quote(csv) + ")";
                         ui.post(() -> { if (web != null) web.evaluateJavascript(pj, null); });
-                    });
+                    }, ft);
                     appLog("gapLevels " + (System.currentTimeMillis() - t0) + "ms " + r.length() + "B");
                 } catch (Throwable e) {
                     appLog("gapLevels: " + e);

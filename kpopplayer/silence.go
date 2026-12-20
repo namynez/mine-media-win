@@ -32,7 +32,7 @@ type silenceResult struct {
 
 const silenceVer = 4 // 2: 보통 쉼 길이·짧은 곡 합치기, 3: 약한 쉼은 잘린 곡일 때만 뺌, 4: 음악 내용 변화도 봄(PC)
 
-// 폰은 소리 크기만 (음악 특징을 재지 않음) → 폰이 나눈 것은 3
+// 폰이 크기만 잰 것은 3 (새 앱은 음악 특징도 재서 seg/<id>.ft 로 남김 → 4)
 const silenceVerPhone = 3
 
 var silMu sync.Map
@@ -555,6 +555,16 @@ func analyzeMarks(id string, dur float64) ([]Mark, float64, error) {
 
 // 곡 사이 시각들(분석) → 곡 구간: 분석한 경계가 뼈대, 제목은 시간표(챕터·설명란·댓글)·찾아 둔 제목에서 (mergeMarks),
 // 남은 빈 곡은 시각 없는 목록이 곡 수와 맞을 때만. 제목 없는 곡은 화면에 '곡 정보 없음' → AI(PC)·다음 다시 보기로 채워 감
+// 이 영상의 곡 사이를 음악 특징까지 보고 찾았는지 (sil.json 의 버전)
+func gapMusicUsed(id string) bool {
+	b, err := os.ReadFile(silenceFile(id))
+	if err != nil {
+		return false
+	}
+	var r silenceResult
+	return json.Unmarshal(b, &r) == nil && r.V >= 4
+}
+
 func gapMarks(id string, points []float64, dur float64) []Mark {
 	return gapMarksOpt(id, points, dur, false)
 }
@@ -573,8 +583,8 @@ func gapMarksOpt(id string, points []float64, dur float64, fresh bool) []Mark {
 	m := buildMarksOpt(id, points, dur, fresh)
 	if len(m) > 0 {
 		m[0].V = silenceVer
-		if !segOK() {
-			m[0].V = silenceVerPhone
+		if !segOK() && !gapMusicUsed(id) {
+			m[0].V = silenceVerPhone // 폰이 크기만 잰 것
 		}
 	}
 	marksPut(id, m)
@@ -693,7 +703,7 @@ func registerSilence(mux *http.ServeMux) {
 			if len(m) < 2 {
 				m = []Mark{}
 			}
-			writeJSON(w, map[string]any{"marks": m, "points": []float64{}, "need": "levels"})
+			writeJSON(w, map[string]any{"marks": m, "points": []float64{}, "need": "levels", "ft": featFile(id)}) // ft: 앱이 음악 특징도 재서 남길 곳 (v4)
 			return
 		}
 		m, dur, err := analyzeMarks(id, want)
@@ -743,7 +753,7 @@ func registerSilence(mux *http.ServeMux) {
 			jsonErr(w, 502, "소리 파일이 없어요")
 			return
 		}
-		writeJSON(w, map[string]any{"path": j.path})
+		writeJSON(w, map[string]any{"path": j.path, "ft": featFile(id)})
 	})
 	// 폰 앱이 잰 0.1초마다 크기(dB, 정수, 쉼표로) → PC 와 같은 방식(findSongGaps)으로 곡 사이 → 곡 구간 저장
 	// POST /api/silence/levels?id=  {"step":0.1, "db":"-30,-31,…"}
@@ -783,9 +793,14 @@ func registerSilence(mux *http.ServeMux) {
 			writeJSON(w, map[string]any{"marks": m, "partial": true, "upto": dur})
 			return
 		}
+		ver := silenceVerPhone
+		if ft := loadFeat(id); ft != nil && b.Step == 0.1 { // 앱이 음악 특징도 남겼으면 PC 와 같은 v4
+			pts = findSongGapsM(db, b.Step, musicNovOf(ft, db, b.Step))
+			ver = silenceVer
+		}
 		os.MkdirAll(filepath.Dir(silenceFile(id)), 0755)
 		saveLevels(id, db)
-		if bb, err := json.Marshal(silenceResult{Points: pts, Dur: dur, V: silenceVerPhone}); err == nil {
+		if bb, err := json.Marshal(silenceResult{Points: pts, Dur: dur, V: ver}); err == nil {
 			os.WriteFile(silenceFile(id), bb, 0644)
 		}
 		marksReply(w, gapMarks(id, pts, dur), dur)

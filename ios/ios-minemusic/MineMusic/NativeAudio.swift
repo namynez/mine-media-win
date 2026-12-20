@@ -80,7 +80,7 @@ let nativeAudioJS = """
     measure(id) { return new Promise(res => { const k = ++seq; pend[k] = res; post({ op: 'measure', id: String(id), k: k }); setTimeout(() => { if (pend[k]) { delete pend[k]; res(null); } }, 90000); }); },
     _measured(k, L) { const r = pend[k]; if (r) { delete pend[k]; r(L); } },
     // 한 영상 여러 곡: 0.1초마다 크기(dB 정수, 쉼표) — 엔진이 곡 사이를 찾음 (긴 영상이라 20분까지 기다림)
-    gapLevels(id, onPart) { return new Promise(res => { const k = ++seq; pend[k] = res; if (onPart) gparts[k] = onPart; post({ op: 'gapLevels', id: String(id), k: k }); setTimeout(() => { if (pend[k]) { delete pend[k]; delete gparts[k]; res(null); } }, 1200000); }); },
+    gapLevels(id, onPart, ft) { return new Promise(res => { const k = ++seq; pend[k] = res; if (onPart) gparts[k] = onPart; post({ op: 'gapLevels', id: String(id), k: k, ft: ft ? String(ft) : '' }); setTimeout(() => { if (pend[k]) { delete pend[k]; delete gparts[k]; res(null); } }, 1200000); }); },
     _gapPart(k, start, s) { const f = gparts[k]; if (f) { try { f(start, s); } catch (e) { } } }, // 푼 만큼 먼저 (5분어치씩)
     levels: null, levelsAt: 0,
     live(o) { post(Object.assign({ op: 'live' }, o)); }, // 잠금 화면 카드
@@ -363,7 +363,7 @@ final class NativeAudio: NSObject {
         case "measure":
             measure(id: d["id"] as? String ?? "", k: (d["k"] as? Int) ?? 0)
         case "gapLevels":
-            gapLevels(id: d["id"] as? String ?? "", k: (d["k"] as? Int) ?? 0)
+            gapLevels(id: d["id"] as? String ?? "", k: (d["k"] as? Int) ?? 0, ft: d["ft"] as? String ?? "")
         default: break
         }
     }
@@ -393,12 +393,13 @@ final class NativeAudio: NSObject {
     }
 
     // ---- 한 영상 여러 곡: 곡 사이 찾기 재료 (0.1초마다 크기) — 파일은 measure 와 같은 길로 구함, 조금씩 읽음 ----
-    private func gapLevels(id: String, k: Int) {
+    /// ft: 음악 특징(MusicFeat)도 재서 남길 파일 (엔진이 알려 줌, 곡 사이 찾기 v4)
+    private func gapLevels(id: String, k: Int, ft: String = "") {
         let reply: (String) -> Void = { s in DispatchQueue.main.async { self.web?.evaluateJavaScript("window.MMNative && MMNative._measured(\(k), \(s))", completionHandler: nil) } }
         if let v = voices.first(where: { $0.url.contains("id=\(id)") }) {
             var tries = 0
             func wait() {
-                if let f = v.tmp, v.url.contains("id=\(id)") { return self.gapFile(f, keep: true, k: k, reply) }
+                if let f = v.tmp, v.url.contains("id=\(id)") { return self.gapFile(f, keep: true, k: k, ft: ft, reply) }
                 tries += 1
                 if tries > 1800 || !v.url.contains("id=\(id)") { return reply("null") }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: wait)
@@ -411,11 +412,11 @@ final class NativeAudio: NSObject {
             let f = FileManager.default.temporaryDirectory.appendingPathComponent("mm-gap-\(k).m4a")
             try? FileManager.default.removeItem(at: f)
             guard (try? FileManager.default.moveItem(at: tmp, to: f)) != nil else { return reply("null") }
-            self.gapFile(f, keep: false, k: k, reply)
+            self.gapFile(f, keep: false, k: k, ft: ft, reply)
         }.resume()
     }
 
-    private func gapFile(_ f: URL, keep: Bool, k: Int, _ reply: @escaping (String) -> Void) {
+    private func gapFile(_ f: URL, keep: Bool, k: Int, ft: String = "", _ reply: @escaping (String) -> Void) {
         DispatchQueue.global(qos: .utility).async {
             defer { if !keep { try? FileManager.default.removeItem(at: f) } }
             guard let file = try? AVAudioFile(forReading: f) else { return reply("null") }
@@ -426,13 +427,15 @@ final class NativeAudio: NSObject {
             out.reserveCapacity(1 << 16)
             var sum = 0.0, cnt = 0
             var sent = 0, inOut = 0 // 넘긴 칸 수, out 에 든 칸 수 (5분 = 3000칸마다 먼저 넘김)
+            let mf: MusicFeat? = ft.isEmpty ? nil : MusicFeat(srcRate: fmt.sampleRate)
             while file.framePosition < file.length {
                 do { try file.read(into: buf, frameCount: win * 20) } catch { break }
                 let n = Int(buf.frameLength)
                 guard n > 0, let data = buf.floatChannelData else { break }
                 for i in 0..<n {
-                    var s2 = 0.0
-                    for c in 0..<ch { let x = Double(data[c][i]); s2 += x * x }
+                    var s2 = 0.0, mono = 0.0
+                    for c in 0..<ch { let x = Double(data[c][i]); s2 += x * x; mono += x }
+                    mf?.push(mono / Double(max(1, ch)))
                     sum += s2 / Double(max(1, ch)); cnt += 1
                     if cnt >= Int(win) {
                         if !out.isEmpty { out.append(",") }
@@ -447,6 +450,7 @@ final class NativeAudio: NSObject {
                     }
                 }
             }
+            mf?.save(ft)
             reply(out.isEmpty && sent == 0 ? "null" : "'" + out + "'")
         }
     }

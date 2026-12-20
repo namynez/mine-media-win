@@ -1690,7 +1690,7 @@ function loadGaps(s, res, t){
   if (d <= 360) return;   // 짧은 영상은 한 곡
   const before = JSON.stringify(s.marks || []), had = hasMarks(s) ? s.marks.length : 0;
   audioReady(res.id, () => t === token).then(ok => ok ? fetch('/api/silence?id=' + encodeURIComponent(res.id) + '&dur=' + Math.round(d)).then(r => r.ok ? r.json() : null) : null).then(async j => {   // 다 받은 뒤에
-    if (j && j.need === 'levels') j = await phoneGaps(s, res, t);   // 폰: 앱이 소리를 재서 엔진에
+    if (j && j.need === 'levels') j = await phoneGaps(s, res, t, j.ft);   // 폰: 앱이 소리를 재서 엔진에
     if (!j || !j.marks || j.marks.length < 2 || JSON.stringify(j.marks) === before) return;
     s.marks = j.marks;                       // 지금 목록의 곡에도 (리스트 파일은 엔진이 채움)
     if (t === token){
@@ -1706,7 +1706,7 @@ const gapBusy = new Set(); let gapSeq = 0; const gapPend = {}, gapPartCb = {};
 window.__gapDone = (k, s) => { const f = gapPend[k]; delete gapPartCb[k]; if (f){ delete gapPend[k]; f(s); } };
 window.__gapPart = (k, start, csv) => { const f = gapPartCb[k]; if (f) f(start, csv); };
 // 느린 폰: 앱이 앞에서부터 5분어치씩 먼저 넘김 → 15초에 한 번까지 엔진에 '지금까지 푼 앞부분'을 보내 임시 곡 구간을 받아 바로 보여 줌
-async function phoneGaps(s, res, t){
+async function phoneGaps(s, res, t, ft){
   const id = res.id, d = res.duration || s.dur || 0;
   if (gapBusy.has(id) || !(d > 360)) return null;
   const nat = window.MMNative && MMNative.gapLevels ? 'ios' : window.MMAndroid && MMAndroid.gapLevels ? 'android' : '';
@@ -1736,10 +1736,10 @@ async function phoneGaps(s, res, t){
   try {
     if (t === token) toast('이 영상의 곡 구간을 찾는 중… 앞에서부터 채워져요', 3500);
     let tail = null;
-    if (nat === 'ios') tail = await MMNative.gapLevels(id, onPart);
+    if (nat === 'ios') tail = await MMNative.gapLevels(id, onPart, ft);   // ft: 음악 특징도 (곡 사이 찾기 v4)
     else {
       const src = await fetch('/api/silence/src?id=' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null);
-      if (src && src.path) tail = await new Promise(r => { const k = ++gapSeq; gapPend[k] = r; gapPartCb[k] = onPart; MMAndroid.gapLevels(src.path, k); setTimeout(() => { if (gapPend[k]){ delete gapPend[k]; delete gapPartCb[k]; r(null); } }, 1200000); });
+      if (src && src.path) tail = await new Promise(r => { const k = ++gapSeq; gapPend[k] = r; gapPartCb[k] = onPart; (MMAndroid.gapLevels2 ? MMAndroid.gapLevels2(src.path, k, src.ft || ft || '') : MMAndroid.gapLevels(src.path, k)); setTimeout(() => { if (gapPend[k]){ delete gapPend[k]; delete gapPartCb[k]; r(null); } }, 1200000); });
     }
     if (tail == null && !lv.length) return null;
     if (tail) lv.push(...tail.split(','));
