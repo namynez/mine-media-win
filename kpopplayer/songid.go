@@ -26,6 +26,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -391,8 +392,42 @@ var sid = struct {
 	prog    songIDView
 	tried   map[string][]float64
 	cancel  context.CancelFunc
-	off     int // 0 모름(파일 읽기 전) 1 켜짐 2 멈춤
+	off     int             // 0 모름(파일 읽기 전) 1 켜짐 2 멈춤
+	retry   map[string]bool // "영상ID@시각": 사용자가 고른 곡 다시 찾기 → 다른 세 군데를 들음
 }{}
+
+func sidRetryKey(id string, t float64) string {
+	return id + "@" + strconv.FormatFloat(math.Round(t*10)/10, 'f', 1, 64)
+}
+
+// 곡 하나 다시 찾기 (12-20 사용자: "못 찾는 곡도 있는데 그 곡을 선택하고 다시 찾기를 할 수 있었으면")
+// 그 곡의 '확인함' 표시를 지우고 일감에 넣음. 다시 할 때는 처음(35%·70%)과 다른 20%·50%·82% 세 군데를 들음
+func songIDRetry(id string, t float64) error {
+	m, ok := marksGet(id)
+	if !ok {
+		return errors.New("이 영상의 곡 구간이 없어요")
+	}
+	k := markAt(m, t)
+	if k < 0 {
+		return errors.New("그 곡을 찾지 못했어요")
+	}
+	if m[k].Title != "" && !m[k].AI {
+		return errors.New("설명란·댓글에서 온 제목은 다시 찾지 않아요")
+	}
+	m = append([]Mark{}, m...)
+	m[k].Chk, m[k].Title, m[k].AI = false, "", false
+	marksPut(id, m)
+	sid.Lock()
+	if sid.retry == nil {
+		sid.retry = map[string]bool{}
+	}
+	sid.retry[sidRetryKey(id, m[k].T)] = true
+	sid.Unlock()
+	if !songIDStartUser(id) {
+		return errors.New("다시 찾을 곡이 없어요")
+	}
+	return nil
+}
 
 // 멈춤(12-20 사용자: "AI 가 계속 음악 분석을 하는 것 같은데 뭘 하는지 표시도 없고 중단도 안 된다"):
 // 멈추면 지금 일을 끊고 줄도 비우고, 다시 켤 때까지(곡 목록의 [AI로 곡 이름 찾기]) 저절로 하지 않음. PC 를 다시 켜도 그대로
@@ -525,9 +560,6 @@ func songIDStart(id string) bool {
 	}
 	sid.Lock()
 	defer sid.Unlock()
-	if sid.running == id {
-		return true
-	}
 	for _, q := range sid.queue {
 		if q == id {
 			return true
@@ -630,8 +662,15 @@ func sidRun(ctx0 context.Context, id string) error {
 		name := ""
 		if L := end - t0; L >= 40 { // 너무 짧은 건(인트로 등) 확인만
 			var wins [][]string
-			for _, f := range []float64{0.35, 0.7} {
-				if f == 0.7 && L < 70 {
+			fs := []float64{0.35, 0.7}
+			sid.Lock()
+			if sid.retry[sidRetryKey(id, t0)] { // 사용자가 고른 곡 다시: 다른 세 군데
+				fs = []float64{0.2, 0.5, 0.82}
+				delete(sid.retry, sidRetryKey(id, t0))
+			}
+			sid.Unlock()
+			for fi, f := range fs {
+				if fi > 0 && L < 70 {
 					break
 				}
 				a := t0 + math.Max(8, L*f-12)
@@ -726,6 +765,24 @@ func registerSongID(mux *http.ServeMux) {
 		v.Off = sidOffLocked()
 		sid.Unlock()
 		writeJSON(w, v)
+	})
+	// 곡 하나 다시 찾기: POST /api/songid/retry?id=&t=
+	mux.HandleFunc("/api/songid/retry", func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		t, err := strconv.ParseFloat(r.URL.Query().Get("t"), 64)
+		if r.Method != http.MethodPost || !reVideoID.MatchString(id) || err != nil {
+			http.Error(w, "bad", 400)
+			return
+		}
+		if aiAvail() == "none" {
+			jsonErr(w, 409, "이 PC 에는 MineMedia AI 가 없어요")
+			return
+		}
+		if err := songIDRetry(id, t); err != nil {
+			jsonErr(w, 409, err.Error())
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
 	})
 	// 지금 무엇을 하는지 (MineMusic 화면 위·트레이 AI 작은 창) → {state idle|running, id, title, done, total, found, cur, queue, off}
 	mux.HandleFunc("/api/songid/status", func(w http.ResponseWriter, r *http.Request) {

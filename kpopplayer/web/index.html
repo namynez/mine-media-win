@@ -63,6 +63,8 @@
   .lyr.tracks p.act{color:var(--accent);transform:none}
   .lyr.tracks p.act .tn::before{content:'▶ ';font-size:.8em}
   .lyr.tracks p.noinfo{font-weight:500;font-style:italic;opacity:.75}
+  .lyr.tracks p .reSid{display:none;margin-left:8px;padding:1px 8px;border-radius:7px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-size:11.5px;font-style:normal;cursor:pointer;vertical-align:1px}
+  .lyr.tracks p:hover .reSid{display:inline-block}
   .lyr.tracks p.unchk{font-weight:500;opacity:.6}
   .lyr.tracks p.checking::after{content:' · 확인 중…';font-size:.6em;font-weight:500;color:var(--accent)}
   .lyrBig .lbSlot .lyr.tracks p{justify-content:center}
@@ -1803,6 +1805,24 @@ function showTrackList(s, marks){
     tt.title = fmt(l.t) + '부터';
     p.append(n, document.createTextNode(l.text), tt);
     if (!marks[i].title) p.classList.add(marks[i].c ? 'noinfo' : 'unchk');
+    // PC: AI 가 못 찾은 곡(곡 정보 없음)·AI 가 붙인 제목은 그 곡만 다시 찾기 (12-20 사용자)
+    if (!window.ANDROID && !window.MMNative && !REMOTE && s.vid && ((marks[i].c && !marks[i].title) || marks[i].ai)){
+      const rb = document.createElement('button'); rb.className = 'reSid'; rb.textContent = '다시 찾기';
+      rb.title = marks[i].ai ? 'AI가 붙인 제목이 틀렸으면 이 곡만 다시 찾아요 (다른 부분을 들어요)' : '이 곡만 AI로 다시 찾아요 (처음과 다른 세 군데를 들어요)';
+      rb.onclick = async (e) => {
+        e.stopPropagation(); rb.disabled = true;
+        try {
+          const r = await fetch('/api/songid/retry?id=' + encodeURIComponent(s.vid) + '&t=' + (+marks[i].t || 0), {method: 'POST'});
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.error || ('오류 ' + r.status));
+          toast((i + 1) + '번 곡 이름을 다시 찾는 중… (AI 곡 이름 찾기 표시에서 볼 수 있어요)', 3500);
+          p.classList.remove('noinfo'); p.classList.add('unchk');
+          if (Array.isArray(s.marks) && s.marks[i]) s.marks[i] = Object.assign({}, s.marks[i], {title: '', c: false, ai: false});   // 엔진과 같게 (진행 표시가 이어지게)
+          songIdWatch(s);
+        } catch(err){ rb.disabled = false; toast('다시 찾지 못했어요: ' + err.message); }
+      };
+      p.insertBefore(rb, tt);
+    }
     p.onclick = () => { const el = A[ai]; if (canSeek()){ el.currentTime = l.t; if (el.paused) el.play().catch(() => {}); syncLyrics(true); } };
     box.appendChild(p);
   });
