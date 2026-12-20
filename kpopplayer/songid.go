@@ -662,28 +662,43 @@ func sidRun(ctx0 context.Context, id string) error {
 		name := ""
 		if L := end - t0; L >= 40 { // 너무 짧은 건(인트로 등) 확인만
 			var wins [][]string
-			fs := []float64{0.35, 0.7}
-			sid.Lock()
-			if sid.retry[sidRetryKey(id, t0)] { // 사용자가 고른 곡 다시: 다른 세 군데
-				fs = []float64{0.2, 0.5, 0.82}
-				delete(sid.retry, sidRetryKey(id, t0))
+			listen := func(fs []float64) error {
+				for fi, f := range fs {
+					if fi > 0 && L < 70 {
+						break
+					}
+					a := t0 + math.Max(8, L*f-12)
+					b := math.Min(a+25, end-2)
+					c2, cancel2 := context.WithTimeout(ctx0, 10*time.Minute)
+					lines, err := aiTranscribe(c2, j.path, a, b)
+					cancel2()
+					if err != nil {
+						return err
+					}
+					wins = append(wins, lines)
+				}
+				return nil
 			}
+			other := []float64{0.2, 0.5, 0.82} // 처음과 다른 세 군데
+			sid.Lock()
+			userRetry := sid.retry[sidRetryKey(id, t0)] // 사용자가 고른 곡 다시
+			delete(sid.retry, sidRetryKey(id, t0))
 			sid.Unlock()
-			for fi, f := range fs {
-				if fi > 0 && L < 70 {
-					break
-				}
-				a := t0 + math.Max(8, L*f-12)
-				b := math.Min(a+25, end-2)
-				c2, cancel2 := context.WithTimeout(ctx0, 10*time.Minute)
-				lines, err := aiTranscribe(c2, j.path, a, b)
-				cancel2()
-				if err != nil {
-					return err // AI 도우미 문제: 이 곡부터 다음에 (확인 표시 안 함)
-				}
-				wins = append(wins, lines)
+			first := []float64{0.35, 0.7}
+			if userRetry {
+				first = other
+			}
+			if err := listen(first); err != nil {
+				return err // AI 도우미 문제: 이 곡부터 다음에 (확인 표시 안 함)
 			}
 			name, _ = identifySong(wins, in)
+			// 처음 두 군데로 못 찾으면 다른 세 군데를 더 들어 다섯 군데로 다시 (12-20 사용자: "처음부터 못 찾으면 다른 곳을 골라 찾는 것도")
+			if name == "" && !userRetry && L >= 70 {
+				if err := listen(other); err != nil {
+					return err
+				}
+				name, _ = identifySong(wins, in)
+			}
 		}
 		// 결과 넣기 (그사이 목록이 바뀌었을 수 있어 시각으로 다시 찾음)
 		cur, ok := marksGet(id)
