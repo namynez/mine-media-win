@@ -133,3 +133,25 @@ func learnOffer(ans, say string, p *learnProp, heard string) (string, string) {
 	})
 	return ans + "\n다음부터 바로 할까요? (네 / 아니요)", strings.TrimSpace(say + " 다음부터는 제가 바로 하도록 남겨 둘까요?")
 }
+
+// 말 앞이나 뒤에 Claude 를 부르면 앞단(내 명령·PC 명령)을 건너뜀:
+// "클로드, 소리 30 으로 해 줘" · "클로드한테 물어봐 내일 날씨" · "소리 30 으로, 클로드가 해 줘"
+var (
+	reClaudeHead = regexp.MustCompile(`^(?i)\s*(클로드|클로이드|클로우드|크로드|claude)\s*(야|아|님|한테|에게|에게서|가|이)?\s*(물어\s*봐|시켜|부탁해)?[,.!?\s]*`)
+	reClaudeTail = regexp.MustCompile(`(?i)[,.\s]*(클로드|클로이드|클로우드|크로드|claude)\s*(가|한테|에게|이)?\s*(해\s*줘|해\s*주세요|해|시켜|물어\s*봐|부탁해)?[.!?\s]*$`)
+)
+
+func claudeForced(text string) (string, bool) {
+	t := strings.TrimSpace(text)
+	if loc := reClaudeHead.FindStringIndex(t); loc != nil && loc[1] > 0 {
+		if rest := strings.TrimSpace(t[loc[1]:]); rest != "" {
+			return rest, true
+		}
+	}
+	if loc := reClaudeTail.FindStringIndex(t); loc != nil && loc[0] > 0 {
+		if rest := strings.TrimSpace(t[:loc[0]]); rest != "" {
+			return rest, true
+		}
+	}
+	return "", false
+}

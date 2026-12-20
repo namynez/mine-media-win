@@ -40,3 +40,23 @@ func TestLearn(t *testing.T) {
 		t.Fatal(c, p)
 	}
 }
+
+func TestClaudeForced(t *testing.T) {
+	for in, want := range map[string]string{
+		"클로드, 소리 30으로 해 줘":  "소리 30으로 해 줘",
+		"클로드야 탭 닫아":         "탭 닫아",
+		"클로드한테 물어봐 내일 날씨":   "내일 날씨",
+		"Claude 노트북 밝기 낮춰":  "노트북 밝기 낮춰",
+		"소리 30으로, 클로드가 해 줘": "소리 30으로",
+		"탭 닫아 클로이드":         "탭 닫아",
+	} {
+		if got, ok := claudeForced(in); !ok || got != want {
+			t.Errorf("%q → %q %v", in, got, ok)
+		}
+	}
+	for _, in := range []string{"탭 닫아", "클로드", "클라우드에 올려 줘", "아이유 틀어 줘"} {
+		if got, ok := claudeForced(in); ok {
+			t.Errorf("%q 는 아님 → %q", in, got)
+		}
+	}
+}

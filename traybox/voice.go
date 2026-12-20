@@ -620,6 +620,18 @@ func voiceDo(text string) (string, string, error) {
 	if handled, m, s, err := voiceAnswer(text); handled { // "정말 끌까요?" 의 대답
 		return m, s, err
 	}
+	if rest, ok := claudeForced(text); ok { // "클로드, ○○ 해 줘": 앞단을 건너뛰고 Claude 에게 (12-21 사용자)
+		if !claudeOn() || claudeExe() == "" {
+			return "", "", errors.New("Claude 를 쓸 수 없어요 (내 명령 창에서 Claude 켜기·설치 확인)")
+		}
+		voiceSet(func(s *voiceState) { s.Claude = true })
+		ans, err := claudeAsk(rest)
+		if err != nil {
+			return "", "", err
+		}
+		ans, _ = learnSplit(ans) // 일부러 Claude 에게 시킨 일은 남기기를 묻지 않음
+		return ans, ans, nil
+	}
 	if mc, cap := findMyCmd(text, voiceUser().Commands); mc != nil { // 내 명령이 먼저
 		return runMyCmd(mc, cap)
 	}
