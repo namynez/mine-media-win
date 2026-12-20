@@ -28,7 +28,7 @@ import (
 
 const (
 	appName    = "MineMediaTray"
-	appVersion = "1.2.3"
+	appVersion = "1.3.0"
 	hostAddr   = "127.0.0.1:37890"
 	trayHeader = "X-MineMedia-Tray"
 )
@@ -461,6 +461,7 @@ func serve(ln net.Listener) {
 		recOpen(b.Window)
 		w.WriteHeader(204)
 	})
+	voiceEditRoutes(mux) // '내 명령' 편집 창
 	mux.HandleFunc("/api/quit", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" {
 			http.Error(w, "POST", 405)
@@ -507,6 +508,7 @@ func main() {
 	go serve(ln)
 	go aiWatch()
 	go voiceCfgWatch()
+	voiceCmdsInit()
 	go func() {
 		refreshTip()
 		watch()

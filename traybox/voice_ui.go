@@ -17,10 +17,22 @@ type voicePanel struct {
 
 func (a *voicePanel) dp(v float64) float64 { return v * a.sc }
 
+// 긴 대답(Claude·날씨)은 여러 줄로
+func (a *voicePanel) long() bool {
+	return (a.s.Phase == "done" || a.s.Phase == "error") && len([]rune(a.s.Msg)) > 34
+}
+
 func (a *voicePanel) layout() {
 	m := math.Round(a.dp(14))
 	pw := math.Round(a.dp(voiceWdp))
-	a.panel = rectf{m, m, pw, math.Round(a.dp(66))}
+	h := a.dp(66)
+	if a.long() {
+		pw = math.Round(a.dp(520))
+		th := a.te.wrap(nil, a.s.Msg, 13.5*a.sc, 400, a.th.text, rectf{0, 0, pw - a.dp(74), 1e5})
+		th = math.Min(th, a.dp(220))
+		h = a.dp(12) + th + a.dp(8) + a.dp(22)
+	}
+	a.panel = rectf{m, m, pw, math.Round(h)}
 	a.W, a.H = int(pw+2*m), int(a.panel.H+2*m)
 }
 
@@ -60,6 +72,9 @@ func (a *voicePanel) build(c *canvas) {
 		if s.Slow {
 			line2 = "처음에는 받아 적기 모델을 준비해서 조금 걸려요"
 		}
+		if s.Claude {
+			line1, line2 = "Claude 에게 묻는 중…", "“"+s.Heard+"” · 누르면 취소"
+		}
 	case "done", "error":
 		line1 = s.Msg
 		if s.Heard != "" {
@@ -69,8 +84,15 @@ func (a *voicePanel) build(c *canvas) {
 			k1 = t.bad
 		}
 	}
-	c.te.text(c, line1, 14*sc, 600, k1, rectf{x, P.Y + dp(12), tw, dp(22)}, 0)
-	c.te.text(c, line2, 11.5*sc, 400, k2, rectf{x, P.Y + dp(35), tw, dp(18)}, 0)
+	if a.long() {
+		c.push(rectf{x, P.Y + dp(10), tw, P.H - dp(40)})
+		c.te.wrap(c, s.Msg, 13.5*sc, 400, k1, rectf{x, P.Y + dp(10), tw, 1e5})
+		c.pop()
+		c.te.text(c, line2, 11.5*sc, 400, k2, rectf{x, P.Y + P.H - dp(28), tw, dp(18)}, 0)
+	} else {
+		c.te.text(c, line1, 14*sc, 600, k1, rectf{x, P.Y + dp(12), tw, dp(22)}, 0)
+		c.te.text(c, line2, 11.5*sc, 400, k2, rectf{x, P.Y + dp(35), tw, dp(18)}, 0)
+	}
 	if s.Phase == "listen" {
 		bar := rectf{x, P.Y + P.H - dp(9), tw, dp(3)}
 		c.rr(bar, bar.H/2, t.track)

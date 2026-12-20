@@ -47,7 +47,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.119 · 트레이 1.2.3 (음성 명령 대답을 8523 목소리로·날씨) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
+- PC 묶음 2.1.120 · 트레이 1.3.0 (음성 명령: 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
 - TubeDeck 안드로이드 1.5.28 (142) · MineMusic 안드로이드 1.0.74 (75) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.44 (46) · MineMusic 1.0.52 (54)
 
@@ -84,6 +84,15 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 21시 음성 명령 '내 명령' 편집 창 + 2단계 Claude (PC 2.1.120 · 트레이 1.3.0) — 사용자: "내 명령 목록을 편집할 수 있게 단순 텍스트 창이 아닌 입력 모드를 하나 만들어 주고 2단계도 하자"
+- 내 명령(voicecmd.go): voice.json "commands" [{say[], do, target, off}], do = open·web({}=말, 주소 이스케이프)·keys(SendInput, "Ctrl+W", ", " 로 여러 번)·type(KEYEVENTF_UNICODE)·music·claude. say 의 * = 아무 말(정규식, 빈칸 느슨, 뒤 '해 줘·줘·요' 등 허용, 을/를 뗌). * 없는 말 먼저. 내 명령이 기본 명령보다 먼저.
+  처음 한 번(voiceCmdsInit, "seeded"): 예전 aliases → open 명령으로 옮기고 브라우저 명령 씨앗(네이버/구글/유튜브에서 * 찾아, * 검색해, 탭 닫아 Ctrl+W, 새 탭, 뒤로 Alt+Left, 앞으로, 새로 고침 F5, 아래로/내려 PageDown, 위로/올려 PageUp, 맨 위로/아래로, * 입력해, 엔터). 창 닫기(Alt+F4)는 일부러 안 넣음.
+- 편집 창(voiceedit.go·voiceedit.html, go:embed): 트레이 HTTP /voice/edit 를 Edge --app 창으로(없으면 기본 브라우저). 표(부르는 말·할 일·대상·켜기·▶시험·✕), 열기 대상은 시작 메뉴 앱 목록(datalist, shell:AppsFolder), 키는 눌러서 정하기, 설정(단축키 눌러 정하기·날씨 지역·목소리·대답 읽기·Claude 켜기·허락 범위), 말로 시험(글 → voiceDo, 키·글자는 3초 뒤), 🎤 마이크. 트레이 창 단추 '내 명령…'.
+  보호: /api/voice/* 는 X-Voice-Token(트레이 켤 때 만든 열쇠, 주소 # 뒤에만) + Host 127.0.0.1:37890 확인 (다른 웹페이지가 명령을 바꿔 프로그램을 실행시키지 못하게).
+- 2단계(voiceclaude.go): 기본·내 명령에 없거나 '열기'에서 못 찾으면 claude -p "<말>" --output-format json --append-system-prompt(받아 적기 오류 짐작, night_ok 써도 됨, 지우기·결제·메시지 보내기는 하지 말고 말로, 대답 1~3문장 말투·마크다운 없이) --allowedTools mcp__minemedia,WebSearch,WebFetch,Read,Glob,Grep(full 이면 +Bash,Write,Edit) --mcp-config(MineMediaMCP.exe). 5분 안이면 --continue. 4분 제한, 작은 창 누르면 취소. 일하는 폴더 %LOCALAPPDATA%\MineMediaTray\claude. claude 찾기: PATH → ~/.local/bin/claude.exe → %APPDATA%\npm\claude.cmd. 없으면/로그인 안 됐으면 알려 줌.
+- 작은 창: 'Claude 에게 묻는 중… · 누르면 취소', 긴 대답은 넓게 여러 줄, 글 길이만큼 오래 보임(최대 40초). 취소했으면 읽지 않음.
+- 시험: voicecmd_test.go(말 맞추기 11·안 맞아야 할 6, 키, 편집 API 열쇠·Host·저장·잘못된 키), voiceclaude_test.go(가짜 claude 로 인자·이어 묻기). 실제 Claude Code·편집 창 모습은 PC 에서 확인.
 
 ## 2026-12-20 20시 40분 음성 명령 대답 읽기·날씨 (PC 2.1.119 · 트레이 1.2.3) — 사용자: 목소리 비교(D:\Work\목소리 비교) 뒤 "8523이 좋다"
 - 실제 PC: 8523 받기 841MB 1분 남짓, tts@8523 올리기 7.8초, GPT 덮어쓰기 426개 맞음·남음 0 (빠짐 372 는 gpt_inference 등 같은 무게를 가리키는 이름).

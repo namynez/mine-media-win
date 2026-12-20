@@ -56,12 +56,17 @@ var voiceKeyFallback = []string{"Ctrl+Alt+M", "Ctrl+Alt+J", "Ctrl+Alt+K", "Ctrl+
 
 // 내 이름표: %LOCALAPPDATA%\MineMediaTray\voice.json  {"hotkey": "Ctrl+Alt+M", "aliases": {"작업 폴더": "D:\\Work"}}
 type voiceUserCfg struct {
-	Hotkey  string            `json:"hotkey,omitempty"`
-	Voice   string            `json:"voice,omitempty"`  // 대답 읽는 목소리 (기본 "8523 학습", AI 도우미 tts 목소리 이름)
-	Region  string            `json:"region,omitempty"` // 날씨 기본 지역 (예: "서울", "수원")
-	Speak   *bool             `json:"speak,omitempty"`  // 대답·오류를 목소리로 (기본 켬, 음악 틀기 같은 것은 읽지 않음)
-	Aliases map[string]string `json:"aliases"`
-	Note    string            `json:"설명,omitempty"`
+	Hotkey string `json:"hotkey,omitempty"`
+	Voice  string `json:"voice,omitempty"`  // 대답 읽는 목소리 (기본 "8523 학습", AI 도우미 tts 목소리 이름)
+	Region string `json:"region,omitempty"` // 날씨 기본 지역 (예: "서울", "수원")
+	Speak  *bool  `json:"speak,omitempty"`  // 대답·오류를 목소리로 (기본 켬, 음악 틀기 같은 것은 읽지 않음)
+	Claude *bool  `json:"claude,omitempty"` // 모르는 말은 Claude Code 에 (기본 켬)
+	// Claude 에게 허락할 일: "basic"(기본: MineMedia 도구·웹 검색·파일 읽기) · "full"(+ 명령 실행·파일 쓰기)
+	ClaudeTools string            `json:"claude_tools,omitempty"`
+	Commands    []myCmd           `json:"commands,omitempty"`
+	Seeded      bool              `json:"seeded,omitempty"` // 처음 기본 명령을 넣었음
+	Aliases     map[string]string `json:"aliases"`
+	Note        string            `json:"설명,omitempty"`
 }
 
 // "Ctrl+Alt+M" → (MOD 값, 가상 키, 보기 좋은 이름). 모르면 ok=false
@@ -194,12 +199,13 @@ func voiceUser() voiceUserCfg {
 // ---------- 상태 (작은 창에 보임) ----------
 
 type voiceState struct {
-	Phase string  // "" · listen · think · done · error
-	Level float64 // 마이크 크기 0~1
-	Heard string  // 받아 적은 말
-	Msg   string  // 결과
-	Slow  bool    // 알아듣기가 오래 걸림 (처음 모델 준비)
-	At    time.Time
+	Phase  string  // "" · listen · think · done · error
+	Level  float64 // 마이크 크기 0~1
+	Heard  string  // 받아 적은 말
+	Msg    string  // 결과
+	Slow   bool    // 알아듣기가 오래 걸림 (처음 모델 준비)
+	Claude bool    // Claude 에게 묻는 중
+	At     time.Time
 }
 
 var vst struct {
@@ -250,6 +256,7 @@ func voiceToggle() {
 
 // 작은 창을 누름: 듣는 중이면 취소, 아니면 닫기
 func voiceDismiss() {
+	claudeCancel()
 	vst.Lock()
 	if vst.s.Phase == "listen" && vst.stop != nil {
 		vst.cancel = true
@@ -271,9 +278,13 @@ func voiceRun(gen int, stop chan struct{}) {
 		vst.Unlock()
 		guiVoiceUpdate()
 		if phase == "done" || phase == "error" {
-			time.AfterFunc(4*time.Second, func() {
+			stay := 4*time.Second + time.Duration(len([]rune(msg)))*120*time.Millisecond // 긴 대답은 읽을 시간만큼
+			if stay > 40*time.Second {
+				stay = 40 * time.Second
+			}
+			time.AfterFunc(stay, func() {
 				vst.Lock()
-				if vst.gen == gen && time.Since(vst.s.At) >= 3900*time.Millisecond {
+				if vst.gen == gen && time.Since(vst.s.At) >= stay-100*time.Millisecond {
 					vst.s = voiceState{}
 				}
 				vst.Unlock()
@@ -335,14 +346,21 @@ func voiceRun(gen int, stop chan struct{}) {
 		return
 	}
 	msg, say, err := voiceDo(text)
-	logf("음성 명령 %q → %s %v", text, msg, err)
+	logf("음성 명령 %q → %s %v", text, clipR(msg, 200), err)
+	vst.Lock()
+	live := vst.gen == gen // 그사이 작은 창을 눌러 취소했으면 읽지 않음
+	vst.Unlock()
 	if err != nil {
 		finish("error", err.Error())
-		voiceSpeak(voiceSpokenErr(err.Error()))
+		if live {
+			voiceSpeak(voiceSpokenErr(err.Error()))
+		}
 		return
 	}
 	finish("done", msg)
-	voiceSpeak(say)
+	if live {
+		voiceSpeak(say)
+	}
 }
 
 // ---------- 받아 적기 (AI 도우미) ----------
@@ -562,6 +580,9 @@ func voiceStripOpen(s string) string {
 
 // 화면에 보일 말, 목소리로 읽을 말 (""이면 읽지 않음: 음악을 틀거나 창을 여는 것은 그 자체가 대답)
 func voiceDo(text string) (string, string, error) {
+	if mc, cap := findMyCmd(text, voiceUser().Commands); mc != nil { // 내 명령이 먼저
+		return runMyCmd(mc, cap)
+	}
 	c := parseVoice(text)
 	quiet := func(m string, err error) (string, string, error) { return m, "", err }
 	switch c.Kind {
@@ -602,11 +623,27 @@ func voiceDo(text string) (string, string, error) {
 	case "music":
 		return quiet(voicePlaySearch(c.Arg))
 	case "open":
-		return quiet(voiceOpen(c.Arg))
+		m, err := voiceOpen(c.Arg)
+		if err != nil && claudeOn() && claudeExe() != "" { // 못 찾은 것은 Claude 에게 ("붉은사막 실행해 줘")
+			return voiceClaude(text)
+		}
+		return m, "", err
 	case "weather":
 		return voiceWeather(c.Arg, c.N)
 	}
+	if claudeOn() {
+		return voiceClaude(text)
+	}
 	return "", "", fmt.Errorf("아직 모르는 명령이에요: \"%s\"", clipR(c.Arg, 40))
+}
+
+func voiceClaude(text string) (string, string, error) {
+	voiceSet(func(s *voiceState) { s.Claude = true })
+	ans, err := claudeAsk(text)
+	if err != nil {
+		return "", "", err
+	}
+	return ans, ans, nil
 }
 
 // 오류 글을 읽기 좋게 (괄호 속 안내는 빼고)

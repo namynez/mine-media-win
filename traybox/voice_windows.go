@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -344,12 +343,8 @@ func listStartApps() []startApp {
 }
 
 func voiceEditNames() {
-	voiceUser() // 없으면 만들어 둠
-	exe := os.ExpandEnv(`${WINDIR}\notepad.exe`)
-	allowFg()
-	if err := exec.Command(exe, voiceCfgPath()).Start(); err != nil {
-		shellOpen(voiceCfgPath())
-	}
+	voiceCmdsInit()
+	openEditorWindow(voiceEditURL())
 }
 
 // ---------- 작은 창 ----------
@@ -428,4 +423,101 @@ func voiceUIUpdate() {
 		pShowWnd.Call(vw.lw.hwnd, 4) // SW_SHOWNOACTIVATE
 		vw.shown = true
 	}
+}
+
+// ---------- 키 누르기·글자 입력 (SendInput, 지금 앞에 있는 창으로) ----------
+
+var pSendInput = u32.NewProc("SendInput")
+
+type kbInput struct {
+	Type  uint32
+	_     uint32
+	Vk    uint16
+	Scan  uint16
+	Flags uint32
+	Time  uint32
+	_     uint32
+	Extra uintptr
+	_     [8]byte
+}
+
+func isExtKey(vk uint16) bool {
+	switch vk {
+	case 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x6F, 0x90:
+		return true
+	}
+	return false
+}
+
+func sendInputs(in []kbInput) error {
+	if len(in) == 0 {
+		return nil
+	}
+	n, _, e := pSendInput.Call(uintptr(len(in)), uintptr(unsafe.Pointer(&in[0])), unsafe.Sizeof(in[0]))
+	if int(n) != len(in) {
+		return fmt.Errorf("키를 보내지 못했어요 (%v) — 관리자 권한 창에는 못 보낼 수 있어요", e)
+	}
+	return nil
+}
+
+// "Ctrl+W" 또는 "Ctrl+L, Ctrl+C" (쉼표 뒤 빈칸으로 여러 번)
+func sendKeys(spec string) error {
+	for _, one := range strings.Split(spec, ", ") {
+		one = strings.TrimSpace(one)
+		if one == "" {
+			continue
+		}
+		vks, err := parseKeyCombo(one)
+		if err != nil {
+			return err
+		}
+		var in []kbInput
+		for _, vk := range vks {
+			f := uint32(0)
+			if isExtKey(vk) {
+				f |= 1
+			}
+			in = append(in, kbInput{Type: 1, Vk: vk, Flags: f})
+		}
+		for i := len(vks) - 1; i >= 0; i-- {
+			f := uint32(2) // KEYUP
+			if isExtKey(vks[i]) {
+				f |= 1
+			}
+			in = append(in, kbInput{Type: 1, Vk: vks[i], Flags: f})
+		}
+		if err := sendInputs(in); err != nil {
+			return err
+		}
+		time.Sleep(60 * time.Millisecond)
+	}
+	return nil
+}
+
+// 글자 그대로 (한글도: KEYEVENTF_UNICODE)
+func typeText(s string) error {
+	var in []kbInput
+	for _, u := range syscall.StringToUTF16(s) {
+		if u == 0 {
+			continue
+		}
+		in = append(in, kbInput{Type: 1, Scan: u, Flags: 4}, kbInput{Type: 1, Scan: u, Flags: 4 | 2})
+	}
+	return sendInputs(in)
+}
+
+func hideCmd(c *exec.Cmd) {
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+}
+
+// 편집 창: Edge 앱 창(주소 칸 없음) → 안 되면 기본 브라우저
+func openEditorWindow(u string) {
+	allowFg()
+	op, _ := syscall.UTF16PtrFromString("open")
+	f, _ := syscall.UTF16PtrFromString("msedge.exe")
+	pp, _ := syscall.UTF16PtrFromString("--app=" + u + " --window-size=980,860")
+	if r, _, _ := pShellExecute.Call(0, uintptr(unsafe.Pointer(op)), uintptr(unsafe.Pointer(f)), uintptr(unsafe.Pointer(pp)), 0, 1); r > 32 {
+		return
+	}
+	shellOpen(u)
 }

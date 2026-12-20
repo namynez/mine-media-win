@@ -988,7 +988,7 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 			c.te.text(c, "음성 명령 · "+voiceKeyName(), 12.5*sc, 400, t.text, rectf{sw.X + sw.W + dp(10), voiceY, w - dp(190), dp(34)}, 0)
 			br := rectf{x + w - dp(110), voiceY + dp(5), dp(96), dp(24)}
 			hov2, prs2 := f.on("voicecfg")
-			c.button(t, br, "이름 정하기…", false, hov2, prs2, sc*0.85)
+			c.button(t, br, "내 명령…", false, hov2, prs2, sc*0.85)
 		}
 		{
 			hov, prs := f.on("recbox")
