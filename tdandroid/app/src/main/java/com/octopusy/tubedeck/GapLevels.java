@@ -52,9 +52,11 @@ final class GapLevels {
             int sent = 0, inOut = 0;         // 넘긴 칸 수, out 에 든 칸 수
             boolean inEos = false, outEos = false;
             MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo();
-            long guard = System.currentTimeMillis() + 20 * 60_000L;
+            // 긴 영상(5시간)은 느린 폰에서 20분을 넘김 → 정해진 시간 대신 '3분 넘게 하나도 못 풂'일 때만 그만 (12-20 26곡에서 멈춘 것)
+            long t0 = System.currentTimeMillis(), lastOut = t0;
             while (!outEos) {
-                if (System.currentTimeMillis() > guard) throw new Exception("시간이 너무 오래 걸려요");
+                long now = System.currentTimeMillis();
+                if (now - lastOut > 3 * 60_000L || now - t0 > 3 * 3600_000L) throw new Exception("소리를 풀다 멈췄어요");
                 if (!inEos) {
                     int ii = dec.dequeueInputBuffer(TO);
                     if (ii >= 0) {
@@ -80,6 +82,7 @@ final class GapLevels {
                 } else if (oi >= 0) {
                     ByteBuffer ob = dec.getOutputBuffer(oi);
                     if (bi.size > 0 && ob != null) {
+                        lastOut = System.currentTimeMillis();
                         ob.position(bi.offset).limit(bi.offset + bi.size);
                         ob.order(ByteOrder.nativeOrder());
                         int bps = floatPcm ? 4 : 2, frames = bi.size / (bps * ch);

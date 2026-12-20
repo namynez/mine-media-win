@@ -47,9 +47,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.105 (구간 다시 찾기 = 처음부터 · MineMusic ⋯ 메뉴) · PC 리모컨 1.2.4 · 트레이 1.1.11
-- TubeDeck 안드로이드 1.5.27 (141) · MineMusic 안드로이드 1.0.72 (73) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.43 (45) · MineMusic 1.0.50 (52)
+- PC 묶음 2.1.106 (폰 긴 영상 분석이 중간에 멈추던 것) · PC 리모컨 1.2.4 · 트레이 1.1.11
+- TubeDeck 안드로이드 1.5.28 (142) · MineMusic 안드로이드 1.0.73 (74) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.44 (46) · MineMusic 1.0.51 (53)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -84,6 +84,12 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 15시 폰 긴 영상 분석이 중간에 멈춤 (PC 2.1.106 · 안드로이드 TD 1.5.28·MM 1.0.73 · 아이폰 TD 1.0.44·MM 1.0.51) — 사용자: Q6hquTF1BlM(5시간) "피시는 81곡, 아이폰은 100곡 … 안드로이드는 26곡 앞쪽 1시간 30분대까지만 찾고 포기한 것 같다. 사이사이 구간을 잘못 찾는 것보다 하다가 그만둔 게 좀 더 문제"
+- 원인: GapLevels.java 20분 고정 제한 + MineMusic 화면 20분 제한(1200000) → 음악 특징까지 재느라 느린 안드로이드가 20분을 넘김. 그리고 그만둘 때 그때까지 잰 앞부분으로 '다 찾음'을 저장해 버림.
+- 고침: GapLevels 는 3분 넘게 하나도 못 풀 때만(최대 3시간) 그만. 화면(MineMusic 안드로이드·아이폰 MMNative.gapLevels, TubeDeck segMeasure)은 5분어치를 받을 때마다 시계를 다시(10분 소식 없으면 그만). 끝까지 못 풀면 확정 안 함(MineMusic: 알림 '…까지만 찾았어요 · 다음에 틀 때 다시', TubeDeck: fail).
+- 엔진: /api/silence/levels 에 want(영상 길이) → 잰 길이가 1분 넘게 짧으면 임시로만. TubeDeck /api/segments/levels 도 job.dur 과 비교해 error. 폰 /api/silence: 예전에 끝까지 못 잰 채 저장된 것(sil.json Dur < want-60)은 다시 잼.
+- PC 81곡·아이폰 100곡 차이: 아이폰은 이 판 전까지 v3(크기만)였거나 특징 계산이 다를 수 있음 — 확인 필요.
 
 ## 2026-12-20 14시 구간 다시 찾기 = 처음부터 (PC 2.1.105 · 안드로이드 TD 1.5.27·MM 1.0.72 · 아이폰 TD 1.0.43·MM 1.0.50) — 사용자: "방식은 같지만 중간에 중단된 경우도 있는 것 같아서 처음부터 새로 찾기를 하려는 거야", "마인뮤직도 가사칸 곡 목록 위쪽 줄과 리스트의 점3개 메뉴에도"
 - 엔진 force(PC): gapForgetAnalysis(sil·.lv·.ft·다 찾음 지움) → silencePoints 가 소리를 다시 풂 → 소리 길이가 영상보다 30초 넘게 짧으면(받다 끊김) audioForget(받아 둔 소리 지움, 받는 중이면 안 함) 후 다시 받아서 한 번 더. gapMarksFresh. 폰 force: gapForgetAnalysis 후 need levels(앱이 다시 잼). TubeDeck 폰 force: seg/<id>.m4a·.ft 지우고 다시 받음.

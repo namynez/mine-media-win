@@ -80,7 +80,7 @@ let nativeAudioJS = """
     measure(id) { return new Promise(res => { const k = ++seq; pend[k] = res; post({ op: 'measure', id: String(id), k: k }); setTimeout(() => { if (pend[k]) { delete pend[k]; res(null); } }, 90000); }); },
     _measured(k, L) { const r = pend[k]; if (r) { delete pend[k]; r(L); } },
     // 한 영상 여러 곡: 0.1초마다 크기(dB 정수, 쉼표) — 엔진이 곡 사이를 찾음 (긴 영상이라 20분까지 기다림)
-    gapLevels(id, onPart, ft) { return new Promise(res => { const k = ++seq; pend[k] = res; if (onPart) gparts[k] = onPart; post({ op: 'gapLevels', id: String(id), k: k, ft: ft ? String(ft) : '' }); setTimeout(() => { if (pend[k]) { delete pend[k]; delete gparts[k]; res(null); } }, 1200000); }); },
+    gapLevels(id, onPart, ft) { return new Promise(res => { const k = ++seq; pend[k] = res; let tm = null; const arm = () => { clearTimeout(tm); tm = setTimeout(() => { if (pend[k]) { delete pend[k]; delete gparts[k]; res(null); } }, 600000); }; gparts[k] = (a, b) => { arm(); if (onPart) onPart(a, b); }; arm(); post({ op: 'gapLevels', id: String(id), k: k, ft: ft ? String(ft) : '' }); }); },
     _gapPart(k, start, s) { const f = gparts[k]; if (f) { try { f(start, s); } catch (e) { } } }, // 푼 만큼 먼저 (5분어치씩)
     levels: null, levelsAt: 0,
     live(o) { post(Object.assign({ op: 'live' }, o)); }, // 잠금 화면 카드

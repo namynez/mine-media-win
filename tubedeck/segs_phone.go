@@ -544,6 +544,14 @@ func registerSegPhone(mux *http.ServeMux) {
 		}
 		dur := float64(len(db)) * b.Step
 		pts := findSongGaps(db, b.Step)
+		if j != nil && !b.Partial && j.dur > 120 && dur < j.dur-60 { // 끝까지 못 잰 것은 확정하지 않음
+			logf("구간 분석 %s: 앱이 %.0f초만 잼 (영상 %.0f초)", id, dur, j.dur)
+			j.mu.Lock() // 받아 둔 소리는 남김 → 다시 하면 받지 않고 바로 재기
+			j.state, j.msg, j.path = "error", fmt.Sprintf("소리를 %.0f분까지만 풀었어요 · 구간 분석을 다시 눌러 주세요", dur/60), ""
+			j.mu.Unlock()
+			writeJSON(w, j.view())
+			return
+		}
 		ver := segGapVer
 		if !b.Partial && b.Step == 0.1 {
 			if ft := loadFeat(id); ft != nil { // 앱이 음악 특징도 남김 → PC 와 같은 v4

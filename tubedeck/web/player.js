@@ -44,13 +44,14 @@ function segMeasure(id, path) {
   const end = (tail, err) => {
     delete segMeasK[id];
     clearTimeout(guard);
-    if (tail) lv.push(...tail.split(','));
-    if (lv.length >= 100) post({ step: 0.1, db: lv.join(',') });
+    if (tail != null && !err) { if (tail) lv.push(...tail.split(',')); post({ step: 0.1, db: lv.join(',') }); }   // 끝까지 푼 것만 확정
     else post({ fail: err || '소리를 풀지 못했어요' });
     posting.then(() => segMeasuring.delete(id));
   };
-  const guard = setTimeout(() => { if (segDoneCb[k]) window.__gapDone(k, null, '시간이 너무 오래 걸려요'); }, 25 * 60e3);
+  let guard = null; const arm = () => { clearTimeout(guard); guard = setTimeout(() => { if (segDoneCb[k]) window.__gapDone(k, null, '10분 넘게 소식이 없어요'); }, 10 * 60e3); };
+  arm();   // 정해진 시간 대신 앱이 5분어치를 넘길 때마다 다시 (긴 영상)
   segPartCb[k] = (start, csv) => {
+    arm();
     const a = csv ? csv.split(',') : [];
     for (let i = 0; i < a.length; i++) lv[start + i] = a[i];
     if (Date.now() - lastPost > 15000 && lv.length - lastLen >= 1200) { lastPost = Date.now(); lastLen = lv.length; post({ step: 0.1, db: lv.join(','), partial: true }); }

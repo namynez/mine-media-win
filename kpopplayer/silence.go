@@ -749,6 +749,16 @@ func registerSilence(mux *http.ServeMux) {
 				ok = false
 				gapForgetAnalysis(id)
 			}
+			if ok && want > 120 { // 예전 판이 끝까지 못 잰 채 '다 찾음'으로 남긴 것 (잰 길이가 영상보다 1분 넘게 짧음) → 다시 잼
+				if bb, err := os.ReadFile(silenceFile(id)); err == nil {
+					var sr silenceResult
+					if json.Unmarshal(bb, &sr) == nil && sr.Dur > 0 && sr.Dur < want-60 {
+						logf("곡 구간 %s: 전에 %.0f초까지만 잼 (영상 %.0f초) → 다시", id, sr.Dur, want)
+						ok = false
+						gapForgetAnalysis(id)
+					}
+				}
+			}
 			if v := markVer(m); ok && v >= 2 && v < silenceVerPhone { // 폰이 v2(곡 사이를 많이 놓침)로 나눈 것 → 앱이 다시 재게
 				ok = false
 				logf("곡 구간 %s: v%d 로 나눈 것이라 다시 잼", id, v)
@@ -823,6 +833,7 @@ func registerSilence(mux *http.ServeMux) {
 			Step    float64 `json:"step"`
 			DB      string  `json:"db"`
 			Partial bool    `json:"partial"` // 폰 앱이 아직 푸는 중: 지금까지 푼 앞부분만 (임시, 저장 안 함)
+			Want    float64 `json:"want"`    // 영상 길이 — 이보다 1분 넘게 짧으면 끝까지 못 푼 것: 임시로만
 		}
 		if r.Method != http.MethodPost || !reVideoID.MatchString(id) || json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&b) != nil || b.Step < 0.05 || b.Step > 1 {
 			http.Error(w, "bad", 400)
@@ -842,6 +853,10 @@ func registerSilence(mux *http.ServeMux) {
 		}
 		dur := float64(len(db)) * b.Step
 		pts := findSongGaps(db, b.Step)
+		if !b.Partial && b.Want > 120 && dur < b.Want-60 { // 끝까지 못 푼 것을 '다 찾음'으로 남기지 않음 (12-20 안드로이드 5시간 영상이 1시간 반에서 멈춤)
+			logf("곡 구간 %s: 폰이 %.0f초만 잼 (영상 %.0f초) → 임시로만", id, dur, b.Want)
+			b.Partial = true
+		}
 		if b.Partial { // 끝부분 1분은 조용한 곳이 잘렸을 수 있어 빼고, 임시 목록만 돌려줌
 			var keep []float64
 			for _, p := range pts {
