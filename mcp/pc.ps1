@@ -571,12 +571,20 @@ function Pc-Bluetooth($a) {
           $out += @{ name = $n; connected = ($p.Status -eq 'OK' -and $p.Present); type = $(if ($p.InstanceId -like 'BTHLE*') { 'le' } else { 'classic' }); note = '연결 여부는 대략' }
         }
       }
-      # 배터리 (기기가 알려 줄 때만)
+      # 배터리 (기기가 알려 줄 때만) — 항목마다 묻으면 수십 초라 한 번에, 8초 넘으면 건너뜀
       try {
-        foreach ($p in Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.InstanceId -like 'BTHENUM\*' -or $_.InstanceId -like 'BTHLE\*' -or $_.InstanceId -like 'BTHLEDEVICE\*' }) {
-          $b = (Get-PnpDeviceProperty -InstanceId $p.InstanceId -KeyName '{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2' -ErrorAction SilentlyContinue).Data
-          if ($null -ne $b) { foreach ($o in $out) { if (-not $o.battery -and $p.FriendlyName -and $p.FriendlyName.Contains($o.name)) { $o.battery = [int]$b } } }
+        $job = Start-Job -ScriptBlock {
+          $ids = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.InstanceId -like 'BTHENUM\*' -or $_.InstanceId -like 'BTHLE\*' -or $_.InstanceId -like 'BTHLEDEVICE\*' })
+          if ($ids.Count -eq 0) { return }
+          $names = @{}; foreach ($p in $ids) { $names[$p.InstanceId] = $p.FriendlyName }
+          foreach ($r in @(Get-PnpDeviceProperty -InstanceId ([string[]]($ids.InstanceId)) -KeyName '{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2' -ErrorAction SilentlyContinue)) {
+            if ($null -ne $r.Data) { [pscustomobject]@{ name = $names[$r.InstanceId]; battery = [int]$r.Data } }
+          }
         }
+        if (Wait-Job $job -Timeout 8) {
+          foreach ($r in @(Receive-Job $job)) { foreach ($o in $out) { if (-not $o.battery -and $r.name -and $r.name.Contains($o.name)) { $o.battery = $r.battery } } }
+        }
+        Remove-Job $job -Force -ErrorAction SilentlyContinue
       } catch {}
       return , $out
     }

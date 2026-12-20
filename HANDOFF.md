@@ -49,7 +49,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.130 (PC 시험 고침) · 트레이 1.6.0 (PC 제어 pc_* · 관리자 pc_admin · 플러그인 · 음성 PC 명령) ← 2.1.125 · 트레이 1.5.2 (편집 창 ▶ 시험 고침) ← 2.1.124 · 트레이 1.5.1 (마이크 소리 막대) ← 트레이 1.5.0 (마이크 같이 쓰기 스위치·Claude 1년 토큰·트레이 두 줄) (음성 명령: 이름 불러 깨우기 "마인아" · 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
+- PC 묶음 2.1.131 (PC 시험 고침) · 트레이 1.6.0 (PC 제어 pc_* · 관리자 pc_admin · 플러그인 · 음성 PC 명령) ← 2.1.125 · 트레이 1.5.2 (편집 창 ▶ 시험 고침) ← 2.1.124 · 트레이 1.5.1 (마이크 소리 막대) ← 트레이 1.5.0 (마이크 같이 쓰기 스위치·Claude 1년 토큰·트레이 두 줄) (음성 명령: 이름 불러 깨우기 "마인아" · 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
 - TubeDeck 안드로이드 1.5.28 (142) · MineMusic 안드로이드 1.0.74 (75) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.44 (46) · MineMusic 1.0.52 (54)
 
@@ -95,6 +95,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 12-21 0:15 PC 2.1.128 — 실제 PC(2.1.127)에서 시험: pc_info·소리 장치·창 목록(다른 가상 화면 표시)·설정·화면·프린터 OK. 고침: ① 전원 계획 이름에 괄호가 겹치면("GameTurbo (High Performance)") 지금 계획을 못 찾음 → 줄 단위 정규식 ② 블루투스 devices 가 기기마다 FromIdAsync 로 45초 넘김 → AEP 목록의 IsConnected 로 한 번에 ③ plugin_sync setup 이 로그인 창 없이 "로그인 필요"만 → 보이는 PowerShell 창에서 git ls-remote 로 GCM 로그인을 띄우고 git 메시지를 오류에 붙임.
 - 12-21 0:10 PC 2.1.129 — 사용자 PC 의 Git 에 다른 GitHub 로그인이 저장돼 있어 비공개 저장소가 "Repository not found"(로그인 창 안 뜸). 사용자가 git credential reject 후 다시 로그인 → plugin_sync setup 성공. 로그인 창이 이 경우 저장된 로그인을 지우고 다시 묻게 함.
 - 12-21 0:15 PC 2.1.130 — 2.1.129 시험: 전원 계획 지금 계획 OK, plugin_sync 연결됨. 블루투스 devices 는 AEP FindAllAsync 도 20초 넘김 → WinRT 는 6초만 기다리고, 안 되면 Get-PnpDevice -Class Bluetooth (BTHENUM\DEV_·BTHLE\DEV_) 목록, 연결 여부는 Status OK 로 대략.
+- 12-21 0:20 PC 2.1.131 — 2.1.130 에서도 블루투스 devices 45초 (다른 pc_* 는 됨). 배터리 확인이 BT 장치 항목마다 Get-PnpDeviceProperty 를 불러 느린 것으로 봄 → 한 번에 묻고 Start-Job 으로 8초까지만.
 - 주의: 처음 시험 한 번이 진짜 GitHub 에 시험 플러그인 echo 를 올렸다 뺌 (커밋 299cc82·da9cdb6 "MineMedia (vm)", plugins/ 에는 남은 것 없음). 그 뒤 테스트는 저장소를 바꿔 GitHub 에 가지 않음.
 - 시험: pc_test.go TestPluginGitSync (로컬 bare 저장소로 두 PC: A 저장·올림 → B setup 으로 받음 → A 빼기 → B pull 로 빠짐, other.txt 는 안 받음). 다른 테스트는 저장소를 없는 경로로 바꿔 GitHub 에 가지 않게.
 
