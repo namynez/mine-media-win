@@ -942,7 +942,7 @@ class Player {
   }
   // 이전 영상이 없으면 흐리게 (재생목록의 앞 영상 또는 이번에 보던 앞 영상)
   updPrev() {
-    const has = !!(this.o.hasPrev && this.o.hasPrev());
+    const has = !!(this.o.hasPrev && this.o.hasPrev()) || this.stepMarks().length >= 2;   // 구간·챕터가 있으면 이전 곡으로 (12-20 사용자: "다음곡 이전곡이 있는데도 컨트롤이 비활성화")
     this.el.querySelectorAll('.m-prev,.b-prev').forEach(b => b.classList.toggle('dis', !has));
   }
   ui() {
@@ -1094,7 +1094,7 @@ class Player {
       mk = ch.map((c, i) => ({ t: +c.start || 0, title: c.title || '', c: true, ...(i === 0 && mk[0] && mk[0].v ? { v: mk[0].v } : {}) })).sort((a, b) => a.t - b.t)
         .concat(mk.filter(m => +m.t > last + 20));
     }
-    if (mk && mk.length >= 2 && JSON.stringify(mk) !== JSON.stringify(this.segs)) { this.segs = mk; this.renderRail(); }
+    if (mk && mk.length >= 2 && JSON.stringify(mk) !== JSON.stringify(this.segs)) { this.segs = mk; this.renderRail(); this.updPrev(); }
   }
   async segPeek() {
     const id = this.info.id;
@@ -1108,10 +1108,10 @@ class Player {
     this.segOverlay(null);
     toast('구간 분석을 멈췄어요');
   }
-  async segStart() {
+  async segStart(force) {
     const id = this.info.id, d = Math.round(this.segDur());
     try {
-      const r = await API.send('/api/segments?id=' + id + '&dur=' + d, {});
+      const r = await API.send('/api/segments?id=' + id + '&dur=' + d + (force ? '&force=1' : ''), {});
       this.segApply(r);
       toast(this.mmPhone() && r.state !== 'levels' ? '구간 분석을 시작했어요 · 소리만 약 ' + Math.max(1, Math.round(d * 16.3 / 1000)) + 'MB 받아요 (Wi-Fi 권장)' : '구간 분석을 시작했어요 · 긴 영상은 소리를 받는 데 몇 분 걸려요', { ms: 4500 });
       this.segPoll(id);
@@ -1507,8 +1507,8 @@ class Player {
         const busy = st.state === 'working' || st.state === 'levels';
         const k = st.state === 'working' ? (st.bytes ? '받는 중 ' + Math.round(st.bytes / 1e6) + 'MB' : (st.msg || '분석 중…')) : st.state === 'levels' ? '곡 사이 찾는 중' + (st.upto ? ' (' + fmtTime(st.upto) + '까지)' : '') : n >= 2 ? n + '곡 · 제목 ' + this.segs.filter(m => m.title).length + '곡' : st.state === 'error' ? '실패 · 다시' : '여러 곡이 든 영상의 곡 경계 찾기';
         add(`${ic('queue')}구간 분석<span class="k">${k}</span>`, () => { this.closeMenu(); if (st.state !== 'working' && st.state !== 'levels' && !(n >= 2 && st.state === 'done')) this.segStart(); else toast(n >= 2 ? '구간 ' + n + '곡 · 다음/이전 단추로 구간을 옮겨 다녀요' : '구간을 찾는 중이에요'); });
-        if (!busy && n >= 2 && st.old)   // MineMusic 이 예전 방식으로 나눈 것 → 새 방식(쉼 길이를 배워 곡 안 쉼은 거름)으로
-          add(`${ic('refresh')}구간 다시 찾기<span class="k">새 방식 (v3)</span>`, () => { this.closeMenu(); this.segs = []; this.renderRail(); this.segStart(); });
+        if (!busy && n >= 2)   // 다시 찾기 (12-20 사용자: "구간분석 다시하기도 있었으면") — 예전 방식이면 그렇다고
+          add(`${ic('refresh')}구간 다시 찾기<span class="k">${st.old ? '새 방식으로' : '처음부터 다시'}</span>`, () => { this.closeMenu(); this.segs = []; this.renderRail(); this.updPrev(); this.segStart(true); });
         if (!this.mmPhone() && this.sidSt && !this.sidSt.none) {   // PC: 구간 뒤 MineMusic AI 가 가사로 곡 이름 찾기 (끄면 저절로 안 함)
           const a = this.sidSt, mine = a.state === 'running' && a.id === this.info.id;
           add(`${ic('mix')}AI로 곡 이름 찾기<span class="k">${a.off ? '꺼짐' : mine ? '찾는 중 ' + (a.done || 0) + '/' + (a.total || '?') : a.state === 'running' ? '켜짐 · 다른 영상 하는 중' : '켜짐'}</span>`, async () => {

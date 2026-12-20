@@ -68,7 +68,7 @@
   .lyrBig .lbSlot .lyr.tracks p{justify-content:center}
   .lyrBig .lbSlot .lyr.tracks p .tt{margin-left:18px}
   .ytSize{margin:6px 12px 10px;padding:9px 12px;border-radius:10px;background:rgba(255,181,71,.1);color:var(--warn);font-size:13px;line-height:1.5}
-  .sidBtn{margin-left:8px;padding:2px 9px;border-radius:7px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-size:12px;cursor:pointer}
+  .sidBtn,.gapRedo{margin-left:8px;padding:2px 9px;border-radius:7px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-size:12px;cursor:pointer}
   .sidBtn:disabled{opacity:.5}
   .lyr .msg{color:var(--sub);font-size:14px;padding-top:30px;text-align:center}
 
@@ -1675,13 +1675,15 @@ function prev(){
 let gapMarks = null;   // {key, marks, dur}
 const wholeVid = s => !!(s && s.vid && !+s.from && !+s.to && !s.local);
 const hasMarks = s => wholeVid(s) && Array.isArray(s.marks) && s.marks.length >= 2;
-function loadGaps(s, res, t){
-  gapMarks = null; drawGaps();
+let gapRes = null;   // 지금 곡의 (s, res, token) — 곡 목록 [다시 찾기]
+function loadGaps(s, res, t, force){
+  gapRes = {s, res, t};
+  if (!force){ gapMarks = null; drawGaps(); }
   if (!wholeVid(s) || document.body.classList.contains('remote')) return;
   // 구간 분석은 기본 (6분 넘는 영상): 엔진이 분석(PC)하거나 폰 앱이 재서 엔진이 나눔. 시간표·찾아 둔 제목은 그 경계에 붙음.
   // 저장된 목록은 먼저 보여 주고, 엔진 답이 다르면(더 나누었거나 제목이 늘면) 바꿈
   const d = res.duration || s.dur || 0;
-  if (hasMarks(s)) applyMarks(s, s.marks, 0, false);
+  if (hasMarks(s) && !force) applyMarks(s, s.marks, 0, false);
   if (!(d > 0)){   // 길이를 모르면(예전에 담은 곡 등) 재생기가 길이를 알게 될 때 다시
     const el = A[ai], again = () => { const md = el.duration; if (t === token && isFinite(md) && md > 0){ el.removeEventListener('durationchange', again); s.dur = s.dur || md; loadGaps(s, Object.assign({}, res, {duration: md}), t); } };
     el.addEventListener('durationchange', again); el.addEventListener('loadedmetadata', again, {once: true});
@@ -1689,8 +1691,10 @@ function loadGaps(s, res, t){
   }
   if (d <= 360) return;   // 짧은 영상은 한 곡
   const before = JSON.stringify(s.marks || []), had = hasMarks(s) ? s.marks.length : 0;
-  audioReady(res.id, () => t === token).then(ok => ok ? fetch('/api/silence?id=' + encodeURIComponent(res.id) + '&dur=' + Math.round(d)).then(r => r.ok ? r.json() : null) : null).then(async j => {   // 다 받은 뒤에
+  audioReady(res.id, () => t === token).then(ok => ok ? fetch('/api/silence?id=' + encodeURIComponent(res.id) + '&dur=' + Math.round(d) + (force ? '&force=1' : '')).then(r => r.ok ? r.json() : null) : null).then(async j => {   // 다 받은 뒤에
     if (j && j.need === 'levels') j = await phoneGaps(s, res, t, j.ft);   // 폰: 앱이 소리를 재서 엔진에
+    if (force && t === token && (!j || !j.marks || j.marks.length < 2)) toast('곡 사이를 다시 찾지 못했어요');
+    if (force && t === token && j && j.marks && JSON.stringify(j.marks) === before) toast('다시 찾았는데 곡 구간이 같아요 · ' + j.marks.length + '곡');
     if (!j || !j.marks || j.marks.length < 2 || JSON.stringify(j.marks) === before) return;
     s.marks = j.marks;                       // 지금 목록의 곡에도 (리스트 파일은 엔진이 채움)
     if (t === token){
@@ -1790,6 +1794,12 @@ function showTrackList(s, marks){
   });
   const nt = marks.filter(m => m.title).length, nc = marks.filter(m => m.title || m.c).length;
   $('lyrSrc').textContent = '· 이 영상의 곡 ' + marks.length + '개' + (nt === marks.length ? '' : ' (제목 ' + nt + '곡' + (nc > nt ? ' · 확인 ' + nc + '/' + marks.length : '') + ')');
+  if (gapRes && gapRes.s === s && !document.body.classList.contains('remote')){   // 곡 구간 다시 찾기 (12-20 사용자: "구간분석 다시하기도 있었으면")
+    const rb = document.createElement('button'); rb.className = 'gapRedo'; rb.textContent = '구간 다시 찾기';
+    rb.title = '곡 사이를 처음부터 다시 찾아요 (소리 크기·음악 내용)';
+    rb.onclick = () => { rb.disabled = true; toast('곡 구간을 처음부터 다시 찾는 중…', 3000); const g = gapRes; loadGaps(g.s, g.res, g.t, true); };
+    $('lyrSrc').appendChild(rb);
+  }
   box.scrollTop = 0;
   syncLyrics(true);
 }

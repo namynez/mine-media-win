@@ -535,7 +535,11 @@ func findSongGapsM(db []float64, step float64, mv *musicNov) []float64 {
 // + 설명란·고정 댓글의 번호 목록이 곡 수와 맞으면 제목
 // dur: 화면이 아는 영상 길이 (시간표가 앞부분만 덮는지 보려고, 모르면 0)
 func analyzeMarks(id string, dur float64) ([]Mark, float64, error) {
-	stale := segOK() && silStale(id) // 예전 방식으로 나눈 곡 → 새 방식으로 다시 (PC)
+	return analyzeMarksForce(id, dur, false)
+}
+
+func analyzeMarksForce(id string, dur float64, force bool) ([]Mark, float64, error) {
+	stale := force || (segOK() && silStale(id)) // 예전 방식으로 나눈 곡 → 새 방식으로 다시 (PC)
 	if m, ok := marksGet(id); ok && marksComplete(id, m, dur) && !stale {
 		return m, 0, nil
 	}
@@ -687,8 +691,14 @@ func registerSilence(mux *http.ServeMux) {
 			return
 		}
 		want, _ := strconv.ParseFloat(r.URL.Query().Get("dur"), 64)
+		force := r.URL.Query().Get("force") == "1" // 다시 찾기 (TubeDeck 메뉴·곡 목록) — 아는 구간이 있어도 처음부터
 		if !segOK() {
 			m, ok := marksGet(id)
+			if force {
+				ok = false
+				os.Remove(silenceFile(id))
+				os.Remove(featFile(id))
+			}
 			if v := markVer(m); ok && v >= 2 && v < silenceVerPhone { // 폰이 v2(곡 사이를 많이 놓침)로 나눈 것 → 앱이 다시 재게
 				ok = false
 				logf("곡 구간 %s: v%d 로 나눈 것이라 다시 잼", id, v)
@@ -706,7 +716,11 @@ func registerSilence(mux *http.ServeMux) {
 			writeJSON(w, map[string]any{"marks": m, "points": []float64{}, "need": "levels", "ft": featFile(id)}) // ft: 앱이 음악 특징도 재서 남길 곳 (v4)
 			return
 		}
-		m, dur, err := analyzeMarks(id, want)
+		if force { // 저장한 결과는 버리고 남긴 크기·특징(없으면 소리)으로 다시, 예전 곡 중 새 경계에 안 붙는 것은 버림
+			os.Remove(silenceFile(id))
+			marksDoneDel(id)
+		}
+		m, dur, err := analyzeMarksForce(id, want, force)
 		if err == nil && hasUntitled(m) && titleRecheckDue(id) { // 빈 곡이 있으면 하루 한 번 제목 다시 보기
 			go titleRecheck(id, want)
 		}

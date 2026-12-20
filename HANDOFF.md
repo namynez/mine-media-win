@@ -47,9 +47,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.103 (폰도 곡 사이 찾기 v4) · PC 리모컨 1.2.4 · 트레이 1.1.11
-- TubeDeck 안드로이드 1.5.25 (139) · MineMusic 안드로이드 1.0.70 (71) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.41 (43) · MineMusic 1.0.48 (50)
+- PC 묶음 2.1.104 (이전 단추·구간 다시 찾기) · PC 리모컨 1.2.4 · 트레이 1.1.11
+- TubeDeck 안드로이드 1.5.26 (140) · MineMusic 안드로이드 1.0.71 (72) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.42 (44) · MineMusic 1.0.49 (51)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -84,6 +84,11 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 14시 이전 단추·구간 다시 찾기 (PC 2.1.104 · 안드로이드 TD 1.5.26·MM 1.0.71 · 아이폰 TD 1.0.42·MM 1.0.49) — 사용자: "다음곡 이전곡이 있는데도 컨트롤이 비활성화 되어 있다. 그리고 구간분석 다시하기도 있었으면"
+- TubeDeck updPrev: 이전 영상이 없으면 이전 단추를 흐리게('dis') 하던 것에 구간·챕터(stepMarks ≥2)도 '있음'으로. 구간이 바뀔 때도 updPrev.
+- 다시 찾기: TubeDeck 메뉴 '구간 다시 찾기 · 처음부터 다시/새 방식으로'(구간이 있을 때 늘) → POST /api/segments?force=1 → PC 는 MineMusic /api/silence?force=1, 폰은 다시 받기. MineMusic 곡 목록 머리줄 [구간 다시 찾기](.gapRedo, loadGaps(s,res,t,true)).
+  - 엔진 force: sil.json·다 찾음 표시 지우고 analyzeMarksForce(stale 처럼, gapMarksFresh 로 새 경계에 안 붙는 예전 곡은 버림). PC 는 남긴 .lv·.ft 로 빨리, 폰은 .ft 도 지워 앱이 다시 잼.
 
 ## 2026-12-20 13시 폰도 곡 사이 찾기 v4 (PC 2.1.103 · 안드로이드 TD 1.5.25·MM 1.0.70 · 아이폰 TD 1.0.41·MM 1.0.48) — 사용자: "같은 방식으로 맞추자"
 - 앱이 소리를 풀어 크기를 잴 때 음악 특징도 같이 재서 엔진이 알려 준 파일(seg/<id>.ft, PC 와 같은 36바이트 형식)로 남김 → 엔진 마지막 계산(/api/silence/levels · TubeDeck /api/segments/levels)이 loadFeat 로 findSongGapsM (V 4). 임시(partial) 구간은 크기만.

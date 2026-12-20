@@ -125,7 +125,7 @@ func mmKnownMarksOld(id string) ([]segMark, bool) {
 	return r.Marks, r.Old
 }
 
-func segStartPC(id string, dur float64) *segJob {
+func segStartPC(id string, dur float64, force bool) *segJob {
 	j := &segJob{state: "working", msg: "MineMusic 으로 분석 준비 중…", dur: dur, at: time.Now()}
 	ctx, cancel := context.WithCancel(context.Background())
 	j.cancel = cancel
@@ -153,7 +153,11 @@ func segStartPC(id string, dur float64) *segJob {
 			Error string
 		}
 		// MineMusic 이 소리를 다 받고(긴 영상은 몇 분) 분석할 때까지
-		err := mmGetJSONCtx(ctx, "/api/silence?id="+url.QueryEscape(id)+"&dur="+strconv.Itoa(int(dur)), 45*time.Minute, &r)
+		q := "/api/silence?id=" + url.QueryEscape(id) + "&dur=" + strconv.Itoa(int(dur))
+		if force {
+			q += "&force=1"
+		}
+		err := mmGetJSONCtx(ctx, q, 45*time.Minute, &r)
 		if err != nil {
 			set("error", "구간 분석 실패: "+err.Error(), nil)
 			logf("구간 분석 %s: %v", id, err)
@@ -218,11 +222,12 @@ func registerSegments(mux *http.ServeMux) {
 				writeJSON(w, v.(*segJob).view())
 				return
 			}
+			force := r.URL.Query().Get("force") == "1" // 다시 찾기: 아는 구간이 있어도 처음부터
 			var j *segJob
 			if onAndroid {
 				j = segStartPhone(id, dur)
 			} else {
-				j = segStartPC(id, dur)
+				j = segStartPC(id, dur, force)
 			}
 			if j == nil {
 				writeErr(w, 501, errors.New("이 기기에서는 구간 분석을 할 수 없어요"))

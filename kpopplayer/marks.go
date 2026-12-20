@@ -65,6 +65,17 @@ func marksDonePut(id string, dur float64) {
 	}
 }
 
+// 다시 찾기: '다 찾음' 표시를 지움
+func marksDoneDel(id string) {
+	marksMu.Lock()
+	defer marksMu.Unlock()
+	d := marksDoneLocked()
+	delete(d, id)
+	if b, err := json.Marshal(d); err == nil {
+		os.WriteFile(marksDonePath(), b, 0644)
+	}
+}
+
 func lastMarkT(m []Mark) float64 {
 	if len(m) == 0 {
 		return 0
