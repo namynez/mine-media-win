@@ -281,8 +281,22 @@ def voice_model(name):
     return None
 
 
-def load_tts_ft(ckpt):
-    """학습시킨 XTTS (GPT 부분을 다시 학습한 체크포인트) — 나머지는 기본 모델 파일"""
+def load_tts_ft(ckpt, fmt=None):
+    """학습시킨 XTTS (GPT 부분을 다시 학습한 체크포인트) — 나머지는 기본 모델 파일
+    fmt "gpt16": GPT 부분만 fp16 으로 담은 파일 (mine-data 에서 받은 것) → 기본 XTTS 를 올리고 GPT 만 덮어씀"""
+    if fmt == "gpt16":
+        import torch
+        T = load_tts()
+        sd = torch.load(ckpt, map_location="cpu", weights_only=True)
+        if isinstance(sd, dict) and "model" in sd and isinstance(sd["model"], dict):
+            sd = sd["model"]
+        sd = {(k[4:] if k.startswith("gpt.") and k[4:].split(".")[0] in ("conditioning_encoder", "text_embedding", "mel_head") else k): v.float() for k, v in sd.items()}
+        with torch.no_grad():
+            r = T["m"].gpt.load_state_dict(sd, strict=False)
+        log("학습 목소리 GPT 덮어쓰기", os.path.basename(ckpt), "맞음", len(sd) - len(r.unexpected_keys), "빠짐", len(r.missing_keys), "남음", len(r.unexpected_keys))
+        if len(r.unexpected_keys) > len(sd) // 2:
+            raise RuntimeError("학습 목소리 파일이 이 XTTS 와 맞지 않습니다")
+        return T
     patch_xtts()
     from TTS.tts.configs.xtts_config import XttsConfig
     from TTS.tts.models.xtts import Xtts
@@ -295,6 +309,92 @@ def load_tts_ft(ckpt):
     dev = pick_dev()
     m.to(dev)
     return {"m": m, "dev": dev, "lat": {}}
+
+
+# ---- 학습시킨 목소리 받기 (GitHub namynez/mine-data, 공개) ----
+MINE_DATA = os.environ.get("MINEMEDIA_DATA_URL", "https://raw.githubusercontent.com/namynez/mine-data/main/")
+_VCAT = {"at": 0, "list": []}
+_VFETCH = threading.Lock()
+
+
+def voice_catalog():
+    """받을 수 있는 목소리 [{id, name, path}] (10분 동안 기억, 못 받으면 빈 목록)"""
+    if time.time() - _VCAT["at"] < 600:
+        return _VCAT["list"]
+    try:
+        req = urllib.request.Request(MINE_DATA + "voices.json", headers={"User-Agent": "MineMedia"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            _VCAT["list"] = json.load(r).get("voices") or []
+    except Exception as e:
+        log("목소리 목록 받기 실패", repr(e))
+    _VCAT["at"] = time.time()
+    return _VCAT["list"]
+
+
+def voice_catalog_id(name):
+    for v in voice_catalog():
+        if name in (v.get("name"), v.get("id")):
+            return v.get("id")
+    return None
+
+
+def _sha256(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 22), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def voice_fetch(vid, j=None):
+    """학습 목소리를 받아 voices 폴더에: <이름>.pth(조각을 합침, sha256 확인) · <이름>.wav(기준 녹음) · <이름>.json → 이름"""
+    with _VFETCH:
+        cat = next((v for v in voice_catalog() if vid in (v.get("id"), v.get("name"))), None)
+        if not cat:
+            raise RuntimeError("받을 수 있는 목소리가 아닙니다: %s" % vid)
+        name = safe_name(cat["name"])
+        if voice_model(name):
+            return name
+        base = MINE_DATA + os.path.dirname(cat["path"]) + "/"
+        req = urllib.request.Request(MINE_DATA + cat["path"], headers={"User-Agent": "MineMedia"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            meta = json.load(r)
+        ck = meta["checkpoint"]
+        work = os.path.join(VOICES, ".dl_" + safe_name(cat["id"]))
+        os.makedirs(work, exist_ok=True)
+        parts, total = ck.get("parts") or [{"name": ck["file"], "size": ck["size"], "sha256": ck["sha256"]}], max(1, ck["size"])
+        done = 0
+        for i, pt in enumerate(parts):
+            dst = os.path.join(work, pt["name"])
+            if not (os.path.exists(dst) and os.path.getsize(dst) == pt["size"] and _sha256(dst) == pt["sha256"]):
+                if os.path.exists(dst):
+                    os.remove(dst)
+                if j is not None:
+                    check_cancel(j)
+                    prog(j, 0.02 + 0.9 * done / total, "목소리 '%s' 받는 중 %d/%d (약 %dMB)" % (cat["name"], i + 1, len(parts), total >> 20))
+                download(base + pt["name"], dst)
+                if _sha256(dst) != pt["sha256"]:
+                    os.remove(dst)
+                    raise RuntimeError("받은 조각이 깨졌습니다 (%s) — 다시 해 주세요" % pt["name"])
+            done += pt["size"]
+        out = os.path.join(VOICES, name + ".pth")
+        with open(out + ".tmp", "wb") as f:
+            for pt in parts:
+                with open(os.path.join(work, pt["name"]), "rb") as g:
+                    shutil.copyfileobj(g, f, 1 << 22)
+        if _sha256(out + ".tmp") != ck["sha256"]:
+            os.remove(out + ".tmp")
+            raise RuntimeError("합친 목소리 파일이 맞지 않습니다 — 다시 해 주세요")
+        os.replace(out + ".tmp", out)
+        rf = meta.get("ref") or {}
+        if rf.get("file"):
+            wav = os.path.join(VOICES, name + ".wav")
+            download(base + rf["file"], wav)
+        json.dump({"name": cat["name"], "checkpoint": name + ".pth", "format": meta.get("format"), "engine": meta.get("engine"),
+                   "about": meta.get("about"), "source": base}, open(os.path.join(VOICES, name + ".json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        shutil.rmtree(work, ignore_errors=True)
+        log("학습 목소리 받음", name, ck["size"] >> 20, "MB")
+        return name
 
 
 def builtin_voices(T):
@@ -312,7 +412,9 @@ def voice_list():
     T = get_model("tts", load_tts, heavy=False)
     b = builtin_voices(T)
     trained = sorted(f[:-5] for f in os.listdir(VOICES) if f.endswith(".json"))
-    return {"mine": mine, "trained": trained, "builtin": b, "default": next((v for v in DEFAULT_VOICES if v in b), b[0] if b else "")}
+    mine = [x for x in mine if x not in trained]
+    fetch = [v.get("name") for v in voice_catalog() if safe_name(v.get("name")) not in trained]
+    return {"mine": mine, "trained": trained, "fetchable": fetch, "builtin": b, "default": next((v for v in DEFAULT_VOICES if v in b), b[0] if b else "")}
 
 
 def voice_latents(T, name):
@@ -345,6 +447,9 @@ def tts_say(text, voice=None, lang="ko", speed=1.0):
     if lang not in XTTS_LANGS:
         raise RuntimeError("이 언어는 음성으로 읽을 수 없습니다: %s" % lang)
     vm = voice_model(voice)
+    if not vm and voice and not FAKE and voice_catalog_id(voice):  # 받을 수 있는 학습 목소리인데 아직 없음 → 받음
+        voice_fetch(voice_catalog_id(voice))
+        vm = voice_model(voice)
     key = hashlib.sha1(("%s|%s|%s|%.2f|%s" % (text, voice, lang, speed, vm and os.path.getmtime(vm["checkpoint"]))).encode("utf-8")).hexdigest()[:20]
     out = os.path.join(TTS_DIR, key + ".wav")
     if os.path.exists(out):
@@ -356,7 +461,7 @@ def tts_say(text, voice=None, lang="ko", speed=1.0):
     else:
         import torch
         if vm:  # 학습시킨 목소리: 그 모델로
-            T = get_model("tts@" + safe_name(voice), lambda: load_tts_ft(vm["checkpoint"]), heavy=False)
+            T = get_model("tts@" + safe_name(voice), lambda: load_tts_ft(vm["checkpoint"], vm.get("format")), heavy=False)
         else:
             T = get_model("tts", load_tts, heavy=False)
         parts = []
@@ -1857,6 +1962,9 @@ def task_tts(j, a):
 
 def task_voice(j, a):
     act = a.get("action") or "list"
+    if act == "fetch":  # 학습 목소리 받기 (트레이 음성 명령이 기본 목소리를 미리 받음)
+        name = voice_fetch(a.get("id") or a.get("name") or "8523", j)
+        return {"name": name, "trained": True}
     if act == "add":
         r = voice_add(a.get("name"), a.get("path"), float(a.get("start") or 0), float(a.get("length") or 40))
         prog(j, 0.5, "목소리 시험 중")
@@ -1925,6 +2033,15 @@ def voice_asr(h, q, raw):
         return h.send(500, {"error": friendly(e)})
 
 
+def voice_say(q, b):
+    """트레이 음성 명령의 대답 읽기: {text, voice} → {path} (일감 줄을 거치지 않음, 같은 글은 다시 만들지 않음)"""
+    t0 = time.time()
+    p = tts_say(b.get("text") or "", b.get("voice") or None, b.get("lang") or "ko", float(b.get("speed") or 1.0))
+    log("음성 명령 대답", round(time.time() - t0, 2), "초:", (b.get("text") or "")[:40])
+    return 200, {"path": p}
+
+
+POST_ROUTES.update({"/voice/say": voice_say})
 RAW_ROUTES.update({"/live/push": live_push, "/tts": tts_file, "/voice/asr": voice_asr})
 
 
