@@ -495,6 +495,7 @@ type flyModel struct {
 	aiHas  bool // MineMediaMCP 가 깔려 있음
 	aiUp   bool // AI 도우미 켜짐
 	aiMini bool // 일할 때 작은 창
+	voice  bool // 음성 명령 단축키
 }
 
 type flyout struct {
@@ -922,6 +923,8 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 	}
 	miniY := y + headH
 	headH += dp(36)
+	voiceY := y + headH
+	headH += dp(36)
 	recBY := y + headH
 	headH += dp(42)
 	workY := y + headH
@@ -973,6 +976,19 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 			sw := rectf{x + dp(14), miniY + (dp(34)-dp(20))/2, dp(40), dp(20)}
 			c.toggle(t, sw, f.m.aiMini, hov, sc)
 			c.te.text(c, "일할 때 작은 창으로 보기", 12.5*sc, 400, t.text, rectf{sw.X + sw.W + dp(10), miniY, w - dp(80), dp(34)}, 0)
+		}
+		{
+			mr := rectf{x + dp(8), voiceY, w - dp(16), dp(34)}
+			hov, prs := f.on("voice")
+			if prs {
+				c.rr(mr, dp(5), t.press)
+			}
+			sw := rectf{x + dp(14), voiceY + (dp(34)-dp(20))/2, dp(40), dp(20)}
+			c.toggle(t, sw, f.m.voice, hov, sc)
+			c.te.text(c, "음성 명령 · "+voiceKeyName, 12.5*sc, 400, t.text, rectf{sw.X + sw.W + dp(10), voiceY, w - dp(190), dp(34)}, 0)
+			br := rectf{x + w - dp(110), voiceY + dp(5), dp(96), dp(24)}
+			hov2, prs2 := f.on("voicecfg")
+			c.button(t, br, "이름 정하기…", false, hov2, prs2, sc*0.85)
 		}
 		{
 			hov, prs := f.on("recbox")
@@ -1029,6 +1045,8 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 	f.addHit(card, "aiprog", true)
 	f.addHit(rectf{x + dp(14), recBY, w - dp(28), dp(34)}, "recbox", true)
 	f.addHit(rectf{x + dp(8), miniY, w - dp(16), dp(34)}, "aimini", true)
+	f.addHit(rectf{x + dp(8), voiceY, w - dp(16), dp(34)}, "voice", true)
+	f.addHit(rectf{x + w - dp(110), voiceY + dp(5), dp(96), dp(24)}, "voicecfg", true)
 	for _, r := range stopHits {
 		f.addHit(r, "stop:songid", true)
 	}

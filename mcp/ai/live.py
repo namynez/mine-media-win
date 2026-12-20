@@ -1911,7 +1911,21 @@ TASKS.update({"live_tail": task_live_tail, "tts": task_tts, "voice": task_voice,
 GET_ROUTES.update({"/watch/list": watch_list, "/watch/events": watch_events, "/watch/transcript": watch_transcript, "/watch/frame": watch_frame,
                    "/live/pull": live_pull, "/live/list": live_list})
 POST_ROUTES.update({"/watch/start": watch_start, "/watch/stop": watch_stop, "/watch/speed": watch_speed, "/live/start": live_start, "/live/stop": live_stop})
-RAW_ROUTES.update({"/live/push": live_push, "/tts": tts_file})
+def voice_asr(h, q, raw):
+    """트레이 음성 명령: 마이크로 받은 말(16kHz 모노 16비트 PCM 그대로) → 글. 일감 줄을 거치지 않음 (다른 일이 돌아도 바로)"""
+    import numpy as np
+    try:
+        a = np.frombuffer(raw[: len(raw) // 2 * 2], dtype="<i2").astype(np.float32) / 32768.0
+        t0 = time.time()
+        text = asr_live(a, q.get("lang") or "ko") if len(a) >= 8000 else ""
+        log("음성 명령 받아 적기", round(len(a) / 16000, 1), "초 →", round(time.time() - t0, 2), "초:", text)
+        return h.send(200, {"text": text})
+    except Exception as e:
+        log("음성 명령 받아 적기 실패", repr(e), traceback.format_exc())
+        return h.send(500, {"error": friendly(e)})
+
+
+RAW_ROUTES.update({"/live/push": live_push, "/tts": tts_file, "/voice/asr": voice_asr})
 
 
 def _warm_llm():

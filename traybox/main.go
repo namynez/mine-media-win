@@ -28,7 +28,7 @@ import (
 
 const (
 	appName    = "MineMediaTray"
-	appVersion = "1.1.11"
+	appVersion = "1.2.0"
 	hostAddr   = "127.0.0.1:37890"
 	trayHeader = "X-MineMedia-Tray"
 )
@@ -92,6 +92,7 @@ var cfg struct {
 	sync.Mutex
 	Stay   bool  `json:"stay"`              // 모두 꺼도 트레이에 남기기 (Windows 시작할 때 켜기)
 	AIMini *bool `json:"ai_mini,omitempty"` // AI 가 일할 때 작은 창(항상 위)으로 보이기 (기본 켬)
+	Voice  *bool `json:"voice,omitempty"`   // 음성 명령 단축키 (기본 켬)
 }
 
 func aiMiniOn() bool {
@@ -123,9 +124,12 @@ func loadCfg() (first bool) {
 
 func saveCfg() {
 	cfg.Lock()
+	// (1.1.11 까지는 stay 만 저장해서 '작은 창으로 보기'를 꺼도 다시 켜면 켜져 있었음)
 	b, _ := json.MarshalIndent(struct {
-		Stay bool `json:"stay"`
-	}{cfg.Stay}, "", "  ")
+		Stay   bool  `json:"stay"`
+		AIMini *bool `json:"ai_mini,omitempty"`
+		Voice  *bool `json:"voice,omitempty"`
+	}{cfg.Stay, cfg.AIMini, cfg.Voice}, "", "  ")
 	cfg.Unlock()
 	os.WriteFile(cfgPath(), b, 0644)
 }

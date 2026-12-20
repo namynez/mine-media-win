@@ -47,7 +47,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.114 · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) (영상 곡 저장 상태) · PC 리모컨 1.2.4 · 트레이 1.1.11
+- PC 묶음 2.1.115 · 트레이 1.2.0 (음성 명령 1단계) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
 - TubeDeck 안드로이드 1.5.28 (142) · MineMusic 안드로이드 1.0.74 (75) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.44 (46) · MineMusic 1.0.52 (54)
 
@@ -84,6 +84,15 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 19시 반 음성 명령 1단계 (PC 2.1.115 · 트레이 1.2.0) — 사용자: "윈도우 시작할 때 실행해서 사용자 요청을 기다리다가 … 어떤 프로그램을 실행해 줘 또는 어떤 음악 들려줘 … claude 실행해서 요청사항 전달" → "해보자"
+- 정한 방향: 정해진 명령은 PC 가 바로(Claude 없이, 사용량 없음), 모르는 말만 2단계에서 Claude Code(`claude -p`, MineMedia MCP 연결)로. 부르는 이름(openWakeWord 등)도 2단계. 1단계는 단축키.
+- 트레이 voice.go: Ctrl+Alt+Space(RegisterHotKey, 트레이 창 '음성 명령' 켜고 끄기, 기본 켬) → winmm waveIn 16kHz 모노(voice_windows.go micListen: 0.1초마다 크기, 잡음 바닥×3·350 넘으면 말, 0.9초 조용하면 끝, 다시 누르면 바로 끝, 7초 말 없음·15초 최대) → AI 도우미 POST /voice/asr (live.py voice_asr: 날 PCM → asr_live(ko), 일감 줄을 거치지 않음, 옛 판 도우미면 404 → /quit 후 다시 켬) → parseVoice.
+- 명령: 다음/이전 곡·멈춰·다시 틀어·소리 키워/줄여·볼륨 N / "○○ 틀어 줘"(가수 이름과 같으면 /api/artist 인기곡, 아니면 /api/search 곡들) · 차트(top100) · "○○ 리스트 틀어 줘"(/api/lists 이름) — MineMusic 은 /api/mcp/ui/call(load·player), 꺼져 있으면 --mcp 로 켜고 open:true. 밤 확인 없음(사용자가 직접 말함).
+  "○○ 열어/켜/실행해 줘": 내 이름표(%LOCALAPPDATA%\MineMediaTray\voice.json aliases, 트레이 '이름 정하기…'가 메모장으로 엶) → MineMedia 앱 → 기본 이름(메모장·계산기·탐색기·설정·다운로드 폴더·크롬·엑셀·한글 등, ShellExecute) → 시작 메뉴(PowerShell Get-StartApps, 10분 캐시, shell:AppsFolder\AppID).
+- 작은 창(voice_ui.go): 화면 아래 가운데, 듣는 중(크기 막대)·알아듣는 중(3초 넘으면 '처음엔 모델 준비')·결과 4초. 누르면 취소/닫기.
+- 고친 것: 트레이 saveCfg 가 stay 만 저장해 '작은 창으로 보기' 끔이 다시 켜면 풀리던 것. aiEnsureUp 동시에 두 번 켜지 않게.
+- 시험: voice_test.go(말 → 명령 30가지), 도우미 FAKE 로 /voice/asr. 실제 마이크·Whisper 한국어 인식·명령 정확도는 PC 에서 확인 필요.
 
 ## 2026-12-20 17시 반 영상 곡이 저장돼 있는데 '저장 중' (PC 2.1.114 · MM 안드로이드 1.0.76 · 아이폰 1.0.54)
 - offlineStatus 가 검색 기록(cachedResolve)만 봐서, 검색 기록이 없는 영상 곡(Vid)은 저장돼 있어도 ready 가 아님 → 보관 작업 중 'busy', 리스트 머리 'n/m (저장 중…)', 보관 작업이 돌 때마다 다시 처리. Vid 면 findAudioFile(Vid) 로 바로 ready.

@@ -155,6 +155,9 @@ func wndProc(hwnd, msg, wp, lp uintptr) uintptr {
 	if aiWndMsg(uint32(msg)) {
 		return 0
 	}
+	if voiceWndMsg(hwnd, uint32(msg), wp) {
+		return 0
+	}
 	switch uint32(msg) {
 	case wmTray:
 		switch uint32(lp) & 0xFFFF {
@@ -245,6 +248,7 @@ func guiRun() {
 		r, _, e = pShellNotify.Call(nimAdd, uintptr(unsafe.Pointer(&n)))
 	}
 	logf("트레이 아이콘: %d %v", r, e)
+	voiceHotkeyApply(hwnd)
 	var msg winMsg
 	for {
 		r, _, _ := pGetMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)

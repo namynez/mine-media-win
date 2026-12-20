@@ -71,7 +71,11 @@ func recSet(f func(s *recState)) {
 }
 
 // AI 도우미를 켬 (꺼져 있으면 MineMediaMCP.exe --ai-serve), 최대 40초 기다림
+var aiUpMu sync.Mutex // 두 곳에서 같이 켜지 않게 (음성 명령은 듣는 동안 미리 켬)
+
 func aiEnsureUp() error {
+	aiUpMu.Lock()
+	defer aiUpMu.Unlock()
 	if aiHelperUp() {
 		return nil
 	}
