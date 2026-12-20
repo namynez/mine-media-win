@@ -1930,7 +1930,7 @@ async function refreshTitles(s, t, cur){
     keep.forEach(x => src.appendChild(x));
   }
   markChecking(cur);
-  box.scrollTop = top; trackShown = -2; showTrackTitle(lyrIdx);
+  box.scrollTop = top; syncLyrics(true); trackShown = -2; showTrackTitle(lyrIdx);   // 멈춰 있어도 지금 곡 제목으로 (목록이 바뀌면 1번 곡 제목이 남던 것)
 }
 // 지금 확인 중인 곡 표시
 function markChecking(cur){

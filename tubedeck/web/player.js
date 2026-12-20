@@ -123,7 +123,7 @@ class Player {
     this.stop();
     this.ab = null; this.forceOnline = false; if (this.recMark) this.recCancel(true);
     { const sb = this.$('.statsBox'); if (sb && sb.classList.contains('on')) this.toggleStats(); } // 새 영상을 열면 재생 정보는 닫음
-    this.meta = meta; this.info = null; this.lv = {}; this.forceDash = false; this.audLang = null; this.noTvn = false; this.sb = null; this._sbPre = null; this.chapters = []; this.sponsor = []; this.skipped = new Set(); this.segs = []; this.segSt = null; this.segOverlay && this.el && this.segOverlay(null); clearTimeout(this.segT);
+    this.meta = meta; this.info = null; this.lv = {}; this.forceDash = false; this.audLang = null; this.noTvn = false; this.sb = null; this._sbPre = null; this.chapters = []; this.sponsor = []; this.skipped = new Set(); this.segs = []; this.segSt = null; this._segRe = 0; this.segOverlay && this.el && this.segOverlay(null); clearTimeout(this.segT);
     if (this.netHolding) { this.netHolding = false; clearTimeout(this.netHoldT); this.$('.toastIn').classList.remove('on'); }
     this.loadSeq = (this.loadSeq || 0) + 1; const seq = this.loadSeq;
     // 재생 정보: 시작에 걸린 시간 (정보 받기 · 첫 화면)
@@ -1099,7 +1099,7 @@ class Player {
   }
   async segPeek() {
     const id = this.info.id;
-    try { const r = await API.get('/api/segments?id=' + id, { timeout: 8000 }); if (this.info && this.info.id === id) { this.segApply(r); if (r.state === 'working' || r.state === 'levels') this.segPoll(id); } } catch (e) { }
+    try { const r = await API.get('/api/segments?id=' + id, { timeout: 8000 }); if (this.info && this.info.id === id) { this.segApply(r); if (r.state === 'working' || r.state === 'levels') this.segPoll(id); else if (r.state === 'done' && this.segs.some(m => !m.title)) this.segPoll(id, true); } } catch (e) { }   // 다 나눈 영상도 AI 가 찾는 제목을 받아 옴
     if (this.info && this.info.id === id) this.sidPeek();
   }
   async segStop() {
@@ -1131,8 +1131,8 @@ class Player {
       if (r.state === 'error' && (was === 'working' || was === 'levels')) return toast(r.msg || '구간 분석에 실패했어요', { err: true });
       if (r.state === 'done') this.sidPeek();
       if (r.state === 'done' && (was === 'working' || was === 'levels')) toast(this.segs.length >= 2 ? '구간 ' + this.segs.length + '곡을 찾았어요 · 다음/이전 단추가 구간으로 움직여요' : (r.msg || '곡 사이를 찾지 못했어요'));
-      // 제목 없는 곡이 있으면 한동안 30초마다 다시 (MineMusic AI 가 찾는 대로)
-      if (this.segs.some(m => !m.title) && (this._segRe = (this._segRe || 0) + 1) < 40) this.segT = setTimeout(() => this.segPoll(id, true), 26000);
+      // 제목 없는 곡이 있으면 30초마다 다시 (MineMusic AI 가 찾는 대로 재생 창 제목에) — 영상마다 새로 세고, 긴 목록도 끝까지(약 4시간)
+      if (this.segs.some(m => !m.title) && (this._segRe = (this._segRe || 0) + 1) < 500) this.segT = setTimeout(() => this.segPoll(id, true), 26000);
     }, quiet ? 4000 : 4000);
   }
   // PC: MineMusic 엔진의 AI 곡 이름 찾기 상태 (구간 분석 뒤 저절로) → 메뉴·영상 위 표시
