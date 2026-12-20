@@ -57,6 +57,9 @@ var voiceKeyFallback = []string{"Ctrl+Alt+M", "Ctrl+Alt+J", "Ctrl+Alt+K", "Ctrl+
 // 내 이름표: %LOCALAPPDATA%\MineMediaTray\voice.json  {"hotkey": "Ctrl+Alt+M", "aliases": {"작업 폴더": "D:\\Work"}}
 type voiceUserCfg struct {
 	Hotkey  string            `json:"hotkey,omitempty"`
+	Voice   string            `json:"voice,omitempty"`  // 대답 읽는 목소리 (기본 "8523 학습", AI 도우미 tts 목소리 이름)
+	Region  string            `json:"region,omitempty"` // 날씨 기본 지역 (예: "서울", "수원")
+	Speak   *bool             `json:"speak,omitempty"`  // 대답·오류를 목소리로 (기본 켬, 음악 틀기 같은 것은 읽지 않음)
 	Aliases map[string]string `json:"aliases"`
 	Note    string            `json:"설명,omitempty"`
 }
@@ -173,7 +176,7 @@ func voiceUser() voiceUserCfg {
 	b, err := os.ReadFile(voiceCfgPath())
 	if err != nil {
 		c = voiceUserCfg{Aliases: map[string]string{},
-			Note: "hotkey: 음성 명령 단축키 (예: Ctrl+Alt+M, Ctrl+Shift+F9). aliases: \"부르는 이름\": \"열 것\" — 프로그램(exe)·폴더·파일·웹 주소. 예: \"작업 폴더\": \"D:\\\\Work\", \"메일\": \"https://mail.google.com\". 고친 뒤 저장하면 바로 씀."}
+			Note: "hotkey: 음성 명령 단축키 (예: Ctrl+Alt+M, Ctrl+Shift+F9). region: 날씨 기본 지역 (예: 서울). voice: 대답 목소리 (기본 8523 학습). speak: false 면 읽지 않음. aliases: \"부르는 이름\": \"열 것\" — 프로그램(exe)·폴더·파일·웹 주소. 예: \"작업 폴더\": \"D:\\\\Work\", \"메일\": \"https://mail.google.com\". 고친 뒤 저장하면 바로 씀."}
 		bb, _ := json.MarshalIndent(c, "", "  ")
 		os.WriteFile(voiceCfgPath(), bb, 0644)
 		return c
@@ -328,15 +331,18 @@ func voiceRun(gen int, stop chan struct{}) {
 	vst.Unlock()
 	if text == "" {
 		finish("error", "무슨 말인지 알아듣지 못했어요")
+		voiceSpeak("무슨 말인지 알아듣지 못했어요.")
 		return
 	}
-	msg, err := voiceDo(text)
+	msg, say, err := voiceDo(text)
 	logf("음성 명령 %q → %s %v", text, msg, err)
 	if err != nil {
 		finish("error", err.Error())
+		voiceSpeak(voiceSpokenErr(err.Error()))
 		return
 	}
 	finish("done", msg)
+	voiceSpeak(say)
 }
 
 // ---------- 받아 적기 (AI 도우미) ----------
@@ -471,6 +477,30 @@ func parseVoice(text string) voiceCmd {
 	if hasAny(c, "다시틀어", "계속틀어", "다시재생", "계속재생", "이어서틀어", "이어서재생") || c == "재생" || c == "재생해" || c == "재생해줘" || c == "틀어" || c == "틀어줘" {
 		return voiceCmd{Kind: "play"}
 	}
+	// 날씨: "오늘 날씨 알려 줘", "내일 부산 날씨 어때", "주말 날씨"
+	if strings.Contains(c, "날씨") {
+		day := 0
+		switch {
+		case strings.Contains(c, "모레"):
+			day = 2
+		case strings.Contains(c, "내일"):
+			day = 1
+		}
+		place := t
+		if i := strings.Index(place, "날씨"); i >= 0 {
+			place = place[:i]
+		}
+		var keep []string
+		for _, w := range strings.Fields(place) {
+			w = strings.TrimSuffix(strings.TrimSuffix(w, "의"), "은")
+			switch w {
+			case "오늘", "내일", "모레", "지금", "현재", "좀", "마인아", "저기", "오늘의", "이번":
+				continue
+			}
+			keep = append(keep, w)
+		}
+		return voiceCmd{Kind: "weather", Arg: strings.Join(keep, " "), N: day}
+	}
 	// 2) 음악 틀기
 	if m := rePlayTail.FindString(c); m != "" {
 		q := cutTail(t, len([]rune(m)))
@@ -530,27 +560,29 @@ func voiceStripOpen(s string) string {
 
 // ---------- 명령 처리 ----------
 
-func voiceDo(text string) (string, error) {
+// 화면에 보일 말, 목소리로 읽을 말 (""이면 읽지 않음: 음악을 틀거나 창을 여는 것은 그 자체가 대답)
+func voiceDo(text string) (string, string, error) {
 	c := parseVoice(text)
+	quiet := func(m string, err error) (string, string, error) { return m, "", err }
 	switch c.Kind {
 	case "next", "prev", "pause", "play":
 		names := map[string]string{"next": "다음 곡으로 넘겼어요", "prev": "이전 곡으로 갔어요", "pause": "멈췄어요", "play": "다시 틀어요"}
 		if c.Kind == "play" && !mmUp() {
-			return voicePlayChart()
+			return quiet(voicePlayChart())
 		}
 		if _, err := mmPlayer(c.Kind, nil); err != nil {
 			if c.Kind == "play" { // 창이 닫혀 틀던 곡이 없음 → 차트
-				return voicePlayChart()
+				return quiet(voicePlayChart())
 			}
-			return "", err
+			return "", "", err
 		}
-		return names[c.Kind], nil
+		return names[c.Kind], "", nil
 	case "volup", "voldown", "volset":
 		v := c.N
 		if c.Kind != "volset" {
 			st, err := mmPlayer("state", nil)
 			if err != nil {
-				return "", err
+				return "", "", err
 			}
 			cur, _ := st["volume"].(float64)
 			d := 10.0
@@ -560,19 +592,73 @@ func voiceDo(text string) (string, error) {
 			v = int(max(0, min(100, cur+d)))
 		}
 		if _, err := mmPlayer("volume", v); err != nil {
-			return "", err
+			return "", "", err
 		}
-		return fmt.Sprintf("소리 %d", v), nil
+		return fmt.Sprintf("소리 %d", v), "", nil
 	case "chart":
-		return voicePlayChart()
+		return quiet(voicePlayChart())
 	case "list":
-		return voicePlayList(c.Arg)
+		return quiet(voicePlayList(c.Arg))
 	case "music":
-		return voicePlaySearch(c.Arg)
+		return quiet(voicePlaySearch(c.Arg))
 	case "open":
-		return voiceOpen(c.Arg)
+		return quiet(voiceOpen(c.Arg))
+	case "weather":
+		return voiceWeather(c.Arg, c.N)
 	}
-	return "", fmt.Errorf("아직 모르는 명령이에요: \"%s\"", clipR(c.Arg, 40))
+	return "", "", fmt.Errorf("아직 모르는 명령이에요: \"%s\"", clipR(c.Arg, 40))
+}
+
+// 오류 글을 읽기 좋게 (괄호 속 안내는 빼고)
+func voiceSpokenErr(s string) string {
+	if i := strings.Index(s, " ("); i > 0 {
+		s = s[:i]
+	}
+	if strings.HasPrefix(s, "아직 모르는 명령") {
+		return "아직 모르는 명령이에요."
+	}
+	return strings.TrimSuffix(s, ".") + "."
+}
+
+// ---------- 목소리로 읽기 (AI 도우미 /voice/say → wav → 재생) ----------
+
+var speakMu sync.Mutex
+
+func voiceSpeak(text string) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	u := voiceUser()
+	if u.Speak != nil && !*u.Speak {
+		return
+	}
+	voice := u.Voice
+	if voice == "" {
+		voice = "8523 학습"
+	}
+	go func() {
+		speakMu.Lock() // 하나씩 차례로
+		defer speakMu.Unlock()
+		if err := aiEnsureUp(); err != nil {
+			logf("읽기: %v", err)
+			return
+		}
+		b, _ := json.Marshal(map[string]any{"text": text, "voice": voice, "lang": "ko"})
+		resp, err := voiceHTTP.Post("http://127.0.0.1:37891/voice/say", "application/json", bytes.NewReader(b))
+		if err != nil {
+			logf("읽기: %v", err)
+			return
+		}
+		var r struct{ Path, Error string }
+		json.NewDecoder(resp.Body).Decode(&r)
+		resp.Body.Close()
+		if r.Path == "" {
+			logf("읽기 실패 (%d): %s", resp.StatusCode, r.Error)
+			return
+		}
+		playWav(r.Path)
+	}()
 }
 
 // ---------- MineMusic ----------

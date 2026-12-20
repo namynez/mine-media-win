@@ -32,7 +32,14 @@ var (
 	pUnregHotKey   = u32.NewProc("UnregisterHotKey")
 	pShellExecute  = shell32.NewProc("ShellExecuteW")
 	pExpandEnvStrs = k32.NewProc("ExpandEnvironmentStringsW")
+	pPlaySound     = winmm.NewProc("PlaySoundW")
 )
+
+// wav 파일을 끝까지 재생 (부르는 쪽이 기다림 — 대답이 겹치지 않게)
+func playWav(path string) {
+	p, _ := syscall.UTF16PtrFromString(path)
+	pPlaySound.Call(uintptr(unsafe.Pointer(p)), 0, 0x20000|0x2 /*SND_FILENAME|SND_NODEFAULT, 동기*/)
+}
 
 const (
 	wmHotkey   = 0x0312

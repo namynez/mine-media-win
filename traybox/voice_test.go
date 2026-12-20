@@ -33,7 +33,10 @@ func TestParseVoice(t *testing.T) {
 		{"다운로드 폴더 열어", "open", "다운로드 폴더"},
 		{"작업 폴더 좀 열어 줘", "open", "작업 폴더"},
 		{"음악 켜 줘", "play", ""},
-		{"오늘 날씨 어때?", "unknown", "오늘 날씨 어때"},
+		{"오늘 날씨 알려 줘", "weather", ""},
+		{"내일 부산 날씨 어때?", "weather", "부산"},
+		{"서울 강남구 날씨", "weather", "서울 강남구"},
+		{"점심 메뉴 추천해 줘", "unknown", "점심 메뉴 추천해 줘"},
 	}
 	for _, c := range cases {
 		g := parseVoice(c.in)
@@ -72,3 +75,11 @@ func TestParseHotkey(t *testing.T) {
 		t.Error(m, v)
 	}
 }
+
+func TestJosa(t *testing.T) {
+	if josa("서울", "은", "는") != "서울은" || josa("대구", "은", "는") != "대구는" {
+		t.Error(josa("서울", "은", "는"), josa("대구", "은", "는"))
+	}
+}
+
+func voiceCfgDirForTest(t *testing.T) { dataDir = t.TempDir() }

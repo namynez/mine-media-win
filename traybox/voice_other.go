@@ -15,3 +15,5 @@ func micListen(stop <-chan struct{}, lv func(float64)) ([]byte, error) {
 func shellOpen(target string) error { return errors.New("Windows 에서만") }
 
 func listStartApps() []startApp { return nil }
+
+func playWav(path string) {}

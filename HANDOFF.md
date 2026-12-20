@@ -47,7 +47,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.118 (8523 목소리 받아 쓰기) · 트레이 1.2.2 (음성 명령 단축키: 비어 있는 것을 차례로) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
+- PC 묶음 2.1.119 · 트레이 1.2.3 (음성 명령 대답을 8523 목소리로·날씨) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
 - TubeDeck 안드로이드 1.5.28 (142) · MineMusic 안드로이드 1.0.74 (75) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.44 (46) · MineMusic 1.0.52 (54)
 
@@ -84,6 +84,12 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 20시 40분 음성 명령 대답 읽기·날씨 (PC 2.1.119 · 트레이 1.2.3) — 사용자: 목소리 비교(D:\Work\목소리 비교) 뒤 "8523이 좋다"
+- 실제 PC: 8523 받기 841MB 1분 남짓, tts@8523 올리기 7.8초, GPT 덮어쓰기 426개 맞음·남음 0 (빠짐 372 는 gpt_inference 등 같은 무게를 가리키는 이름).
+- voiceSpeak: AI 도우미 /voice/say {text, voice(voice.json "voice", 기본 "8523 학습")} → wav → PlaySoundW(동기, 하나씩). 읽는 것은 날씨·오류·못 알아들음만(음악 틀기·창 열기는 그 자체가 대답). voice.json "speak": false 면 안 읽음.
+- 날씨(weather.go): "오늘/내일/모레 (지역) 날씨" → 네이버 검색 '(지역) (내일) 날씨' 를 브라우저로 + Open-Meteo(지오코딩: 큰 도시 표 → geocoding-api 한국 우선, 예보 current·daily 3일) 로 "서울은 지금 영하 3도, 맑아요. 오늘 최고 2도, 최저 영하 6도, 비 올 확률은 10퍼센트예요." 지역은 말한 곳 → voice.json "region", 없으면 브라우저만(위치를 짐작하지 않음). 조사 은/는 받침으로.
+- 시험: wxlive_test.go(가짜 서버로 문장 3가지), voice_test.go 날씨 말 3가지. 작업 공간에서 open-meteo 는 막힘 → 실제 받기는 PC 에서 확인.
 
 ## 2026-12-20 20시 반 8523 목소리를 mine-data 에서 받아 쓰기 (PC 2.1.118) — 사용자: "기본 목소리를 8523 목소리로 하자"
 - 사용자 PC AI 폴더 voices 가 비어 있었음(12-19 등록했던 것이 없음). → AI 도우미(live.py)가 GitHub namynez/mine-data(공개, raw.githubusercontent.com)의 voices.json 목록에서 받음: voice_fetch(id) — 조각마다 sha256 확인(있는 조각은 건너뜀, VOICES/.dl_<id>), 합친 뒤 전체 sha256, VOICES/<이름>.pth·.wav(ref)·.json{checkpoint, format:"gpt16"}.
