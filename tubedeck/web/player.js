@@ -1086,7 +1086,14 @@ class Player {
     if (!r) return;
     this.segSt = r;
     this.segOverlay(r);
-    if (r.marks && r.marks.length >= 2 && JSON.stringify(r.marks) !== JSON.stringify(this.segs)) { this.segs = r.marks; this.renderRail(); }
+    let mk = r.marks;
+    const ch = this.chapters || [];
+    if (mk && mk.length >= 2 && ch.length >= 2 && !this.chFull()) {   // 챕터가 앞쪽만: 마지막 챕터 시작까지는 챕터 그대로, 그 뒤만 분석 경계
+      const last = Math.max(...ch.map(c => +c.start || 0));
+      mk = ch.map((c, i) => ({ t: +c.start || 0, title: c.title || '', c: true, ...(i === 0 && mk[0] && mk[0].v ? { v: mk[0].v } : {}) })).sort((a, b) => a.t - b.t)
+        .concat(mk.filter(m => +m.t > last + 20));
+    }
+    if (mk && mk.length >= 2 && JSON.stringify(mk) !== JSON.stringify(this.segs)) { this.segs = mk; this.renderRail(); }
   }
   async segPeek() {
     const id = this.info.id;

@@ -588,6 +588,7 @@ type trackSrc struct {
 	titles []string
 	music  []ytMusic
 	at     time.Time
+	chap   bool // timed 가 유튜브 챕터 (믿을 만함)
 }
 
 var trackSrcCache sync.Map
@@ -600,7 +601,9 @@ func trackSourcesCached(id string, dur float64) trackSrc {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if in, err := ytVideoInfoX(ctx, id); err == nil {
-		ts.timed, ts.titles, _ = trackSources(ctx, in, dur)
+		var from string
+		ts.timed, ts.titles, from = trackSources(ctx, in, dur)
+		ts.chap = from == "챕터"
 		ts.music = in.Music
 	}
 	trackSrcCache.Store(id, ts)
@@ -633,6 +636,22 @@ func buildMarksOpt(id string, points []float64, dur float64, fresh bool) []Mark 
 	}
 	ts := trackSourcesCached(id, dur)
 	titled = append(titled, ts.timed...)
+	// 챕터가 앞쪽만 나눈 영상: 마지막 챕터 시작까지는 챕터를 그대로 믿고(그 안을 더 자르지 않음),
+	// 분석한 경계는 마지막 챕터 시작 뒤 것만 씀 — 마지막 챕터의 곡이 어디서 끝나는지부터 찾음
+	// (12-20 사용자: "마지막 챕터부터 하는게 맞나? 아니면 그 이후가 맞나?")
+	if ts.chap && len(ts.timed) >= 2 {
+		last := 0.0
+		for _, m := range ts.timed {
+			last = math.Max(last, m.T)
+		}
+		var keep []float64
+		for _, p := range points {
+			if p > last+20 {
+				keep = append(keep, p)
+			}
+		}
+		points = keep
+	}
 	return untimedTitles(mergeMarks(points, titled), ts.titles, ts.music)
 }
 
