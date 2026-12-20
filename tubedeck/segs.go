@@ -225,6 +225,11 @@ func registerSegments(mux *http.ServeMux) {
 			force := r.URL.Query().Get("force") == "1" // 다시 찾기: 아는 구간이 있어도 처음부터
 			var j *segJob
 			if onAndroid {
+				if force { // 처음부터: 받아 둔 소리·특징도 버리고 다시 받음
+					os.Remove(segAudioFile(id))
+					os.Remove(segAudioFile(id) + ".part")
+					os.Remove(featFile(id))
+				}
 				j = segStartPhone(id, dur)
 			} else {
 				j = segStartPC(id, dur, force)

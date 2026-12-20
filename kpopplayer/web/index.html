@@ -1676,8 +1676,12 @@ let gapMarks = null;   // {key, marks, dur}
 const wholeVid = s => !!(s && s.vid && !+s.from && !+s.to && !s.local);
 const hasMarks = s => wholeVid(s) && Array.isArray(s.marks) && s.marks.length >= 2;
 let gapRes = null;   // 지금 곡의 (s, res, token) — 곡 목록 [다시 찾기]
+// ⋯ 메뉴 '곡 구간 다시 찾기'를 걸어 둔 곡 (폰: 그 곡을 틀 때 처음부터)
+const regapIds = new Set((() => { try { return JSON.parse(localStorage.getItem('mm.regap') || '[]'); } catch(e){ return []; } })());
+const regapSave = () => { try { localStorage.setItem('mm.regap', JSON.stringify([...regapIds])); } catch(e){} };
 function loadGaps(s, res, t, force){
   gapRes = {s, res, t};
+  if (!force && s && regapIds.has(s.vid)){ force = true; regapIds.delete(s.vid); regapSave(); }   // ⋯ 메뉴에서 '다시 찾기'를 걸어 둔 곡
   if (!force){ gapMarks = null; drawGaps(); }
   if (!wholeVid(s) || document.body.classList.contains('remote')) return;
   // 구간 분석은 기본 (6분 넘는 영상): 엔진이 분석(PC)하거나 폰 앱이 재서 엔진이 나눔. 시간표·찾아 둔 제목은 그 경계에 붙음.
@@ -2743,9 +2747,24 @@ function songMenu(s, at){
   if (s.artistId) items.push({ic: ICO.artist, label: '가수 페이지', fn: () => { if (tab !== 'search' && tab !== 'my' && tab !== 'hist' && tab !== 'top100' && tab !== 'genre') setTab('search'); openArtist(s.artistId, s.artist); }});
   if (s.albumId) items.push({ic: ICO.album, label: '앨범 보기', fn: () => openAlbum(s.albumId)});
   items.push('-', {ic: '⟳', label: '곡 다시 받기', fn: () => refetchSong(s)});
+  if (wholeVid(s) && !REMOTE && (hasMarks(s) || (+s.dur || 0) > 360)) items.push({ic: '⟳', label: '곡 구간 다시 찾기 (처음부터)', fn: () => regapSong(s)});
   if (!REMOTE) items.push({ic: '⤓', label: '내보내기 (음악 파일로)', fn: () => setTimeout(() => EXP.pick([s], at, s.title), 0)});
   if (RT.can()) items.push({ic: '🔔', label: '벨소리 만들기', fn: () => RT.open(s)});
   popMenu(at, items);
+}
+// 곡 구간 다시 찾기 (처음부터, 12-20 사용자: "중간에 중단된 경우도 있는 것 같아서"): 듣는 곡이면 바로,
+// 아니면 PC 는 엔진이 뒤에서(소리를 다시 풀고, 짧으면 다시 받음), 폰은 그 곡을 틀 때 앱이 다시 잼
+async function regapSong(s){
+  if (gapRes && songs[cur] && keyOf(songs[cur]) === keyOf(s) && gapRes.s === songs[cur]){
+    toast('곡 구간을 처음부터 다시 찾는 중…', 3000); const g = gapRes; loadGaps(g.s, g.res, g.t, true); return;
+  }
+  if (window.ANDROID || window.MMNative){ regapIds.add(s.vid); regapSave(); toast('이 곡을 틀면 곡 구간을 처음부터 다시 찾아요'); return; }
+  toast('곡 구간을 처음부터 다시 찾는 중… · ' + s.title + ' (긴 영상은 몇 분)', 4000);
+  try {
+    const j = await fetch('/api/silence?id=' + encodeURIComponent(s.vid) + '&dur=' + Math.round(+s.dur || 0) + '&force=1').then(r => r.ok ? r.json() : null);
+    if (j && j.marks && j.marks.length >= 2){ s.marks = j.marks; toast('곡 구간을 다시 찾았어요 · ' + s.title + ' ' + j.marks.length + '곡', 3500); }
+    else toast('곡 사이를 다시 찾지 못했어요 · ' + s.title);
+  } catch(e){ toast('다시 찾지 못했어요'); }
 }
 // 곡 다시 받기: 받아 둔 소리 파일을 지우고 새로 받음 (듣던 곡이면 멈췄다가 같은 자리부터 다시)
 async function refetchSong(s){

@@ -538,7 +538,58 @@ func analyzeMarks(id string, dur float64) ([]Mark, float64, error) {
 	return analyzeMarksForce(id, dur, false)
 }
 
+// 처음부터 다시 (12-20 사용자: "중간에 중단된 경우도 있는 것 같아서 처음부터 새로 찾기를 하려는 거야"):
+// 남긴 크기·특징을 버리고 소리를 다시 풂. 받아 둔 소리가 영상보다 30초 넘게 짧으면(받다 끊김) 소리도 다시 받음
+func gapForgetAnalysis(id string) {
+	os.Remove(silenceFile(id))
+	os.Remove(levelsFile(id))
+	os.Remove(featFile(id))
+	marksDoneDel(id)
+}
+
+// 받아 둔 소리를 지움 (받는 중이면 false)
+func audioForget(id string) bool {
+	audioMu.Lock()
+	if j, ok := audioJobs[id]; ok {
+		select {
+		case <-j.done:
+		default:
+			audioMu.Unlock()
+			return false
+		}
+	}
+	delete(audioJobs, id)
+	audioMu.Unlock()
+	for k := 0; k < 4; k++ {
+		p := findAudioFile(id)
+		if p == "" {
+			break
+		}
+		for t := 0; t < 4; t++ {
+			if err := os.Remove(p); err == nil || os.IsNotExist(err) {
+				break
+			}
+			time.Sleep(400 * time.Millisecond)
+		}
+	}
+	return true
+}
+
 func analyzeMarksForce(id string, dur float64, force bool) ([]Mark, float64, error) {
+	if force && segOK() {
+		gapForgetAnalysis(id)
+		res, err := silencePoints(id)
+		if err == nil && dur > 60 && res.Dur < dur-30 && audioForget(id) { // 소리가 짧음 = 받다 끊김 → 다시 받아서
+			logf("곡 구간 %s: 받아 둔 소리가 %.0f초로 영상(%.0f초)보다 짧아 다시 받음", id, res.Dur, dur)
+			gapForgetAnalysis(id)
+			res, err = silencePoints(id)
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		logf("곡 구간 %s: 처음부터 다시 나눔", id)
+		return gapMarksFresh(id, res.Points, res.Dur), res.Dur, nil
+	}
 	stale := force || (segOK() && silStale(id)) // 예전 방식으로 나눈 곡 → 새 방식으로 다시 (PC)
 	if m, ok := marksGet(id); ok && marksComplete(id, m, dur) && !stale {
 		return m, 0, nil
@@ -694,10 +745,9 @@ func registerSilence(mux *http.ServeMux) {
 		force := r.URL.Query().Get("force") == "1" // 다시 찾기 (TubeDeck 메뉴·곡 목록) — 아는 구간이 있어도 처음부터
 		if !segOK() {
 			m, ok := marksGet(id)
-			if force {
+			if force { // 폰: 앱이 처음부터 다시 잼
 				ok = false
-				os.Remove(silenceFile(id))
-				os.Remove(featFile(id))
+				gapForgetAnalysis(id)
 			}
 			if v := markVer(m); ok && v >= 2 && v < silenceVerPhone { // 폰이 v2(곡 사이를 많이 놓침)로 나눈 것 → 앱이 다시 재게
 				ok = false
@@ -716,11 +766,7 @@ func registerSilence(mux *http.ServeMux) {
 			writeJSON(w, map[string]any{"marks": m, "points": []float64{}, "need": "levels", "ft": featFile(id)}) // ft: 앱이 음악 특징도 재서 남길 곳 (v4)
 			return
 		}
-		if force { // 저장한 결과는 버리고 남긴 크기·특징(없으면 소리)으로 다시, 예전 곡 중 새 경계에 안 붙는 것은 버림
-			os.Remove(silenceFile(id))
-			marksDoneDel(id)
-		}
-		m, dur, err := analyzeMarksForce(id, want, force)
+		m, dur, err := analyzeMarksForce(id, want, force) // force: 처음부터 (소리를 다시 풀고, 짧으면 다시 받음)
 		if err == nil && hasUntitled(m) && titleRecheckDue(id) { // 빈 곡이 있으면 하루 한 번 제목 다시 보기
 			go titleRecheck(id, want)
 		}
