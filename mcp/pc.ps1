@@ -336,9 +336,9 @@ function Use-WinRt {
   [void][Windows.Devices.Enumeration.DeviceInformation,Windows.Devices.Enumeration,ContentType=WindowsRuntime]
   $global:WinRtReady = $true
 }
-function Await($op, [Type]$t) {
+function Await($op, [Type]$t, [int]$ms = 20000) {
   $task = $global:AsTaskOp.MakeGenericMethod($t).Invoke($null, @($op))
-  if (-not $task.Wait(20000)) { throw '시간이 너무 걸려요' }
+  if (-not $task.Wait($ms)) { throw '시간이 너무 걸려요' }
   $task.Result
 }
 function AwaitAct($act) {
@@ -547,17 +547,28 @@ function Pc-Bluetooth($a) {
     'on' { [void](Set-Radio 'Bluetooth' $true); return @{ on = $true } }
     'off' { [void](Set-Radio 'Bluetooth' $false); return @{ on = $false } }
     'devices' {
-      Use-WinRt
       $out = @()
-      # 연결 여부는 장치 목록의 IsConnected 로 한 번에 (기기마다 묻으면 느림)
-      $props = [string[]]@('System.Devices.Aep.IsConnected')
-      foreach ($pr in @(@('{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}', 'classic'), @('{bb7bb05e-5972-42b5-94fc-76eaa7084d49}', 'le'))) {
-        $q = 'System.Devices.Aep.ProtocolId:="' + $pr[0] + '" AND System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#True'
-        $op = [Windows.Devices.Enumeration.DeviceInformation]::FindAllAsync($q, $props, [Windows.Devices.Enumeration.DeviceInformationKind]::AssociationEndpoint)
-        foreach ($d in (Await $op ([Windows.Devices.Enumeration.DeviceInformationCollection]))) {
-          if (-not $d.Name) { continue }
-          $c = $false; try { $c = [bool]$d.Properties['System.Devices.Aep.IsConnected'] } catch {}
-          $out += @{ name = $d.Name; connected = $c; type = $pr[1] }
+      # 1) WinRT 장치 목록 (연결 여부가 정확함) — 6초 안에 답이 없으면 2) 장치 관리자 목록
+      try {
+        Use-WinRt
+        $props = [string[]]@('System.Devices.Aep.IsConnected')
+        foreach ($pr in @(@('{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}', 'classic'), @('{bb7bb05e-5972-42b5-94fc-76eaa7084d49}', 'le'))) {
+          $q = 'System.Devices.Aep.ProtocolId:="' + $pr[0] + '" AND System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#True'
+          $op = [Windows.Devices.Enumeration.DeviceInformation]::FindAllAsync($q, $props, [Windows.Devices.Enumeration.DeviceInformationKind]::AssociationEndpoint)
+          foreach ($d in (Await $op ([Windows.Devices.Enumeration.DeviceInformationCollection]) 6000)) {
+            if (-not $d.Name) { continue }
+            $c = $false; try { $c = [bool]$d.Properties['System.Devices.Aep.IsConnected'] } catch {}
+            $out += @{ name = $d.Name; connected = $c; type = $pr[1] }
+          }
+        }
+      } catch {
+        $out = @()
+        $seen = @{}
+        foreach ($p in @(Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'BTHENUM\DEV_*' -or $_.InstanceId -like 'BTHLE\DEV_*' })) {
+          $n = $p.FriendlyName
+          if (-not $n -or $seen[$n]) { continue }
+          $seen[$n] = $true
+          $out += @{ name = $n; connected = ($p.Status -eq 'OK' -and $p.Present); type = $(if ($p.InstanceId -like 'BTHLE*') { 'le' } else { 'classic' }); note = '연결 여부는 대략' }
         }
       }
       # 배터리 (기기가 알려 줄 때만)
