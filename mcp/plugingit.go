@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,8 @@ func gitExe() string {
 }
 
 // interactive: 처음 연결처럼 사용자가 시켰을 때만 GitHub 로그인 창을 띄울 수 있음
+var errGitLogin = errors.New("GitHub 로그인이 필요해요 (plugin_sync setup 을 하면 로그인 창이 떠요)")
+
 func gitRun(interactive bool, timeout time.Duration, args ...string) (string, error) {
 	g := gitExe()
 	if g == "" {
@@ -64,7 +67,7 @@ func gitRun(interactive bool, timeout time.Duration, args ...string) (string, er
 	if err != nil {
 		low := strings.ToLower(s)
 		if strings.Contains(low, "authentication") || strings.Contains(low, "could not read username") || strings.Contains(low, "403") || strings.Contains(low, "not found") {
-			return s, errors.New("GitHub 로그인이 필요해요 (plugin_sync setup 을 하면 로그인 창이 떠요)")
+			return s, errGitLogin
 		}
 		return s, fmt.Errorf("git: %s", clip(s, 300))
 	}
@@ -85,8 +88,19 @@ func pluginGitSetup() error {
 	}
 	d := pluginGitDir()
 	os.RemoveAll(d)
-	if _, err := gitRun(true, 5*time.Minute, "clone", "--depth", "1", "--filter=blob:none", "--no-checkout", pluginRepo, d); err != nil {
+	if out, err := gitRun(true, 5*time.Minute, "clone", "--depth", "1", "--filter=blob:none", "--no-checkout", pluginRepo, d); err != nil {
 		os.RemoveAll(d)
+		if errors.Is(err, errGitLogin) && runtime.GOOS == "windows" {
+			// MineMedia 가 띄운 git 은 창을 못 보여 줄 때가 있어 보이는 창에서 로그인
+			g := gitExe()
+			ps := "$host.UI.RawUI.WindowTitle='MineMedia - GitHub 로그인'; Write-Host 'GitHub 로그인 창(또는 브라우저)이 뜨면 로그인해 주세요...'; & '" + strings.ReplaceAll(g, "'", "''") + "' ls-remote '" + pluginRepo + "' HEAD; if ($LASTEXITCODE -eq 0) { Write-Host ''; Write-Host '로그인 됐어요. 이 창을 닫고 Claude 에게 다시 연결해 달라고 하세요.' } else { Write-Host ''; Write-Host '로그인하지 못했어요.' }; Read-Host '닫으려면 Enter'"
+			if e := startVisibleX("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps); e == nil {
+				return errors.New("GitHub 로그인 창을 따로 띄웠어요. 로그인한 뒤 다시 setup 해 주세요 (git: " + clip(out, 200) + ")")
+			}
+		}
+		if out != "" {
+			return fmt.Errorf("%v (git: %s)", err, clip(out, 200))
+		}
 		return err
 	}
 	if _, err := gitRun(false, time.Minute, "-C", d, "sparse-checkout", "set", "--no-cone", "/plugins/"); err != nil {

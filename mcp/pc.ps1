@@ -549,17 +549,16 @@ function Pc-Bluetooth($a) {
     'devices' {
       Use-WinRt
       $out = @()
-      $sel = [Windows.Devices.Bluetooth.BluetoothDevice]::GetDeviceSelectorFromPairingState($true)
-      foreach ($d in (Await ([Windows.Devices.Enumeration.DeviceInformation]::FindAllAsync($sel)) ([Windows.Devices.Enumeration.DeviceInformationCollection]))) {
-        $c = $false
-        try { $bd = Await ([Windows.Devices.Bluetooth.BluetoothDevice]::FromIdAsync($d.Id)) ([Windows.Devices.Bluetooth.BluetoothDevice]); $c = ("$($bd.ConnectionStatus)" -eq 'Connected') } catch {}
-        $out += @{ name = $d.Name; connected = $c; type = 'classic' }
-      }
-      $sel = [Windows.Devices.Bluetooth.BluetoothLEDevice]::GetDeviceSelectorFromPairingState($true)
-      foreach ($d in (Await ([Windows.Devices.Enumeration.DeviceInformation]::FindAllAsync($sel)) ([Windows.Devices.Enumeration.DeviceInformationCollection]))) {
-        $c = $false
-        try { $bd = Await ([Windows.Devices.Bluetooth.BluetoothLEDevice]::FromIdAsync($d.Id)) ([Windows.Devices.Bluetooth.BluetoothLEDevice]); $c = ("$($bd.ConnectionStatus)" -eq 'Connected') } catch {}
-        $out += @{ name = $d.Name; connected = $c; type = 'le' }
+      # 연결 여부는 장치 목록의 IsConnected 로 한 번에 (기기마다 묻으면 느림)
+      $props = [string[]]@('System.Devices.Aep.IsConnected')
+      foreach ($pr in @(@('{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}', 'classic'), @('{bb7bb05e-5972-42b5-94fc-76eaa7084d49}', 'le'))) {
+        $q = 'System.Devices.Aep.ProtocolId:="' + $pr[0] + '" AND System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#True'
+        $op = [Windows.Devices.Enumeration.DeviceInformation]::FindAllAsync($q, $props, [Windows.Devices.Enumeration.DeviceInformationKind]::AssociationEndpoint)
+        foreach ($d in (Await $op ([Windows.Devices.Enumeration.DeviceInformationCollection]))) {
+          if (-not $d.Name) { continue }
+          $c = $false; try { $c = [bool]$d.Properties['System.Devices.Aep.IsConnected'] } catch {}
+          $out += @{ name = $d.Name; connected = $c; type = $pr[1] }
+        }
       }
       # 배터리 (기기가 알려 줄 때만)
       try {

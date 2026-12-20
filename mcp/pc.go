@@ -256,7 +256,7 @@ func orgUndo(p *orgPlan) (int, []string) {
 
 // ---------------- 도구 ----------------
 
-var reGUID = regexp.MustCompile(`([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s+\((.+?)\)(\s*\*)?`)
+var reGUID = regexp.MustCompile(`(?m)([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})[ \t]+\((.*)\)[ \t]*(\*)?[ \t\r]*$`)
 
 func init() { pcInit(); pcAdminInit(); pluginInit(); pluginSyncInit() }
 
