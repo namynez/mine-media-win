@@ -433,7 +433,11 @@ var sid = struct {
 	cancel  context.CancelFunc
 	off     int             // 0 모름(파일 읽기 전) 1 켜짐 2 멈춤
 	retry   map[string]bool // "영상ID@시각": 사용자가 고른 곡 다시 찾기 → 다른 세 군데를 들음
+	retryN  map[string]int  // 그 곡을 몇 번 다시 찾았나 → 누를 때마다 다른 세 군데
 }{}
+
+// 다시 찾을 때 들을 곳 (누를 때마다 돌아가며, 처음 35%·70% 와도 다름)
+var sidRetrySpots = [][]float64{{0.2, 0.5, 0.82}, {0.12, 0.42, 0.62}, {0.28, 0.56, 0.9}, {0.08, 0.46, 0.76}}
 
 func sidRetryKey(id string, t float64) string {
 	return id + "@" + strconv.FormatFloat(math.Round(t*10)/10, 'f', 1, 64)
@@ -718,10 +722,17 @@ func sidRun(ctx0 context.Context, id string) error {
 				}
 				return nil
 			}
-			other := []float64{0.2, 0.5, 0.82} // 처음과 다른 세 군데
+			other := sidRetrySpots[0] // 처음과 다른 세 군데
 			sid.Lock()
 			userRetry := sid.retry[sidRetryKey(id, t0)] // 사용자가 고른 곡 다시
 			delete(sid.retry, sidRetryKey(id, t0))
+			if userRetry {
+				if sid.retryN == nil {
+					sid.retryN = map[string]int{}
+				}
+				other = sidRetrySpots[sid.retryN[sidRetryKey(id, t0)]%len(sidRetrySpots)]
+				sid.retryN[sidRetryKey(id, t0)]++
+			}
 			sid.Unlock()
 			first := []float64{0.35, 0.7}
 			if userRetry {
