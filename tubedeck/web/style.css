@@ -1819,3 +1819,10 @@ html.tdios .deckMain.fakeFs > .fakeFsR{right:auto;left:max(10px,env(safe-area-in
 #recbar .rb .t{font-variant-numeric:tabular-nums;color:#ffb4b4;font-weight:700}
 #recbar .rb .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8}
 .menu .mi.dim{opacity:.55}
+/* 구간 분석 중 상태 (영상 왼쪽 위) */
+.pl .segov{position:absolute;top:10px;left:10px;z-index:7;display:flex;align-items:center;gap:6px;max-width:calc(100% - 20px);padding:5px 10px;border-radius:14px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;line-height:1.3;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .35s}
+.pl .segov.out{opacity:0}
+.pl .segov b{font-weight:600}
+.pl .segov .sp{flex:none;width:10px;height:10px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:segspin 1s linear infinite}
+@keyframes segspin{to{transform:rotate(360deg)}}
+.pl.ui .segov,.pl.paused .segov{top:44px}

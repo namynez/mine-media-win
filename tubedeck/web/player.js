@@ -105,7 +105,7 @@ class Player {
     this.v = $('video'); this.$ = $;
     this.v.volume = this.mode === 'tile' ? 1 : (S.volume ?? 0.8);
     this.v.playbackRate = 1;
-    this.chapters = []; this.sponsor = []; this.skipped = new Set(); this.segs = []; this.segSt = null;
+    this.chapters = []; this.sponsor = []; this.skipped = new Set(); this.segs = []; this.segSt = null; this.segOverlay && this.el && this.segOverlay(null);
     this.stalls = [];
     this.bindUI();
   }
@@ -115,7 +115,7 @@ class Player {
     this.stop();
     this.ab = null; this.forceOnline = false; if (this.recMark) this.recCancel(true);
     { const sb = this.$('.statsBox'); if (sb && sb.classList.contains('on')) this.toggleStats(); } // 새 영상을 열면 재생 정보는 닫음
-    this.meta = meta; this.info = null; this.lv = {}; this.forceDash = false; this.audLang = null; this.noTvn = false; this.sb = null; this._sbPre = null; this.chapters = []; this.sponsor = []; this.skipped = new Set(); this.segs = []; this.segSt = null; clearTimeout(this.segT);
+    this.meta = meta; this.info = null; this.lv = {}; this.forceDash = false; this.audLang = null; this.noTvn = false; this.sb = null; this._sbPre = null; this.chapters = []; this.sponsor = []; this.skipped = new Set(); this.segs = []; this.segSt = null; this.segOverlay && this.el && this.segOverlay(null); clearTimeout(this.segT);
     if (this.netHolding) { this.netHolding = false; clearTimeout(this.netHoldT); this.$('.toastIn').classList.remove('on'); }
     this.loadSeq = (this.loadSeq || 0) + 1; const seq = this.loadSeq;
     // 재생 정보: 시작에 걸린 시간 (정보 받기 · 첫 화면)
@@ -806,10 +806,10 @@ class Player {
       // 이전·다음: 누르면 조작 막대를 숨기고 바로 넘어감 (넘어가는 동안 큰 ⏭ 아이콘이 남아 보이지 않게)
       const go = (e, fn) => { e.stopPropagation(); this.el.classList.remove('ui'); clearTimeout(this.uiT); fn(); };
       $('.m-next').onclick = (e) => go(e, () => this.goNext());
-      $('.m-prev').onclick = (e) => { if (e.currentTarget.classList.contains('dis') && this.segs.length < 2) { e.stopPropagation(); return; } go(e, () => this.goPrev()); };
+      $('.m-prev').onclick = (e) => { if (e.currentTarget.classList.contains('dis') && this.stepMarks().length < 2) { e.stopPropagation(); return; } go(e, () => this.goPrev()); };
     }
     const nb = $('.b-next'); if (nb) nb.onclick = () => this.goNext();
-    const pb0 = $('.b-prev'); if (pb0) pb0.onclick = (e) => { if (pb0.classList.contains('dis') && this.segs.length < 2) return; this.goPrev(); };
+    const pb0 = $('.b-prev'); if (pb0) pb0.onclick = (e) => { if (pb0.classList.contains('dis') && this.stepMarks().length < 2) return; this.goPrev(); };
     $('.b-mute').onclick = () => {
       if (this.o.onMuteClick) { this.o.onMuteClick(); return; }
       if (v.muted || v.volume === 0) { v.muted = false; if (v.volume === 0) v.volume = 0.5; } else v.muted = true;
@@ -1071,7 +1071,7 @@ class Player {
     const d = this.segDur();
     if (!this.segCan()) return '이 앱 버전에서는 안 돼요 (앱 업데이트)';
     if (d > 0 && d <= 360) return '6분 넘는 영상만 (여러 곡 영상)';
-    if ((this.chapters || []).length >= 2) return '챕터 ' + this.chapters.length + '곡으로 이미 나뉜 영상';
+    if ((this.chapters || []).length >= 2) return '챕터 ' + this.chapters.length + '곡 · 다음/이전 단추로 이동';
     return '';
   }
   // 폰: 엔진이 받은 소리를 앱이 재야 함 (안드로이드 TDAndroid.gapLevels · 아이폰 td 'gapLevels'). PC 는 MineMusic 엔진이 다 함
@@ -1080,6 +1080,7 @@ class Player {
   segApply(r) {
     if (!r) return;
     this.segSt = r;
+    this.segOverlay(r);
     if (r.marks && r.marks.length >= 2 && JSON.stringify(r.marks) !== JSON.stringify(this.segs)) { this.segs = r.marks; this.renderRail(); }
   }
   async segPeek() {
@@ -1111,17 +1112,36 @@ class Player {
       if (this.segs.some(m => !m.title) && (this._segRe = (this._segRe || 0) + 1) < 40) this.segT = setTimeout(() => this.segPoll(id, true), 26000);
     }, quiet ? 4000 : 4000);
   }
+  // 구간 분석 중에는 영상 왼쪽 위에 작은 상태 표시 (받는 중 MB · 곡 사이 찾는 중 몇 분까지 · 지금까지 몇 곡)
+  segOverlay(r) {
+    let o = this.el.querySelector('.segov');
+    const on = r && (r.state === 'working' || r.state === 'levels') && this.mode === 'main';
+    if (!on) { if (o) { o.classList.add('out'); setTimeout(() => o.remove(), 400); } return; }
+    if (!o) { o = document.createElement('div'); o.className = 'segov'; this.el.appendChild(o); }
+    o.classList.remove('out');
+    const n = (r.marks || []).length;
+    const what = r.state === 'levels' ? '곡 사이 찾는 중' + (r.upto ? ' · ' + fmtTime(r.upto) + '까지' : '')
+      : r.bytes ? '소리 받는 중 · ' + Math.round(r.bytes / 1e6) + 'MB' + (/(\d+)%/.test(r.msg || '') ? ' (' + RegExp.$1 + '%)' : '') : (r.msg || '준비 중…');
+    o.innerHTML = `<span class="sp"></span><b>구간 분석</b> ${esc(what)}${n >= 2 ? ' · ' + n + '곡' : ''}`;
+  }
   segIdx(t) { let k = -1; for (let i = 0; i < this.segs.length; i++) if (+this.segs[i].t <= t + 0.5) k = i; return k; }
+  // 다음/이전 단추가 옮겨 다닐 곳: 챕터가 있으면 챕터(유튜브가 나눈 것), 없으면 구간 분석 결과
+  stepMarks() {
+    if ((this.chapters || []).length >= 2) return this.chapters.map(c => ({ t: +c.start || 0, title: c.title || '', c: true }));
+    return this.segs.length >= 2 ? this.segs : [];
+  }
   segStep(dir) {
-    if (this.segs.length < 2) return false;
-    const t = this.v.currentTime, starts = this.segs.map(m => +m.t || 0), k = Math.max(0, this.segIdx(t));
+    const ms = this.stepMarks();
+    if (ms.length < 2) return false;
+    const t = this.v.currentTime, starts = ms.map(m => +m.t || 0);
+    let k = 0; for (let i = 0; i < starts.length; i++) if (starts[i] <= t + 0.5) k = i;
     let to = null;
     if (dir > 0) { if (k + 1 < starts.length) to = k + 1; }
     else if (t - starts[k] > 5) to = k;
     else if (k > 0) to = k - 1;
     if (to == null) return false;
     this.seek(starts[to]); if (this.v.paused) this.play && this.play();
-    toast('곡 ' + (to + 1) + ' / ' + starts.length + ' · ' + this.segLabel(this.segs[to], to));
+    toast((ms === this.segs ? '곡 ' : '챕터 ') + (to + 1) + ' / ' + starts.length + ' · ' + this.segLabel(ms[to], to));
     return true;
   }
   goNext() { if (!this.segStep(1)) this.o.onNext && this.o.onNext(); }
