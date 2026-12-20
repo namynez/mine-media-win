@@ -12,12 +12,14 @@ package main
 // POST /api/segments?id=&dur=   → 분석 시작
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -31,15 +33,31 @@ type segMark struct {
 }
 
 type segJob struct {
-	mu    sync.Mutex
-	state string // working | done | error
-	msg   string
-	marks []segMark
-	dur   float64
-	at    time.Time
-	bytes int64   // 폰: 받은 소리 크기
-	path  string  // 폰: state "levels" 일 때 앱이 잴 소리 파일
-	upto  float64 // 폰: 임시 구간이 덮는 곳(초)
+	mu      sync.Mutex
+	state   string // working | done | error
+	msg     string
+	marks   []segMark
+	dur     float64
+	at      time.Time
+	bytes   int64   // 폰: 받은 소리 크기
+	path    string  // 폰: state "levels" 일 때 앱이 잴 소리 파일
+	upto    float64 // 폰: 임시 구간이 덮는 곳(초)
+	cancel  context.CancelFunc
+	stopped bool // 사용자가 멈춤 → 늦게 온 결과는 버림
+}
+
+// 진행 중인 분석 멈추기 (POST /api/segments?id=&stop=1). PC 는 TubeDeck 이 기다리기를 그만둠
+// (MineMusic 이 받던 소리는 MineMusic 이 마저 받아 둠 — 나중에 들을 때 씀), 폰은 받기·재기를 끊고 파일을 지움
+func (j *segJob) stop() {
+	j.mu.Lock()
+	j.stopped = true
+	j.state, j.msg, j.path, j.upto, j.bytes = "idle", "멈춤", "", 0, 0
+	j.marks = []segMark{}
+	c := j.cancel
+	j.mu.Unlock()
+	if c != nil {
+		c()
+	}
 }
 
 var segJobs sync.Map // 영상 ID → *segJob
@@ -65,8 +83,13 @@ func (j *segJob) view() map[string]any {
 }
 
 func mmGetJSON(path string, timeout time.Duration, v any) error {
+	return mmGetJSONCtx(context.Background(), path, timeout, v)
+}
+
+func mmGetJSONCtx(ctx context.Context, path string, timeout time.Duration, v any) error {
 	cl := &http.Client{Timeout: timeout}
-	resp, err := cl.Get("http://127.0.0.1:" + mmPort + path)
+	req, _ := http.NewRequestWithContext(ctx, "GET", "http://127.0.0.1:"+mmPort+path, nil)
+	resp, err := cl.Do(req)
 	if err != nil {
 		return err
 	}
@@ -92,15 +115,21 @@ func mmKnownMarks(id string) []segMark {
 
 func segStartPC(id string, dur float64) *segJob {
 	j := &segJob{state: "working", msg: "MineMusic 으로 분석 준비 중…", dur: dur, at: time.Now()}
+	ctx, cancel := context.WithCancel(context.Background())
+	j.cancel = cancel
 	segJobs.Store(id, j)
 	go func() {
+		defer cancel()
 		set := func(st, msg string, m []segMark) {
 			j.mu.Lock()
+			defer j.mu.Unlock()
+			if j.stopped {
+				return
+			}
 			j.state, j.msg = st, msg
 			if m != nil {
 				j.marks = m
 			}
-			j.mu.Unlock()
 		}
 		if err := mmEnsure(); err != nil {
 			set("error", err.Error(), nil)
@@ -112,7 +141,7 @@ func segStartPC(id string, dur float64) *segJob {
 			Error string
 		}
 		// MineMusic 이 소리를 다 받고(긴 영상은 몇 분) 분석할 때까지
-		err := mmGetJSON("/api/silence?id="+url.QueryEscape(id)+"&dur="+strconv.Itoa(int(dur)), 45*time.Minute, &r)
+		err := mmGetJSONCtx(ctx, "/api/silence?id="+url.QueryEscape(id)+"&dur="+strconv.Itoa(int(dur)), 45*time.Minute, &r)
 		if err != nil {
 			set("error", "구간 분석 실패: "+err.Error(), nil)
 			logf("구간 분석 %s: %v", id, err)
@@ -134,6 +163,20 @@ func registerSegments(mux *http.ServeMux) {
 		id := r.URL.Query().Get("id")
 		if !validID(id) {
 			http.Error(w, "bad id", 400)
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Query().Get("stop") == "1" {
+			if v, ok := segJobs.Load(id); ok {
+				v.(*segJob).stop()
+				if onAndroid {
+					os.Remove(segAudioFile(id))
+					os.Remove(segAudioFile(id) + ".part")
+				}
+				logf("구간 분석 %s: 멈춤", id)
+				writeJSON(w, v.(*segJob).view())
+				return
+			}
+			writeJSON(w, map[string]any{"state": "idle", "marks": []segMark{}})
 			return
 		}
 		if r.Method == http.MethodPost {

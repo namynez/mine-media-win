@@ -78,12 +78,17 @@ func segStartPhone(id string, dur float64) *segJob {
 		j.state, j.msg, j.path = "levels", "", segAudioFile(id)
 		return j
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
+	j.cancel = cancel
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
 		defer cancel()
 		p, err := segPhoneDownload(ctx, id, j)
 		j.mu.Lock()
 		defer j.mu.Unlock()
+		if j.stopped {
+			os.Remove(p)
+			return
+		}
 		if err != nil {
 			j.state, j.msg = "error", "소리를 받지 못했어요: "+err.Error()
 			logf("구간 분석 %s: %v", id, err)
@@ -568,6 +573,10 @@ func registerSegPhone(mux *http.ServeMux) {
 		}
 		v, _ := segJobs.Load(id)
 		j, _ := v.(*segJob)
+		if j != nil && j.view()["state"] != "levels" && b.Fail == "" { // 멈췄거나 이미 끝남 → 늦게 온 결과는 버림
+			writeJSON(w, j.view())
+			return
+		}
 		if b.Fail != "" {
 			os.Remove(segAudioFile(id))
 			if j != nil && j.view()["state"] == "levels" {

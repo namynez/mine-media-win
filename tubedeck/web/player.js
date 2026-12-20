@@ -25,7 +25,12 @@ const fmtTime = (s) => {
 };
 // 폰 구간 분석: 엔진이 받아 둔 소리를 앱이 앞에서부터 5분어치씩 풀어 0.1초마다 크기를 넘겨 줌(__gapPart) → 15초에 한 번까지
 // 엔진에 '지금까지'를 보내 임시 구간, 다 풀면(__gapDone) 마지막으로 보내 구간 확정. 영상을 바꿔도 끝까지 (한 영상은 한 번에 하나)
-const segMeasuring = new Set(); let segSeq = 0; const segPartCb = {}, segDoneCb = {};
+const segMeasuring = new Set(); let segSeq = 0; const segPartCb = {}, segDoneCb = {}, segMeasK = {};
+function segMeasureStop(id) {   // 구간 분석 멈춤: 앱이 재던 것을 끊고 결과는 보내지 않음
+  const k = segMeasK[id]; if (!k) return;
+  delete segMeasK[id]; delete segPartCb[k]; delete segDoneCb[k]; segMeasuring.delete(id);
+  try { if (window.TDAndroid && TDAndroid.gapStop) TDAndroid.gapStop(k); else if (window.TDiOS) webkit.messageHandlers.td.postMessage({ m: 'gapStop', a: [k] }); } catch (e) { }
+}
 window.__gapPart = (k, start, csv) => { const f = segPartCb[k]; if (f) f(start, csv); };
 window.__gapDone = (k, s, err) => { const f = segDoneCb[k]; delete segPartCb[k]; delete segDoneCb[k]; if (f) f(s, err); };
 function segMeasure(id, path) {
@@ -35,8 +40,9 @@ function segMeasure(id, path) {
   segMeasuring.add(id);
   const lv = []; let lastPost = 0, lastLen = 0, posting = Promise.resolve();
   const post = (b) => posting = posting.then(() => fetch('/api/segments/levels?id=' + id, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).catch(() => null));
-  const k = ++segSeq;
+  const k = ++segSeq; segMeasK[id] = k;
   const end = (tail, err) => {
+    delete segMeasK[id];
     clearTimeout(guard);
     if (tail) lv.push(...tail.split(','));
     if (lv.length >= 100) post({ step: 0.1, db: lv.join(',') });
@@ -1071,7 +1077,6 @@ class Player {
     const d = this.segDur();
     if (!this.segCan()) return '이 앱 버전에서는 안 돼요 (앱 업데이트)';
     if (d > 0 && d <= 360) return '6분 넘는 영상만 (여러 곡 영상)';
-    if ((this.chapters || []).length >= 2) return '챕터 ' + this.chapters.length + '곡 · 다음/이전 단추로 이동';
     return '';
   }
   // 폰: 엔진이 받은 소리를 앱이 재야 함 (안드로이드 TDAndroid.gapLevels · 아이폰 td 'gapLevels'). PC 는 MineMusic 엔진이 다 함
@@ -1086,6 +1091,13 @@ class Player {
   async segPeek() {
     const id = this.info.id;
     try { const r = await API.get('/api/segments?id=' + id, { timeout: 8000 }); if (this.info && this.info.id === id) { this.segApply(r); if (r.state === 'working' || r.state === 'levels') this.segPoll(id); } } catch (e) { }
+  }
+  async segStop() {
+    const id = this.info && this.info.id; if (!id) return;
+    clearTimeout(this.segT); segMeasureStop(id);
+    try { const r = await API.send('/api/segments?id=' + id + '&stop=1', {}); this.segs = []; this.segApply(r); this.renderRail(); } catch (e) { }
+    this.segOverlay(null);
+    toast('구간 분석을 멈췄어요');
   }
   async segStart() {
     const id = this.info.id, d = Math.round(this.segDur());
@@ -1115,7 +1127,7 @@ class Player {
   // 구간 분석 중에는 영상 왼쪽 위에 작은 상태 표시 (받는 중 MB · 곡 사이 찾는 중 몇 분까지 · 지금까지 몇 곡)
   segOverlay(r) {
     let o = this.el.querySelector('.segov');
-    const on = r && (r.state === 'working' || r.state === 'levels') && this.mode === 'main';
+    const on = r && (r.state === 'working' || r.state === 'levels') && this.mode === 'main' && S.segOv !== false;
     if (!on) { if (o) { o.classList.add('out'); setTimeout(() => o.remove(), 400); } return; }
     if (!o) { o = document.createElement('div'); o.className = 'segov'; this.el.appendChild(o); }
     o.classList.remove('out');
@@ -1125,9 +1137,18 @@ class Player {
     o.innerHTML = `<span class="sp"></span><b>구간 분석</b> ${esc(what)}${n >= 2 ? ' · ' + n + '곡' : ''}`;
   }
   segIdx(t) { let k = -1; for (let i = 0; i < this.segs.length; i++) if (+this.segs[i].t <= t + 0.5) k = i; return k; }
-  // 다음/이전 단추가 옮겨 다닐 곳: 챕터가 있으면 챕터(유튜브가 나눈 것), 없으면 구간 분석 결과
+  // 다음/이전 단추가 옮겨 다닐 곳: 챕터 영상은 메뉴에서 구간 분석을 고르면 챕터(유튜브가 나눈 것)로, 아니면 구간 분석 결과
+  chOn(set) {
+    const id = this.info && this.info.id; if (!id) return false;
+    let a = []; try { a = JSON.parse(localStorage.getItem('td.segCh') || '[]'); } catch (e) { }
+    if (set === undefined) return a.includes(id);
+    a = a.filter(x => x !== id); if (set) a.push(id);
+    try { localStorage.setItem('td.segCh', JSON.stringify(a.slice(-300))); } catch (e) { }
+    this.renderRail && this.renderRail();
+    return set;
+  }
   stepMarks() {
-    if ((this.chapters || []).length >= 2) return this.chapters.map(c => ({ t: +c.start || 0, title: c.title || '', c: true }));
+    if ((this.chapters || []).length >= 2 && this.chOn()) return this.chapters.map(c => ({ t: +c.start || 0, title: c.title || '', c: true }));
     return this.segs.length >= 2 ? this.segs : [];
   }
   segStep(dir) {
@@ -1439,10 +1460,22 @@ class Player {
         add(`${ic('replay')}구간 반복 (A-B)<span class="k">${abK}</span>`, () => { this.abStep(); this.closeMenu(); });
       }
       if (this.segBase() && this.segWhy()) { const why = this.segWhy(); add(`${ic('queue')}구간 분석<span class="k">${esc(why)}</span>`, () => { this.closeMenu(); toast('구간 분석: ' + why); }, 'dim'); }
+      else if (this.segBase() && (this.chapters || []).length >= 2) {   // 챕터 영상: 고르면 챕터로 다음/이전
+        const on = this.chOn(), cn = this.chapters.length;
+        add(`${ic('queue')}구간 분석<span class="k">챕터 ${cn}곡${on ? ' · 켜짐' : ''}</span>`, () => {
+          this.closeMenu(); this.chOn(!on);
+          toast(on ? '챕터 구간을 껐어요 · 다음/이전 단추가 다음 영상으로' : '챕터 ' + cn + '곡으로 구간을 나눴어요 · 다음/이전 단추가 챕터로 움직여요');
+        });
+      }
       else if (this.segBase()) {
         const st = this.segSt || {}, n = this.segs.length;
+        const busy = st.state === 'working' || st.state === 'levels';
         const k = st.state === 'working' ? (st.bytes ? '받는 중 ' + Math.round(st.bytes / 1e6) + 'MB' : (st.msg || '분석 중…')) : st.state === 'levels' ? '곡 사이 찾는 중' + (st.upto ? ' (' + fmtTime(st.upto) + '까지)' : '') : n >= 2 ? n + '곡 · 제목 ' + this.segs.filter(m => m.title).length + '곡' : st.state === 'error' ? '실패 · 다시' : '여러 곡이 든 영상의 곡 경계 찾기';
         add(`${ic('queue')}구간 분석<span class="k">${k}</span>`, () => { this.closeMenu(); if (st.state !== 'working' && st.state !== 'levels' && !(n >= 2 && st.state === 'done')) this.segStart(); else toast(n >= 2 ? '구간 ' + n + '곡 · 다음/이전 단추로 구간을 옮겨 다녀요' : '구간을 찾는 중이에요'); });
+        if (busy) {   // 진행 중: 영상 위 상태 표시 켜고 끄기 · 멈추기
+          add(`${ic('info')}분석 상태 표시<span class="k">${S.segOv === false ? '보지 않기' : '보기'}</span>`, () => { saveSettings({ segOv: S.segOv === false }); this.segOverlay(this.segSt); this.openMenu('root'); });
+          add(`${ic('close')}구간 분석 멈추기`, () => { this.closeMenu(); this.segStop(); });
+        }
       }
       if (this.mode === 'main' && this.mmOK()) {
         add(`${ic('headphones')}MineMusic으로 듣기<span class="k">${(this.chapters || []).length >= 2 ? '챕터 ' + this.chapters.length + '곡으로' : '영상 전체 한 곡'} · ${S.mmPlay === false ? '넣기만' : '바로 재생'}</span>`, () => { this.closeMenu(); this.toMineMusic(); });

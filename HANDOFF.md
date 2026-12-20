@@ -47,9 +47,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.95 (챕터로 다음/이전 · 구간 분석 상태 표시) · PC 리모컨 1.2.4 · 트레이 1.1.10
-- TubeDeck 안드로이드 1.5.18 (132) · MineMusic 안드로이드 1.0.67 (68) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.35 (37) · MineMusic 1.0.45 (47)
+- PC 묶음 2.1.96 (구간 분석 멈추기 · 상태 표시 켜고 끄기 · 챕터는 고르면) · PC 리모컨 1.2.4 · 트레이 1.1.10
+- TubeDeck 안드로이드 1.5.19 (133) · MineMusic 안드로이드 1.0.67 (68) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.36 (38) · MineMusic 1.0.45 (47)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -84,6 +84,11 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 10시 구간 분석 멈추기·상태 표시 켜고 끄기·챕터는 고르면 (PC 2.1.96 · 안드로이드 TD 1.5.19 · 아이폰 TD 1.0.36)
+- 사용자: "진행중에 보기 보지않기 항목", "진행중인분석을 중단할수도", "챕터가 있는 영상은 구간분석을 선택했을때 동작하게".
+- 메뉴(진행 중): '분석 상태 표시 보기/보지 않기'(설정 S.segOv), '구간 분석 멈추기' → segStop: POST /api/segments?id=&stop=1 → segJob.stop()(stopped, idle '멈춤', cancel). PC 는 TubeDeck 이 기다림만 끊음(MineMusic 이 받던 소리는 마저 받음 → 나중에 /api/marks 로 구간이 보일 수 있음). 폰은 받기 ctx 끊고 seg/ 파일 지움, 앱 재기는 segMeasureStop → TDAndroid.gapStop(k)(다음 5분 조각 때 끊김) / 아이폰 td 'gapStop'(gapStopSet, 읽을 때마다 봄). 늦게 온 levels 는 state 가 levels 가 아니면 버림.
+- 챕터 영상: 자동으로 챕터 이동하던 것(2.1.95)을 바꿔, 메뉴 '구간 분석 · 챕터 N곡'을 고르면 chOn(id)(localStorage td.segCh, 300개) → stepMarks 가 챕터. 다시 고르면 끔.
 
 ## 2026-12-20 09시 챕터 다음/이전 · 분석 상태 표시 (PC 2.1.95 · 안드로이드 TD 1.5.18 · 아이폰 TD 1.0.35)
 - 아이폰에서 메뉴가 안 보이던 것은 실시간 방송이었음(사용자 확인, 정상).

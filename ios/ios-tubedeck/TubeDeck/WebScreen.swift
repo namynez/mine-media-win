@@ -234,6 +234,8 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
             UIPasteboard.general.string = a.first as? String
         case "open":
             if let s = a.first as? String, let u = URL(string: s) { UIApplication.shared.open(u) }
+        case "gapStop": // 구간 분석 멈춤
+            if let k = (a.first as? NSNumber)?.intValue { gapStopLock.lock(); gapStopSet.insert(k); gapStopLock.unlock() }
         case "gapLevels": // 구간 분석: 엔진이 받아 둔 소리(m4a)의 0.1초마다 크기 → __gapPart / __gapDone
             if let p = a.first as? String, let k = a.count > 1 ? (a[1] as? NSNumber)?.intValue : nil { gapLevels(path: p, k: k) }
         case "mm": // 'MineMusic으로 듣기': minemusic://add?d=... 로 MineMusic 앱을 띄움 (앱이 없으면 알림)
@@ -260,6 +262,9 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
     }
 }
 
+let gapStopLock = NSLock()
+var gapStopSet = Set<Int>()   // 구간 분석 멈춤 (gapStop)
+
 // 구간 분석 재료 (MineMusic 아이폰 NativeAudio.swift gapFile 과 같은 방식 — 고치면 양쪽 같이)
 extension WebController {
     func gapLevels(path: String, k: Int) {
@@ -278,6 +283,8 @@ extension WebController {
             var sum = 0.0, cnt = 0
             var sent = 0, inOut = 0 // 넘긴 칸 수, out 에 든 칸 수 (5분 = 3000칸마다 먼저 넘김)
             while file.framePosition < file.length {
+                gapStopLock.lock(); let stop = gapStopSet.contains(k); gapStopLock.unlock()
+                if stop { return send("window.__gapDone&&window.__gapDone(\(k),null,'멈춤')") }
                 do { try file.read(into: buf, frameCount: win * 20) } catch { break }
                 let n = Int(buf.frameLength)
                 guard n > 0, let data = buf.floatChannelData else { break }

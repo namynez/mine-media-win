@@ -43,6 +43,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
+    static final java.util.Set<Integer> gapStopped = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>()); // 구간 분석 멈춤
     static final String BASE = "http://127.0.0.1:37861/";
     static final String ACTION_FINISH = "com.octopusy.tubedeck.FINISH";
     static final String ACTION_PIP = "com.octopusy.tubedeck.PIP";
@@ -600,6 +601,10 @@ public class MainActivity extends Activity {
         public int tvMargin() { return tvMarginPref(); }
 
         /** 구간 분석: 엔진이 받아 둔 소리(m4a)의 0.1초마다 크기 → 화면(__gapPart 조금씩, __gapDone 남은 꼬리) → 엔진이 곡 사이를 찾음 */
+        /** 구간 분석 멈춤: 다음 조각(5분어치)을 넘길 때 끊음 */
+        @JavascriptInterface
+        public void gapStop(int k) { gapStopped.add(k); }
+
         @JavascriptInterface
         public void gapLevels(String path, int k) {
             new Thread(() -> {
@@ -607,6 +612,7 @@ public class MainActivity extends Activity {
                 try {
                     long t0 = System.currentTimeMillis();
                     r = GapLevels.levels(path, (start, csv) -> {
+                        if (gapStopped.contains(k)) throw new RuntimeException("멈춤");
                         final String pj = "window.__gapPart&&window.__gapPart(" + k + "," + start + "," + JSONObject.quote(csv) + ")";
                         ui.post(() -> js(pj));
                     });
