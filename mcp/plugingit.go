@@ -93,7 +93,7 @@ func pluginGitSetup() error {
 		if errors.Is(err, errGitLogin) && runtime.GOOS == "windows" {
 			// MineMedia 가 띄운 git 은 창을 못 보여 줄 때가 있어 보이는 창에서 로그인
 			g := gitExe()
-			ps := "$host.UI.RawUI.WindowTitle='MineMedia - GitHub 로그인'; Write-Host 'GitHub 로그인 창(또는 브라우저)이 뜨면 로그인해 주세요...'; & '" + strings.ReplaceAll(g, "'", "''") + "' ls-remote '" + pluginRepo + "' HEAD; if ($LASTEXITCODE -eq 0) { Write-Host ''; Write-Host '로그인 됐어요. 이 창을 닫고 Claude 에게 다시 연결해 달라고 하세요.' } else { Write-Host ''; Write-Host '로그인하지 못했어요.' }; Read-Host '닫으려면 Enter'"
+			ps := "$host.UI.RawUI.WindowTitle='MineMedia - GitHub 로그인'; Write-Host 'GitHub 로그인 창(또는 브라우저)이 뜨면 로그인해 주세요...'; & '" + strings.ReplaceAll(g, "'", "''") + "' ls-remote '" + pluginRepo + "' HEAD; if ($LASTEXITCODE -ne 0) { Write-Host ''; Write-Host '저장된 GitHub 로그인이 이 저장소에 맞지 않아 지우고 다시 로그인해요...'; \"protocol=https`nhost=github.com`n\" | & '" + strings.ReplaceAll(g, "'", "''") + "' credential reject; & '" + strings.ReplaceAll(g, "'", "''") + "' ls-remote '" + pluginRepo + "' HEAD }; if ($LASTEXITCODE -eq 0) { Write-Host ''; Write-Host '로그인 됐어요. 이 창을 닫고 Claude 에게 다시 연결해 달라고 하세요.' } else { Write-Host ''; Write-Host '로그인하지 못했어요.' }; Read-Host '닫으려면 Enter'"
 			if e := startVisibleX("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps); e == nil {
 				return errors.New("GitHub 로그인 창을 따로 띄웠어요. 로그인한 뒤 다시 setup 해 주세요 (git: " + clip(out, 200) + ")")
 			}
