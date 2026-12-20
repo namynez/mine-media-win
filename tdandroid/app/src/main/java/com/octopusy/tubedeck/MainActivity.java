@@ -353,6 +353,15 @@ public class MainActivity extends Activity {
         doXfer(u);
     }
 
+    // 재생 중에는 화면 켜 두기 (구글 TV 화면 보호기·폰 화면 꺼짐 막기). 멈추면 1분 뒤에 풂 —
+    // 다음 영상으로 넘어가는 사이에 바로 풀면 오래 손대지 않은 TV 는 그 틈에 화면 보호기가 떠 버림
+    private final Runnable screenOff = () -> getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    private void keepScreen(boolean on) {
+        ui.removeCallbacks(screenOff);
+        if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else ui.postDelayed(screenOff, 60_000);
+    }
+
     private void js(String code) { if (web != null) web.evaluateJavascript(code, null); }
 
     @Override
@@ -670,6 +679,7 @@ public class MainActivity extends Activity {
         public void playing(boolean on, String title) {
             playingNow = on;
             ui.post(() -> {
+                keepScreen(on);
                 updatePip();
                 EngineService es = EngineService.instance;
                 if (es != null) es.setPlaying(on, title == null ? "" : title);
