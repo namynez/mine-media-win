@@ -47,9 +47,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.100 (AI 곡 이름 저절로 찾기 켜고 끄기) · PC 리모컨 1.2.4 · 트레이 1.1.11
-- TubeDeck 안드로이드 1.5.22 (136) · MineMusic 안드로이드 1.0.69 (70) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.38 (40) · MineMusic 1.0.47 (49)
+- PC 묶음 2.1.101 (곡 사이 찾기 v4 음악 내용 · 챕터가 앞쪽만인 영상) · PC 리모컨 1.2.4 · 트레이 1.1.11
+- TubeDeck 안드로이드 1.5.23 (137) · MineMusic 안드로이드 1.0.69 (70) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.39 (41) · MineMusic 1.0.47 (49)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -84,6 +84,18 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 13시 곡 사이 찾기 v4 = 소리 + 음악 내용 (PC 2.1.101) · 챕터가 앞쪽만인 영상 (PC·폰 TD 1.5.23·1.0.39)
+- 사용자: "소리만으로 구분하기에는 한계 … 음악의 내용이 달라지는 것도 확인해서 나눌 수 있을까?" → PC 먼저.
+- kpopplayer/music.go: analyzeAudio(ffmpeg 8kHz 한 번) → 0.1초 dB + 0.5초마다 FFT 4096 → 조성(65~2000Hz 12음 분포)·음색(100~3800Hz mel 24띠 log). seg/<id>.ft(36바이트/0.5초)로 남김. musicNovOf: 앞 20초 vs 뒤 20초 평균 차이 nc(조성 1-cos)·nm(음색 표준화 거리), 조용한 칸은 뺌. repeat(t): 뒤 20초 조성이 앞 200초 안 어디와 (12키 돌려도) 가장 비슷한 정도.
+- 실제 두 발라드 모음(소리 파일을 PC 에서 받아 시험): 확실한 경계 nc 중앙 0.51·nm 0.82, 곡 가운데 nc 0.11·nm 0.30. 반복은 경계 0.95·곡 가운데 0.98.
+- findSongGapsM(db, step, mv) (mv nil = v3 그대로, 폰): 3b 약한 쉼이라도 strong(조성 ≥0.4 또는 합 nc/0.5+nm/0.8 ≥2.0, 그리고 반복 <0.975)이면 지킴 / 4 짧은 곡은 한쪽만 strong 이면 다른 쪽을 뺌 / 5 긴 곡은 musicCut(합 ≥2.0, ±3초 안 0.5초 평균이 곡 크기-8dB 보다 작고 반복 <0.975) 먼저 / 6 조용한 곳이 없어도 nc≥0.4·합≥2.0 인 30초 안 최고점(경계에서 45초·중앙값 45% 넘게)에 더함.
+- 받아 적기(PC Whisper)로 확인: rzhC4guqgU8 1:03:02 는 같은 곡(마지막 후렴 키 올림) → 반복 0.986 으로 거름 / -qzSz2NqFyk 1:33:10 새 곡(신촌을 못 가) → v4 가 찾음(v3 놓침) / 3:00:21 새 곡으로 보임 → 찾음 / 2:20:23 새 곡으로 보임 → 찾음 / 3:41:19 같은 곡인데 v4 가 나눔(남은 잘못 하나) / 1:01:58 같은 곡인데 v3·v4 둘 다 나눔.
+  결과: 74곡·75곡(v3 72·71), 2분 미만 1, 7분 넘음 0·1.
+- silenceVer 4 (PC), silenceVerPhone 3 (폰 결과의 V, 폰 다시 재기는 V==2 만). PC 는 .lv+.ft 가 있으면 다시 계산, .ft 가 없던 v3 결과는 소리를 다시 풀어(90초쯤) 다시 나눔. tubedeck/segs_phone.go 의 findSongGaps 는 v3 그대로(폰은 음악 특징 없음).
+- 시험: music_test.go(AUDIO=소리 파일들, 받아 적기로 확인한 곳 표시), lvmusic_test.go(LV·NV), chpart_test.go.
+- 챕터가 앞쪽만 (사용자: "챕터가 나눠진 곡이라도 앞쪽 몇개만 구분해놓은 경우가 많았다. 챕터 마지막 이후 구간도 확인하자"): chaptersPartial = 마지막 챕터가 10분 넘고 다른 챕터 중앙값의 2.5배 넘음 → ytVidSongs 가 챕터로 자르지 않고 영상 전체 한 곡(구간 분석이 챕터 제목·시각을 trackSources 로 쓰고 뒤는 나눔). TubeDeck chFull() 같은 규칙: 앞쪽만이면 메뉴는 보통 구간 분석, 막대에 구간, chapterAt 은 구간을 먼저, 'MineMusic으로 듣기 · 영상 전체 (챕터 뒤는 구간 분석)'.
+- 폰 저장소: tubedeck·tdandroid·ios-tubedeck 만 옮김. kpopplayer(2.1.99~101 의 AI 표시·v4·챕터)는 PC 에만 쓰이는 것이라 폰 MineMusic 은 다음에 폰 판 올릴 때 같이.
 
 ## 2026-12-20 12시 AI 곡 이름 저절로 찾기 켜고 끄기 (PC 2.1.100) — 사용자: "휘스퍼를 통해서 제목 찾기기능을 끌수도 있게 하자. 항상 자동으로 시작하니까", "튜브덱도 같은 일을 하는것 같은데"
 - TubeDeck PC 구간 분석은 MineMusic 엔진이 하므로 그 뒤 AI 도 MineMusic 엔진(같은 일). 켜고 끄기는 엔진 하나: POST /api/songid/auto {on} (끄면 songIDStop 과 같음, songid-off 파일).

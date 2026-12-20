@@ -37,10 +37,30 @@ func segOK() bool { return !onAndroid } // 챕터 자르기: PC 만 (ffmpeg)
 func ytThumb(id string) string { return "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg" }
 
 // 영상 → 곡들 (챕터가 2개 넘으면 챕터마다)
+// 챕터가 앞쪽 몇 곡만 나눠 놓고 마지막 챕터가 영상 끝까지 길게 남은 경우 (12-20 사용자: "앞쪽 몇개만 구분해놓은 경우가 많았다.
+// 챕터 마지막 이후 구간도 확인하자") — 마지막 챕터가 10분 넘고 다른 챕터 길이 중앙값의 2.5배 넘음
+func chaptersPartial(chs []ytChapter, dur float64) bool {
+	if len(chs) < 2 || dur <= 0 {
+		return false
+	}
+	c := append([]ytChapter(nil), chs...)
+	sort.SliceStable(c, func(a, b int) bool { return c[a].Start < c[b].Start })
+	var ls []float64
+	for i := 0; i+1 < len(c); i++ {
+		ls = append(ls, c[i+1].Start-c[i].Start)
+	}
+	sort.Float64s(ls)
+	last := dur - c[len(c)-1].Start
+	return last > 600 && last > 2.5*ls[len(ls)/2]
+}
+
 func ytVidSongs(id, title, channel string, chs []ytChapter, dur float64) []Song {
 	img := ytThumb(id)
 	sort.SliceStable(chs, func(a, b int) bool { return chs[a].Start < chs[b].Start })
-	if len(chs) >= 2 && segOK() {
+	if chaptersPartial(chs, dur) && segOK() {
+		// 챕터로 자르지 않고 영상 전체 한 곡 → 곡 구간 분석이 챕터 제목·시각을 그대로 쓰고(trackSources) 그 뒤는 소리·음악으로 나눔
+		logf("영상 %s: 챕터 %d개가 앞쪽만 (마지막 챕터 %.0f분) → 영상 전체로 구간 분석", id, len(chs), (dur-chs[len(chs)-1].Start)/60)
+	} else if len(chs) >= 2 && segOK() {
 		var out []Song
 		for i, c := range chs {
 			end := c.End
