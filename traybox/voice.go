@@ -51,6 +51,9 @@ func setVoice(on bool) {
 // voice.json 의 "hotkey" 로 바꿈: "Ctrl+Alt+M", "Ctrl+Shift+F9", "Win+Alt+V" …
 const voiceKeyDefault = "Ctrl+Alt+M"
 
+// 기본 키가 다른 프로그램에 걸려 있으면 차례로 (1.2.1: 사용자 PC 에서 Ctrl+Alt+M 도 이미 쓰임)
+var voiceKeyFallback = []string{"Ctrl+Alt+M", "Ctrl+Alt+J", "Ctrl+Alt+K", "Ctrl+Alt+F9", "Ctrl+Shift+F9", "Ctrl+Alt+F12", "Pause"}
+
 // 내 이름표: %LOCALAPPDATA%\MineMediaTray\voice.json  {"hotkey": "Ctrl+Alt+M", "aliases": {"작업 폴더": "D:\\Work"}}
 type voiceUserCfg struct {
 	Hotkey  string            `json:"hotkey,omitempty"`
@@ -117,15 +120,21 @@ func parseHotkey(s string) (mods, vk uint32, name string, ok bool) {
 	return mods, vk, strings.Join(parts, "+"), true
 }
 
-func voiceHotkey() (mods, vk uint32, name string) {
-	if s := voiceUser().Hotkey; s != "" {
-		if m, v, n, ok := parseHotkey(s); ok {
-			return m, v, n
-		}
-		logf("voice.json 단축키를 알아보지 못함: %q → 기본 %s", s, voiceKeyDefault)
+// 사용자가 voice.json 에 정한 단축키 (기본값 그대로거나 못 알아보면 "")
+func voiceHotkeyUser() string {
+	s := voiceUser().Hotkey
+	if s == "" {
+		return ""
 	}
-	m, v, n, _ := parseHotkey(voiceKeyDefault)
-	return m, v, n
+	_, _, n, ok := parseHotkey(s)
+	if !ok {
+		logf("voice.json 단축키를 알아보지 못함: %q → 기본", s)
+		return ""
+	}
+	if n == voiceKeyDefault {
+		return ""
+	}
+	return n
 }
 
 var voiceKeyNow struct {
@@ -163,7 +172,7 @@ func voiceUser() voiceUserCfg {
 	var c voiceUserCfg
 	b, err := os.ReadFile(voiceCfgPath())
 	if err != nil {
-		c = voiceUserCfg{Hotkey: voiceKeyDefault, Aliases: map[string]string{},
+		c = voiceUserCfg{Aliases: map[string]string{},
 			Note: "hotkey: 음성 명령 단축키 (예: Ctrl+Alt+M, Ctrl+Shift+F9). aliases: \"부르는 이름\": \"열 것\" — 프로그램(exe)·폴더·파일·웹 주소. 예: \"작업 폴더\": \"D:\\\\Work\", \"메일\": \"https://mail.google.com\". 고친 뒤 저장하면 바로 씀."}
 		bb, _ := json.MarshalIndent(c, "", "  ")
 		os.WriteFile(voiceCfgPath(), bb, 0644)

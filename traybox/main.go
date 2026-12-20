@@ -28,7 +28,7 @@ import (
 
 const (
 	appName    = "MineMediaTray"
-	appVersion = "1.2.1"
+	appVersion = "1.2.2"
 	hostAddr   = "127.0.0.1:37890"
 	trayHeader = "X-MineMedia-Tray"
 )

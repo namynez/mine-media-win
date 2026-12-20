@@ -48,8 +48,8 @@ const (
 
 var voiceHK struct {
 	on     bool
-	key    string // 걸어 둔 단축키
-	warned string // 이 단축키로 이미 알렸음
+	user   string // voice.json 에 정한 단축키 ("" = 기본, 비어 있는 것을 차례로)
+	warned string // 이미 알린 것
 }
 
 func guiVoiceHotkey() {
@@ -61,27 +61,46 @@ func guiVoiceHotkey() {
 // GUI 스레드에서
 func voiceHotkeyApply(hwnd uintptr) {
 	want := voiceOn()
-	mods, vk, name := voiceHotkey()
-	if want == voiceHK.on && (!want || name == voiceHK.key) {
+	user := voiceHotkeyUser()
+	if want == voiceHK.on && (!want || user == voiceHK.user) {
 		return
 	}
 	if voiceHK.on {
 		pUnregHotKey.Call(hwnd, voiceHKID)
-		voiceHK.on, voiceHK.key = false, ""
+		voiceHK.on = false
 	}
+	voiceHK.user = user
 	if !want {
 		return
 	}
-	r, _, e := pRegHotKey.Call(hwnd, voiceHKID, uintptr(mods|modNoRep), uintptr(vk))
-	if r == 0 {
-		logf("음성 명령 단축키 %s 를 걸지 못함: %v", name, e)
-		if voiceHK.warned != name {
-			voiceHK.warned = name
-			go guiNotify("음성 명령 단축키를 쓸 수 없어요", name+" 를 다른 프로그램이 쓰고 있어요. 트레이 창 '이름 정하기…'의 hotkey 에서 바꿔 주세요")
+	try := voiceKeyFallback
+	if user != "" {
+		try = []string{user}
+	}
+	name := ""
+	var busy []string
+	for _, k := range try {
+		mods, vk, n, _ := parseHotkey(k)
+		if r, _, e := pRegHotKey.Call(hwnd, voiceHKID, uintptr(mods|modNoRep), uintptr(vk)); r != 0 {
+			name = n
+			break
+		} else {
+			logf("음성 명령 단축키 %s 를 걸지 못함: %v", n, e)
+			busy = append(busy, n)
+		}
+	}
+	if name == "" {
+		if voiceHK.warned != strings.Join(busy, ",") {
+			voiceHK.warned = strings.Join(busy, ",")
+			go guiNotify("음성 명령 단축키를 쓸 수 없어요", strings.Join(busy, ", ")+" 를 다른 프로그램이 쓰고 있어요. 트레이 창 '이름 정하기…'에서 \"hotkey\" 를 정해 주세요")
 		}
 		return
 	}
-	voiceHK.on, voiceHK.key = true, name
+	if len(busy) > 0 && voiceHK.warned != name {
+		voiceHK.warned = name
+		go guiNotify("음성 명령 단축키: "+name, strings.Join(busy, ", ")+" 는 다른 프로그램이 쓰고 있어서 "+name+" 로 정했어요")
+	}
+	voiceHK.on = true
 	voiceKeyNow.Lock()
 	voiceKeyNow.name = name
 	voiceKeyNow.Unlock()

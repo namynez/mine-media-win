@@ -47,7 +47,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.116 · 트레이 1.2.1 (음성 명령 단축키 Ctrl+Alt+M) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
+- PC 묶음 2.1.117 · 트레이 1.2.2 (음성 명령 단축키: 비어 있는 것을 차례로) · 안드로이드 TD 1.5.29(143)·MM 1.0.76(77) · 아이폰 TD 1.0.45(47)·MM 1.0.54(56) · PC 리모컨 1.2.4
 - TubeDeck 안드로이드 1.5.28 (142) · MineMusic 안드로이드 1.0.74 (75) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.44 (46) · MineMusic 1.0.52 (54)
 
@@ -84,6 +84,10 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 20시 10분 단축키가 비어 있는 것을 차례로 (PC 2.1.117 · 트레이 1.2.2) — 사용자: "동작 안 하는데?"
+- 사용자 PC 트레이 기록: "Ctrl+Alt+M 를 걸지 못함: Hot key is already registered" (다른 프로그램이 씀, 무엇인지는 모름).
+- voice.json 에 hotkey 를 따로 정하지 않았으면 Ctrl+Alt+M → Ctrl+Alt+J → Ctrl+Alt+K → Ctrl+Alt+F9 → Ctrl+Shift+F9 → Ctrl+Alt+F12 → Pause 중 처음 걸리는 것, 기본이 막혔으면 정한 키를 알림으로. 사용자가 정한 키는 그것만(안 되면 알림). 트레이 창에 지금 걸린 키가 보임.
 
 ## 2026-12-20 20시 음성 명령 단축키 바꿈 (PC 2.1.116 · 트레이 1.2.1) — 사용자: "Ctrl+Alt+Space 는 클로드가 실행되는데?"
 - Claude 데스크톱 앱의 빠른 실행 단축키와 겹침 → 기본 Ctrl+Alt+M. voice.json "hotkey"(Ctrl·Alt·Shift·Win + 글자·숫자·F1~F24·Space·Pause 등, 꾸밈키 없는 글자는 안 됨)로 바꿀 수 있고, 저장하면 3초 안에 다시 걸림(voiceCfgWatch). 못 걸면 단축키 이름과 함께 한 번 알림.
