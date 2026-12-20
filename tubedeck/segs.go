@@ -30,7 +30,10 @@ type segMark struct {
 	Title string  `json:"title,omitempty"`
 	Chk   bool    `json:"c,omitempty"`
 	AI    bool    `json:"ai,omitempty"`
+	V     int     `json:"v,omitempty"` // 첫 곡에만: 곡 사이 찾은 방식 (MineMusic silenceVer 와 같은 수)
 }
+
+const segGapVer = 2 // findSongGaps v2 — kpopplayer silenceVer 와 같이 올림
 
 type segJob struct {
 	mu      sync.Mutex
@@ -102,15 +105,21 @@ func mmGetJSONCtx(ctx context.Context, path string, timeout time.Duration, v any
 }
 
 // MineMusic 이 이미 아는 구간
-func mmKnownMarks(id string) []segMark {
+func mmKnownMarks(id string) []segMark { m, _ := mmKnownMarksOld(id); return m }
+
+// old: MineMusic 이 예전 방식으로 나눈 것 (다시 찾으면 새 방식으로)
+func mmKnownMarksOld(id string) ([]segMark, bool) {
 	if !mmUp() {
-		return nil
+		return nil, false
 	}
-	var r struct{ Marks []segMark }
+	var r struct {
+		Marks []segMark
+		Old   bool
+	}
 	if mmGetJSON("/api/marks?id="+url.QueryEscape(id), 3*time.Second, &r) != nil || len(r.Marks) < 2 {
-		return nil
+		return nil, false
 	}
-	return r.Marks
+	return r.Marks, r.Old
 }
 
 func segStartPC(id string, dur float64) *segJob {
@@ -219,13 +228,20 @@ func registerSegments(mux *http.ServeMux) {
 			writeJSON(w, out)
 			return
 		}
-		m := segKnown(id)
+		m, old := segKnownOld(id)
 		if len(m) >= 2 {
-			writeJSON(w, map[string]any{"state": "done", "marks": m})
+			writeJSON(w, map[string]any{"state": "done", "marks": m, "old": old})
 			return
 		}
 		writeJSON(w, map[string]any{"state": "idle", "marks": []segMark{}})
 	})
+}
+
+func segKnownOld(id string) ([]segMark, bool) {
+	if onAndroid {
+		return segPhoneKnown(id), false
+	}
+	return mmKnownMarksOld(id)
 }
 
 // 이 기기가 아는 구간 (PC: MineMusic, 폰: TubeDeck 저장)

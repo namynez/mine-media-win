@@ -30,11 +30,46 @@ type silenceResult struct {
 	V      int       `json:"v"`
 }
 
-const silenceVer = 1
+const silenceVer = 2 // 2: 곡 사이 찾기 v2 (보통 쉼 길이·짧은 곡 합치기)
 
 var silMu sync.Map
 
 func silenceFile(id string) string { return filepath.Join(appDir, "seg", id+".sil.json") }
+
+// 잰 소리 크기(0.1초마다, 정수 dB 한 바이트씩)도 남겨 둠 → 곡 사이 찾는 방식이 바뀌면 소리를 다시 받지 않고 다시 계산
+// (3시간 영상 ≈ 108KB)
+func levelsFile(id string) string { return filepath.Join(appDir, "seg", id+".lv") }
+
+func saveLevels(id string, db []float64) {
+	b := make([]byte, len(db))
+	for i, v := range db {
+		b[i] = byte(int8(math.Max(-127, math.Min(0, math.Round(v)))))
+	}
+	os.MkdirAll(filepath.Dir(levelsFile(id)), 0755)
+	os.WriteFile(levelsFile(id), b, 0644)
+}
+
+func loadLevels(id string) []float64 {
+	b, err := os.ReadFile(levelsFile(id))
+	if err != nil || len(b) < 100 {
+		return nil
+	}
+	db := make([]float64, len(b))
+	for i, v := range b {
+		db[i] = float64(int8(v))
+	}
+	return db
+}
+
+// 예전 방식(silenceVer 가 다름)으로 찾은 곡 사이인지 — 그렇다면 다시 찾음 (PC: 남긴 크기나 받아 둔 소리로)
+func silStale(id string) bool {
+	b, err := os.ReadFile(silenceFile(id))
+	if err != nil {
+		return false
+	}
+	var r silenceResult
+	return json.Unmarshal(b, &r) == nil && r.V != silenceVer
+}
 
 func silencePoints(id string) (*silenceResult, error) {
 	cache := silenceFile(id)
@@ -53,6 +88,13 @@ func silencePoints(id string) (*silenceResult, error) {
 			return &r, nil
 		}
 	}
+	if db := loadLevels(id); db != nil { // 남긴 크기로 다시 계산 (소리를 다시 받지 않음)
+		r := &silenceResult{Points: findSongGaps(db, 0.1), Dur: float64(len(db)) * 0.1, V: silenceVer}
+		if b, err := json.Marshal(r); err == nil {
+			os.WriteFile(cache, b, 0644)
+		}
+		return r, nil
+	}
 	j := startAudio(id)
 	select {
 	case <-j.done:
@@ -70,6 +112,7 @@ func silencePoints(id string) (*silenceResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	saveLevels(id, db)
 	r := &silenceResult{Points: findSongGaps(db, 0.1), Dur: float64(len(db)) * 0.1, V: silenceVer}
 	os.MkdirAll(filepath.Dir(cache), 0755)
 	if b, err := json.Marshal(r); err == nil {
@@ -116,8 +159,16 @@ func levelsDB(ff, src string) ([]float64, error) {
 	return db, nil
 }
 
-// 곡 사이 찾기: 곡 크기(중앙값)보다 22dB 넘게 작은(-62~-30dBFS 사이로 맞춤) 구간이 0.6초 넘게 이어지면 후보.
-// 너무 가까운 후보(30초 안)는 더 길고 조용한 쪽만 남김. 처음·끝 10초 안은 뺌.
+// 곡 사이 찾기 v2 (2026-12-20, 사용자: "같은 곡인데 나누어져 있다 … 여러 곡이면 구간 사이의 무음구간은 일정하지 않을까? 처음 몇 구간을 보고 공통 간격을 찾고, 불규칙하면 적당히")
+//  1. 후보: 곡 크기(중앙값)보다 22dB 넘게 작은(-62~-30dBFS 로 맞춤) 곳이 0.6초 넘게 이어짐. 처음·끝 10초 안은 뺌.
+//  2. 이 영상의 '보통 곡 사이': 확실한 후보(길고 조용한 순)를 곡 사이 수쯤(영상 길이/200초, 5~60개) 골라 길이·조용함 중앙값.
+//     길이가 고르면(사분위 폭 ≤ 중앙값의 60%) 그 60% 보다 짧은 쉼은 곡 안의 쉼으로 봄, 들쭉날쭉하면 길이로는 거르지 않음.
+//     조용함도: 보통 곡 사이보다 8dB(들쭉날쭉하면 12dB) 넘게 시끄러운 쉼은 곡 안의 쉼.
+//  3. 30초 안에 겹치면 더 확실한 쪽만.
+//  4. 나뉜 곡 길이의 중앙값보다 한참(35%) 짧은 곡이 생기면 그 양쪽 경계 중 약한 것을 빼서 합침 (곡이 4개 이상일 때)
+//  5. 경계는 다음 곡 첫소리 0.2초 앞.
+//
+// MineMusic(kpopplayer/silence.go)·TubeDeck(tubedeck/segs_phone.go) 둘 다 같은 것 — 고치면 양쪽 같이.
 func findSongGaps(db []float64, step float64) []float64 {
 	n := len(db)
 	if n == 0 {
@@ -128,7 +179,7 @@ func findSongGaps(db []float64, step float64) []float64 {
 	sort.Float64s(s)
 	med := s[n/2]
 	th := math.Max(-62, math.Min(-30, med-22))
-	type cand struct{ start, end, score float64 }
+	type cand struct{ start, end, len, mean, score float64 }
 	var cs []cand
 	minRun := int(math.Ceil(0.6 / step))
 	for i := 0; i < n; {
@@ -146,17 +197,44 @@ func findSongGaps(db []float64, step float64) []float64 {
 			st, en := float64(i)*step, float64(j)*step
 			mean := sum / float64(j-i)
 			if st > 10 && en < total-10 {
-				cs = append(cs, cand{st, en, (en - st) + (th-mean)/10})
+				cs = append(cs, cand{st, en, en - st, mean, (en - st) + (th-mean)/10})
 			}
 		}
 		i = j
 	}
+	if len(cs) == 0 {
+		return nil
+	}
 	sort.Slice(cs, func(a, b int) bool { return cs[a].score > cs[b].score })
+	// 2) 보통 곡 사이 길이 배우기
+	k := int(math.Round(total / 200)) // 곡이 3분 남짓이면 곡 사이 수쯤 (가장 긴 몇 개만 보면 고르게 보여 버림)
+	k = max(5, min(60, k))
+	k = min(k, len(cs))
+	ls := make([]float64, 0, k)
+	ds := make([]float64, 0, k)
+	for _, c := range cs[:k] {
+		ls = append(ls, c.len)
+		ds = append(ds, c.mean)
+	}
+	sort.Float64s(ls)
+	sort.Float64s(ds)
+	dm := ds[len(ds)/2] // 보통 곡 사이의 조용함(dB)
+	lm := ls[len(ls)/2]
+	q1, q3 := ls[len(ls)/4], ls[(len(ls)*3)/4]
+	minLen, louder := 0.6, 12.0 // 들쭉날쭉: 길이로는 거르지 않고 조용함·짧은 곡 합치기로
+	if len(ls) >= 3 && q3-q1 <= 0.6*lm {
+		minLen, louder = math.Max(0.6, 0.6*lm), 8.0
+	}
+	maxMean := dm + louder // 보통 곡 사이보다 이만큼 넘게 시끄러우면 곡 안의 쉼
+	// 3) 30초 안 겹침
 	var keep []cand
 	for _, c := range cs {
+		if c.len+1e-9 < minLen || c.mean > maxMean {
+			continue
+		}
 		ok := true
-		for _, k := range keep {
-			if math.Abs(c.end-k.end) < 30 {
+		for _, kp := range keep {
+			if math.Abs(c.end-kp.end) < 30 {
 				ok = false
 				break
 			}
@@ -165,11 +243,50 @@ func findSongGaps(db []float64, step float64) []float64 {
 			keep = append(keep, c)
 		}
 	}
+	sort.Slice(keep, func(a, b int) bool { return keep[a].end < keep[b].end })
+	// 4) 유난히 짧은 곡 합치기
+	for iter := 0; iter < 200 && len(keep) >= 3; iter++ {
+		bounds := make([]float64, 0, len(keep)+2)
+		bounds = append(bounds, 0)
+		for _, c := range keep {
+			bounds = append(bounds, c.end)
+		}
+		bounds = append(bounds, total)
+		segs := make([]float64, len(bounds)-1)
+		for i := range segs {
+			segs[i] = bounds[i+1] - bounds[i]
+		}
+		ss := append([]float64(nil), segs...)
+		sort.Float64s(ss)
+		sm := ss[len(ss)/2]
+		wi := -1
+		for i, l := range segs {
+			if l < 0.35*sm && (wi < 0 || l < segs[wi]) {
+				wi = i
+			}
+		}
+		if wi < 0 {
+			break
+		}
+		// 곡 wi 는 경계 keep[wi-1](앞)·keep[wi](뒤) 사이 → 약한 쪽을 뺌
+		drop := -1
+		switch {
+		case wi == 0:
+			drop = 0
+		case wi == len(segs)-1:
+			drop = len(keep) - 1
+		case keep[wi-1].score <= keep[wi].score:
+			drop = wi - 1
+		default:
+			drop = wi
+		}
+		keep = append(keep[:drop], keep[drop+1:]...)
+	}
 	var pts []float64
-	for _, k := range keep {
-		p := k.end - 0.2 // 다음 곡 첫소리 바로 앞
-		if p < k.start {
-			p = k.start
+	for _, kp := range keep {
+		p := kp.end - 0.2 // 다음 곡 첫소리 바로 앞
+		if p < kp.start {
+			p = kp.start
 		}
 		pts = append(pts, math.Round(p*10)/10)
 	}
@@ -181,12 +298,17 @@ func findSongGaps(db []float64, step float64) []float64 {
 // + 설명란·고정 댓글의 번호 목록이 곡 수와 맞으면 제목
 // dur: 화면이 아는 영상 길이 (시간표가 앞부분만 덮는지 보려고, 모르면 0)
 func analyzeMarks(id string, dur float64) ([]Mark, float64, error) {
-	if m, ok := marksGet(id); ok && marksComplete(id, m, dur) {
+	stale := segOK() && silStale(id) // 예전 방식으로 나눈 곡 → 새 방식으로 다시 (PC)
+	if m, ok := marksGet(id); ok && marksComplete(id, m, dur) && !stale {
 		return m, 0, nil
 	}
 	res, err := silencePoints(id)
 	if err != nil {
 		return nil, 0, err
+	}
+	if stale {
+		logf("곡 구간 %s: 새 방식(v%d)으로 다시 나눔", id, silenceVer)
+		return gapMarksFresh(id, res.Points, res.Dur), res.Dur, nil
 	}
 	if m, ok := marksGet(id); ok && marksComplete(id, m, res.Dur) { // 기다리는 동안 다른 쪽이 끝냈으면
 		return m, res.Dur, nil
@@ -197,11 +319,24 @@ func analyzeMarks(id string, dur float64) ([]Mark, float64, error) {
 // 곡 사이 시각들(분석) → 곡 구간: 분석한 경계가 뼈대, 제목은 시간표(챕터·설명란·댓글)·찾아 둔 제목에서 (mergeMarks),
 // 남은 빈 곡은 시각 없는 목록이 곡 수와 맞을 때만. 제목 없는 곡은 화면에 '곡 정보 없음' → AI(PC)·다음 다시 보기로 채워 감
 func gapMarks(id string, points []float64, dur float64) []Mark {
+	return gapMarksOpt(id, points, dur, false)
+}
+
+// 다시 나눔: 예전에 알던 곡 중 새 경계(20초 안)에 붙지 않는 것은 버림 — 예전 방식이 한 곡을 둘로 잘랐던 자리에
+// 붙은 제목이 경계를 되살리지 않게. 시간표(챕터·설명란·댓글)는 trackSources 에서 다시 들어옴
+func gapMarksFresh(id string, points []float64, dur float64) []Mark {
+	return gapMarksOpt(id, points, dur, true)
+}
+
+func gapMarksOpt(id string, points []float64, dur float64, fresh bool) []Mark {
 	defer marksDonePut(id, dur)
 	if segOK() {
 		defer func() { go songIDKick(id) }() // 제목 없는 곡이 남으면 AI(있으면)로 가사 찾기 (PC)
 	}
-	m := buildMarks(id, points, dur)
+	m := buildMarksOpt(id, points, dur, fresh)
+	if len(m) > 0 {
+		m[0].V = silenceVer
+	}
 	marksPut(id, m)
 	logf("곡 구간 %s: 분석 %d곡 (제목 %d곡, 영상 %.0f초)", id, len(m), titledCount(m), dur)
 	return m
@@ -234,9 +369,27 @@ func trackSourcesCached(id string, dur float64) trackSrc {
 
 // 분석한 경계 + 전에 알던 제목·시간표 → 곡 구간 (저장은 부르는 쪽이)
 func buildMarks(id string, points []float64, dur float64) []Mark {
+	return buildMarksOpt(id, points, dur, false)
+}
+
+func buildMarksOpt(id string, points []float64, dur float64, fresh bool) []Mark {
 	var titled []Mark
 	if m, ok := marksGet(id); ok { // 전에 알던 제목(시간표·AI·동기화로 받은 것)
-		titled = append(titled, m...)
+		for _, x := range m {
+			if fresh && x.T > 0 {
+				near := false
+				for _, p := range points {
+					if math.Abs(p-x.T) <= 20 {
+						near = true
+						break
+					}
+				}
+				if !near {
+					continue
+				}
+			}
+			titled = append(titled, x)
+		}
 	}
 	ts := trackSourcesCached(id, dur)
 	titled = append(titled, ts.timed...)
@@ -305,7 +458,7 @@ func registerSilence(mux *http.ServeMux) {
 		if !ok || len(m) < 2 {
 			m = []Mark{}
 		}
-		writeJSON(w, map[string]any{"marks": m, "done": ok && marksComplete(id, m, 0)})
+		writeJSON(w, map[string]any{"marks": m, "done": ok && marksComplete(id, m, 0), "old": silStale(id)})
 	})
 	// 폰: 분석할 소리 파일 (받기가 끝날 때까지 기다림, 긴 영상이라 15분까지) → {path}
 	mux.HandleFunc("/api/silence/src", func(w http.ResponseWriter, r *http.Request) {
@@ -368,6 +521,7 @@ func registerSilence(mux *http.ServeMux) {
 			return
 		}
 		os.MkdirAll(filepath.Dir(silenceFile(id)), 0755)
+		saveLevels(id, db)
 		if bb, err := json.Marshal(silenceResult{Points: pts, Dur: dur, V: silenceVer}); err == nil {
 			os.WriteFile(silenceFile(id), bb, 0644)
 		}

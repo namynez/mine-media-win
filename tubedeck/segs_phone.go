@@ -488,8 +488,16 @@ func m4aMoov(m *m4aStream, chunkOff uint32) []byte {
 }
 
 // ---------- 곡 사이 찾기 (MineMusic kpopplayer/silence.go findSongGaps 와 같음 — 고치면 양쪽 같이) ----------
-// 곡 크기(중앙값)보다 22dB 넘게 작은(-62~-30dBFS 사이로 맞춤) 구간이 0.6초 넘게 이어지면 후보.
-// 너무 가까운 후보(30초 안)는 더 길고 조용한 쪽만 남김. 처음·끝 10초 안은 뺌.
+// 곡 사이 찾기 v2 (2026-12-20, 사용자: "같은 곡인데 나누어져 있다 … 여러 곡이면 구간 사이의 무음구간은 일정하지 않을까? 처음 몇 구간을 보고 공통 간격을 찾고, 불규칙하면 적당히")
+//  1. 후보: 곡 크기(중앙값)보다 22dB 넘게 작은(-62~-30dBFS 로 맞춤) 곳이 0.6초 넘게 이어짐. 처음·끝 10초 안은 뺌.
+//  2. 이 영상의 '보통 곡 사이': 확실한 후보(길고 조용한 순)를 곡 사이 수쯤(영상 길이/200초, 5~60개) 골라 길이·조용함 중앙값.
+//     길이가 고르면(사분위 폭 ≤ 중앙값의 60%) 그 60% 보다 짧은 쉼은 곡 안의 쉼으로 봄, 들쭉날쭉하면 길이로는 거르지 않음.
+//     조용함도: 보통 곡 사이보다 8dB(들쭉날쭉하면 12dB) 넘게 시끄러운 쉼은 곡 안의 쉼.
+//  3. 30초 안에 겹치면 더 확실한 쪽만.
+//  4. 나뉜 곡 길이의 중앙값보다 한참(35%) 짧은 곡이 생기면 그 양쪽 경계 중 약한 것을 빼서 합침 (곡이 4개 이상일 때)
+//  5. 경계는 다음 곡 첫소리 0.2초 앞.
+//
+// MineMusic(kpopplayer/silence.go)·TubeDeck(tubedeck/segs_phone.go) 둘 다 같은 것 — 고치면 양쪽 같이.
 func findSongGaps(db []float64, step float64) []float64 {
 	n := len(db)
 	if n == 0 {
@@ -500,7 +508,7 @@ func findSongGaps(db []float64, step float64) []float64 {
 	sort.Float64s(s)
 	med := s[n/2]
 	th := math.Max(-62, math.Min(-30, med-22))
-	type cand struct{ start, end, score float64 }
+	type cand struct{ start, end, len, mean, score float64 }
 	var cs []cand
 	minRun := int(math.Ceil(0.6 / step))
 	for i := 0; i < n; {
@@ -518,17 +526,44 @@ func findSongGaps(db []float64, step float64) []float64 {
 			st, en := float64(i)*step, float64(j)*step
 			mean := sum / float64(j-i)
 			if st > 10 && en < total-10 {
-				cs = append(cs, cand{st, en, (en - st) + (th-mean)/10})
+				cs = append(cs, cand{st, en, en - st, mean, (en - st) + (th-mean)/10})
 			}
 		}
 		i = j
 	}
+	if len(cs) == 0 {
+		return nil
+	}
 	sort.Slice(cs, func(a, b int) bool { return cs[a].score > cs[b].score })
+	// 2) 보통 곡 사이 길이 배우기
+	k := int(math.Round(total / 200)) // 곡이 3분 남짓이면 곡 사이 수쯤 (가장 긴 몇 개만 보면 고르게 보여 버림)
+	k = max(5, min(60, k))
+	k = min(k, len(cs))
+	ls := make([]float64, 0, k)
+	ds := make([]float64, 0, k)
+	for _, c := range cs[:k] {
+		ls = append(ls, c.len)
+		ds = append(ds, c.mean)
+	}
+	sort.Float64s(ls)
+	sort.Float64s(ds)
+	dm := ds[len(ds)/2] // 보통 곡 사이의 조용함(dB)
+	lm := ls[len(ls)/2]
+	q1, q3 := ls[len(ls)/4], ls[(len(ls)*3)/4]
+	minLen, louder := 0.6, 12.0 // 들쭉날쭉: 길이로는 거르지 않고 조용함·짧은 곡 합치기로
+	if len(ls) >= 3 && q3-q1 <= 0.6*lm {
+		minLen, louder = math.Max(0.6, 0.6*lm), 8.0
+	}
+	maxMean := dm + louder // 보통 곡 사이보다 이만큼 넘게 시끄러우면 곡 안의 쉼
+	// 3) 30초 안 겹침
 	var keep []cand
 	for _, c := range cs {
+		if c.len+1e-9 < minLen || c.mean > maxMean {
+			continue
+		}
 		ok := true
-		for _, k := range keep {
-			if math.Abs(c.end-k.end) < 30 {
+		for _, kp := range keep {
+			if math.Abs(c.end-kp.end) < 30 {
 				ok = false
 				break
 			}
@@ -537,11 +572,50 @@ func findSongGaps(db []float64, step float64) []float64 {
 			keep = append(keep, c)
 		}
 	}
+	sort.Slice(keep, func(a, b int) bool { return keep[a].end < keep[b].end })
+	// 4) 유난히 짧은 곡 합치기
+	for iter := 0; iter < 200 && len(keep) >= 3; iter++ {
+		bounds := make([]float64, 0, len(keep)+2)
+		bounds = append(bounds, 0)
+		for _, c := range keep {
+			bounds = append(bounds, c.end)
+		}
+		bounds = append(bounds, total)
+		segs := make([]float64, len(bounds)-1)
+		for i := range segs {
+			segs[i] = bounds[i+1] - bounds[i]
+		}
+		ss := append([]float64(nil), segs...)
+		sort.Float64s(ss)
+		sm := ss[len(ss)/2]
+		wi := -1
+		for i, l := range segs {
+			if l < 0.35*sm && (wi < 0 || l < segs[wi]) {
+				wi = i
+			}
+		}
+		if wi < 0 {
+			break
+		}
+		// 곡 wi 는 경계 keep[wi-1](앞)·keep[wi](뒤) 사이 → 약한 쪽을 뺌
+		drop := -1
+		switch {
+		case wi == 0:
+			drop = 0
+		case wi == len(segs)-1:
+			drop = len(keep) - 1
+		case keep[wi-1].score <= keep[wi].score:
+			drop = wi - 1
+		default:
+			drop = wi
+		}
+		keep = append(keep[:drop], keep[drop+1:]...)
+	}
 	var pts []float64
-	for _, k := range keep {
-		p := k.end - 0.2 // 다음 곡 첫소리 바로 앞
-		if p < k.start {
-			p = k.start
+	for _, kp := range keep {
+		p := kp.end - 0.2 // 다음 곡 첫소리 바로 앞
+		if p < kp.start {
+			p = kp.start
 		}
 		pts = append(pts, math.Round(p*10)/10)
 	}
@@ -550,7 +624,7 @@ func findSongGaps(db []float64, step float64) []float64 {
 }
 
 func segMarksOf(pts []float64) []segMark {
-	m := []segMark{{T: 0}}
+	m := []segMark{{T: 0, V: segGapVer}}
 	for _, p := range pts {
 		m = append(m, segMark{T: p})
 	}

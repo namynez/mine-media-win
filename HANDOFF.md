@@ -47,9 +47,9 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.96 (구간 분석 멈추기 · 상태 표시 켜고 끄기 · 챕터는 고르면) · PC 리모컨 1.2.4 · 트레이 1.1.10
-- TubeDeck 안드로이드 1.5.20 (134) · MineMusic 안드로이드 1.0.67 (68) · Mine 리모컨 1.1.4 (7)
-- 아이폰 TubeDeck 1.0.36 (38) · MineMusic 1.0.45 (47)
+- PC 묶음 2.1.97 (곡 사이 찾기 v2) · PC 리모컨 1.2.4 · 트레이 1.1.10
+- TubeDeck 안드로이드 1.5.21 (135) · MineMusic 안드로이드 1.0.68 (69) · Mine 리모컨 1.1.4 (7)
+- 아이폰 TubeDeck 1.0.37 (39) · MineMusic 1.0.46 (48)
 
 ## 2026-12-17 한 일
 - TubeDeck 여러 언어 소리(BODA 등): 원래 언어/유튜브 '기본'(더빙) 구분(stream.go outFmt.Orig), 설정 '소리 언어'(S.audioLang, 기본 ko, 'orig'), DASH 언어 메뉴(daudio), HLS applyHlsLang, 안드로이드 재생기는 `/hls/master?...&lang=` 로 서버가 그 언어만 남김(filterMaster lang, engine.js nSetLang·nAudio).
@@ -84,6 +84,15 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 2026-12-17 사용자 결정: 로컬 LLM(노가다 맡기기)은 하지 않음 — Claude가 MCP 도구로 직접 함. 양이 아주 많아져 사용량이 문제 될 때만 다시 검토. (그림·소리를 직접 다루는 지우기·배경 분리·Whisper·생성 편집은 Claude가 못 하므로 로컬 모델이 계속 필요)
 
 - 2026-12-17 사용자 결정 (AI 모델): **개인·비상업 용도 → 라이선스보다 성능 우선, 용량 충분.** 기능별로 소형 모델 여러 개를 처음 쓸 때 받음. 순서: 소리 묶음(받아 적기 Whisper large-v3 기준 + 후보 비교, 소리 찾기 CLAP 큰 판 + BEATs/PANNs) → 그림 묶음(장면·사진 찾기 SigLIP 2 큰 판, 배경 RMBG 2.0(+BiRefNet-HR), 지우기 LaMa(큰 영역은 생성 모델), 얼굴 SCRFD) → 생성 편집(Qwen-Image-Edit / FLUX Kontext). 그래픽카드 메모리 16GB: 한 번에 하나만 올리고 안 쓰면 내림. 후보는 사용자 실제 영상·사진으로 비교해 고름.
+
+## 2026-12-20 11시 곡 사이 찾기 v2 (PC 2.1.97 · 안드로이드 TD 1.5.21·MM 1.0.68 · 아이폰 TD 1.0.37·MM 1.0.46)
+- 사용자: https://youtu.be/Q6hquTF1BlM 의 24·25 구간이 같은 곡인데 나뉨. "여러 곡이면 구간 사이의 무음구간은 일정하지 않을까? 처음 몇 구간을 보고 공통 간격을 찾고, 불규칙하면 적당히". (영상은 작업 공간에서 못 받아 가짜 메들리로만 시험)
+- findSongGaps v2 (kpopplayer/silence.go = tubedeck/segs_phone.go, 똑같아야 함): 후보(예전과 같은 22dB·0.6초) → 점수 순 위 k개(영상 길이/200초, 5~60 — 가장 긴 몇 개만 보면 들쭉날쭉해도 고르게 보여서) 로 보통 쉼 길이 lm·조용함 dm → 고르면(사분위 폭 ≤ 0.6 lm) 0.6 lm 보다 짧거나 dm+8dB 보다 시끄러운 쉼은 버림, 들쭉날쭉하면 길이는 안 보고 dm+12dB 만 → 30초 겹침 → 곡 길이 중앙값의 35% 보다 짧은 곡이 생기면 양쪽 경계 중 약한 것을 뺌(곡 3개 넘을 때).
+- 가짜 메들리 시험 gaps_v2_test.go (gaps_v1_test.go 는 비교용 예전 것): 고른 쉼 + 곡 안 쉼 30곡에서 예전 잘못 나눔 14 → 0. 들쭉날쭉 + 곡 안 쉼은 예전 14 → 0~5(또는 놓침 3). 짧은 곡(60~90초) 40곡 그대로. med7.webm 7곡 그대로.
+- silenceVer 2. 잰 크기를 seg/<id>.lv(0.1초마다 int8 dB)로 남김 → 다음에 방식이 바뀌면 소리를 다시 받지 않고 계산. 폰 /api/silence/levels 도 남김.
+- PC: analyzeMarks 가 sil.json 이 예전 버전(silStale)이면 다시 나눔 → gapMarksFresh: 예전 곡 중 새 경계 20초 안에 붙지 않는 것은 버림(잘린 자리 제목이 경계를 되살리지 않게, 시간표는 trackSources 에서 다시 들어옴). MineMusic 에서 그 영상을 틀면 저절로. /api/marks 에 old.
+- Mark.V(첫 곡에만, 방식 버전): betterMarks 가 버전을 먼저 봄 → 폰 동기화 때 새 방식이 이김. marksPut 은 곡 수가 같으면(제목만 바뀜) 예전 V 를 물려줌. TubeDeck segMark.V, segGapVer=2.
+- TubeDeck 메뉴: 구간이 old 면 '구간 다시 찾기 · 새 방식'.
 
 ## 2026-12-20 10시 구글 TV 화면 보호기 (안드로이드 TD 1.5.20) — 사용자: "티비모드로 구글티비에서 보다보면 화면 보호기가 동작하는 경우가"
 - 앱 화면(WebView)에 FLAG_KEEP_SCREEN_ON 이 없었음 (NativePlayerActivity 에만). MainActivity keepScreen(on): android.js 가 알리는 playing(on) 때 켜고, 멈추면 1분 뒤 풂(다음 영상 넘어가는 틈에 화면 보호기가 뜨지 않게). 폰도 같이 적용(재생 중 화면 안 꺼짐).

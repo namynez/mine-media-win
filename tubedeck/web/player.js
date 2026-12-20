@@ -1472,6 +1472,8 @@ class Player {
         const busy = st.state === 'working' || st.state === 'levels';
         const k = st.state === 'working' ? (st.bytes ? '받는 중 ' + Math.round(st.bytes / 1e6) + 'MB' : (st.msg || '분석 중…')) : st.state === 'levels' ? '곡 사이 찾는 중' + (st.upto ? ' (' + fmtTime(st.upto) + '까지)' : '') : n >= 2 ? n + '곡 · 제목 ' + this.segs.filter(m => m.title).length + '곡' : st.state === 'error' ? '실패 · 다시' : '여러 곡이 든 영상의 곡 경계 찾기';
         add(`${ic('queue')}구간 분석<span class="k">${k}</span>`, () => { this.closeMenu(); if (st.state !== 'working' && st.state !== 'levels' && !(n >= 2 && st.state === 'done')) this.segStart(); else toast(n >= 2 ? '구간 ' + n + '곡 · 다음/이전 단추로 구간을 옮겨 다녀요' : '구간을 찾는 중이에요'); });
+        if (!busy && n >= 2 && st.old)   // MineMusic 이 예전 방식으로 나눈 것 → 새 방식(쉼 길이를 배워 곡 안 쉼은 거름)으로
+          add(`${ic('refresh')}구간 다시 찾기<span class="k">새 방식 · 한 곡이 나뉜 곳을 합침</span>`, () => { this.closeMenu(); this.segs = []; this.renderRail(); this.segStart(); });
         if (busy) {   // 진행 중: 영상 위 상태 표시 켜고 끄기 · 멈추기
           add(`${ic('info')}분석 상태 표시<span class="k">${S.segOv === false ? '보지 않기' : '보기'}</span>`, () => { saveSettings({ segOv: S.segOv === false }); this.segOverlay(this.segSt); this.openMenu('root'); });
           add(`${ic('close')}구간 분석 멈추기`, () => { this.closeMenu(); this.segStop(); });

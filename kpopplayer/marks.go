@@ -25,6 +25,14 @@ type Mark struct {
 	Title string  `json:"title,omitempty"`
 	Chk   bool    `json:"c,omitempty"`  // 이 곡을 하나씩 확인함(AI) — 제목이 없으면 화면에 '곡 정보 없음', 확인 전이면 '곡 N'
 	AI    bool    `json:"ai,omitempty"` // 제목을 AI 가 찾음 (설명란·댓글 시간표에서 온 것과 구분)
+	V     int     `json:"v,omitempty"`  // 첫 곡(t=0)에만: 곡 사이를 찾은 방식(silenceVer). 동기화 때 새 방식이 이김
+}
+
+func markVer(m []Mark) int {
+	if len(m) == 0 {
+		return 0
+	}
+	return m[0].V
 }
 
 var marksMu sync.Mutex
@@ -116,6 +124,9 @@ func titledCount(m []Mark) int {
 
 // 어느 쪽이 나은지: 제목이 더 많은 쪽 → 확인한 곡이 더 많은 쪽 → 곡이 더 많은 쪽
 func betterMarks(a, b []Mark) bool {
+	if va, vb := markVer(a), markVer(b); va != vb && len(a) >= 2 && len(b) >= 2 {
+		return va > vb // 새 방식으로 나눈 것 (예전 방식이 한 곡을 둘로 자른 것을 되살리지 않게)
+	}
 	if ta, tb := titledCount(a), titledCount(b); ta != tb {
 		return ta > tb
 	}
@@ -260,6 +271,10 @@ func marksPut(id string, m []Mark) {
 	marksMu.Lock()
 	defer marksMu.Unlock()
 	all := marksLoadLocked()
+	if old := all[id]; len(m) > 0 && m[0].V == 0 && markVer(old) > 0 && len(old) == len(m) { // 제목만 바꾼 것: 방식 표시는 그대로
+		m = append([]Mark(nil), m...)
+		m[0].V = old[0].V
+	}
 	all[id] = m
 	if b, err := json.Marshal(all); err == nil {
 		tmp := marksPath() + ".tmp"
