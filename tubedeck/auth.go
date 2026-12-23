@@ -311,6 +311,14 @@ func registerAuthHandlers(mux *http.ServeMux) {
 		}
 		w.WriteHeader(204)
 	})
+	mux.HandleFunc("/api/visitor/reset", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST only", 405)
+			return
+		}
+		visitorReset()
+		w.WriteHeader(204)
+	})
 	mux.HandleFunc("/api/login/reset", func(w http.ResponseWriter, r *http.Request) {
 		// 로그인 창 초기화: 창을 닫고 로그인 전용 프로필을 통째로 지운 뒤 새로 열기
 		if r.Method != http.MethodPost {

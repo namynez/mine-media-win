@@ -43,20 +43,40 @@ var (
 	visitorCookie string
 )
 
-// 로그인하지 않은 방문자 ID: 없으면 유튜브 홈 추천이 비어 있다. 첫 화면에서 받아 저장해 두고 계속 쓴다
+// 로그인하지 않은 방문자 ID: 없으면 유튜브 홈 추천이 비어 있다. 첫 화면에서 받아 저장해 둠.
+// 12-23: 예전엔 한 번 받은 것을 영원히 썼음(브라우저를 닫으면 버리는 YSC 까지) → 유튜브가 그 ID 를 의심하면 그 기기에서 모든 영상이
+// "LOGIN_REQUIRED 봇이 아님을 확인" 으로 막힘(사용자 아이폰·다른 곳 PC). 이제 브라우저처럼: YSC 는 앱을 켤 때마다 새로, 방문 정보는 하루가 지나면 새로,
+// 설정의 '유튜브 연결 새로 하기'(쿠키 지우기와 같음)로 바로 지울 수 있음.
+const visitorMaxAge = 24 * time.Hour
+
+var visitorAt time.Time
+
 func visitor() string {
 	clientVerMu.Lock()
 	defer clientVerMu.Unlock()
-	if visitorData != "" {
+	if visitorData != "" && time.Since(visitorAt) < visitorMaxAge {
 		return visitorData
 	}
-	if b, err := os.ReadFile(filepath.Join(appDir, "visitor.txt")); err == nil {
-		parts := strings.SplitN(strings.TrimSpace(string(b)), "\n", 2)
-		if len(parts) == 2 && parts[0] != "" {
-			visitorData, visitorCookie = parts[0], parts[1]
-			return visitorData
+	if visitorData == "" {
+		if b, err := os.ReadFile(filepath.Join(appDir, "visitor.txt")); err == nil {
+			parts := strings.SplitN(strings.TrimSpace(string(b)), "\n", 3)
+			var at time.Time
+			if len(parts) == 3 {
+				at, _ = time.Parse(time.RFC3339, strings.TrimSpace(parts[2]))
+			}
+			if len(parts) >= 2 && parts[0] != "" && !at.IsZero() && time.Since(at) < visitorMaxAge {
+				var keep []string
+				for _, c := range strings.Split(parts[1], "; ") {
+					if !strings.HasPrefix(c, "YSC=") { // 세션 쿠키: 앱을 켤 때마다 새로
+						keep = append(keep, c)
+					}
+				}
+				visitorData, visitorCookie, visitorAt = parts[0], strings.Join(keep, "; "), at
+				return visitorData
+			}
 		}
 	}
+	visitorData, visitorCookie = "", ""
 	req, _ := http.NewRequest("GET", ytOrigin+"/?hl=ko&gl=KR", nil)
 	req.Header.Set("User-Agent", browserUA)
 	req.Header.Set("Accept-Language", "ko-KR,ko;q=0.9")
@@ -83,7 +103,8 @@ func visitor() string {
 	cs = append(cs, "SOCS=CAI", "PREF=hl=ko&gl=KR")
 	visitorCookie = strings.Join(cs, "; ")
 	if visitorData != "" {
-		os.WriteFile(filepath.Join(appDir, "visitor.txt"), []byte(visitorData+"\n"+visitorCookie), 0644)
+		visitorAt = time.Now()
+		os.WriteFile(filepath.Join(appDir, "visitor.txt"), []byte(visitorData+"\n"+visitorCookie+"\n"+visitorAt.Format(time.RFC3339)), 0644)
 	}
 	logf("visitor: %v (%d bytes page)", visitorData != "", len(b))
 	return visitorData
@@ -342,4 +363,13 @@ func findKey(o any, key string, depth int) any {
 		}
 	}
 	return nil
+}
+
+// 설정 '유튜브 연결 새로 하기': 저장한 방문 정보를 지움 (브라우저의 쿠키 지우기, 로그인 계정은 그대로)
+func visitorReset() {
+	clientVerMu.Lock()
+	visitorData, visitorCookie, visitorAt = "", "", time.Time{}
+	os.Remove(filepath.Join(appDir, "visitor.txt"))
+	clientVerMu.Unlock()
+	logf("visitor: 사용자가 유튜브 연결 새로 하기")
 }

@@ -243,8 +243,8 @@ func friendlyYTError(msg string) string {
 		return "아직 시작하지 않은 예정 영상입니다"
 	case strings.Contains(l, "video unavailable") || strings.Contains(l, "removed"):
 		return "볼 수 없는 영상입니다(삭제되었거나 비공개)"
-	case strings.Contains(l, "sign in to confirm you") && strings.Contains(l, "bot"):
-		return "유튜브가 잠시 요청을 막았습니다. 잠시 후 다시 시도해 주세요"
+	case strings.Contains(l, "sign in to confirm you") && strings.Contains(l, "bot"), strings.Contains(l, "login_required"):
+		return "유튜브가 이 기기의 요청을 막았습니다. 계속 그러면 설정 › '유튜브 연결 새로 하기'를 눌러 보세요"
 	case msg == "":
 		return "영상 정보를 가져오지 못했습니다"
 	}
