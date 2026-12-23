@@ -168,7 +168,8 @@ func runResolve(id string) (*resolved, error) {
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
-	if err != nil && isMembersMsg(stderr.String()) && loggedIn() {
+	if err != nil && (isMembersMsg(stderr.String()) || isBotMsg(stderr.String())) && loggedIn() {
+		// 봇 확인으로 막힘(12-23 사용자 결정): 사용자가 로그인한 구글 계정으로 한 번 더
 		// 채널 회원 전용 영상: 로그인한 계정(멤버십 가입)으로 한 번 더. 로그인 정보는 이번 실행 동안만 임시 파일로 넘기고 바로 지움
 		if cf, cerr := writeYtCookies(); cerr == nil {
 			logf("resolve %s: 회원 전용 → 로그인 정보로 다시", id)
@@ -244,7 +245,13 @@ func friendlyYTError(msg string) string {
 	case strings.Contains(l, "video unavailable") || strings.Contains(l, "removed"):
 		return "볼 수 없는 영상입니다(삭제되었거나 비공개)"
 	case strings.Contains(l, "sign in to confirm you") && strings.Contains(l, "bot"), strings.Contains(l, "login_required"):
-		return "유튜브가 이 기기의 요청을 막았습니다. 계속 그러면 설정 › '유튜브 연결 새로 하기'를 눌러 보세요"
+		if !loggedIn() {
+			if onAndroid {
+				return "유튜브가 이 기기에 로그인으로 확인해 달라고 합니다. 설정 › '다른 기기에서 로그인 받기'로 PC 의 구글 계정을 넘겨받으면 그 계정으로 열어요 (또는 '유튜브 연결 새로 하기')"
+			}
+			return "유튜브가 이 기기에 로그인으로 확인해 달라고 합니다. 오른쪽 위에서 구글 계정으로 로그인하면 그 계정으로 열어요 (또는 설정 › '유튜브 연결 새로 하기')"
+		}
+		return "유튜브가 로그인한 계정으로도 이 기기의 요청을 막았습니다. 잠시 뒤 다시 하거나 설정 › '유튜브 연결 새로 하기'를 눌러 보세요"
 	case msg == "":
 		return "영상 정보를 가져오지 못했습니다"
 	}
@@ -1271,6 +1278,12 @@ func writeMembers(w http.ResponseWriter, me *membersErr, note string) {
 		m["note"] = note
 	}
 	json.NewEncoder(w).Encode(map[string]any{"error": me.Title + ": " + me.Desc, "members": m})
+}
+
+// 유튜브의 봇 확인 ("Sign in to confirm you're not a bot" · LOGIN_REQUIRED "로그인하여 봇이 아님을 확인")
+func isBotMsg(s string) bool {
+	l := strings.ToLower(s)
+	return strings.Contains(l, "bot") || strings.Contains(s, "봇") || strings.Contains(l, "login_required")
 }
 
 func isMembersMsg(s string) bool {

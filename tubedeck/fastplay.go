@@ -192,26 +192,42 @@ func fastPlayer(ctx context.Context, id string) (*fastInfo, error) {
 	}
 	fastMu.Unlock()
 
-	vd := visitor()
-	body := map[string]any{
-		"videoId": id,
-		"context": map[string]any{"client": map[string]any{
+	// auth: 유튜브가 "로그인하여 봇이 아님을 확인"(LOGIN_REQUIRED)으로 막았을 때, 사용자가 로그인한 구글 계정으로 한 번 더 (12-23 사용자 결정)
+	playerReq := func(auth bool) (*http.Request, error) {
+		vd := ""
+		if !auth {
+			vd = visitor()
+		}
+		cl := map[string]any{
 			"clientName": "VISIONOS", "clientVersion": "1.02", "deviceMake": "Apple", "deviceModel": "RealityDevice17,1",
-			"userAgent": visionUA, "osName": "visionOS", "osVersion": "26.5.23O471", "hl": "ko", "gl": "KR", "visitorData": vd,
-		}},
-		"playbackContext": map[string]any{"contentPlaybackContext": map[string]any{"html5Preference": "HTML5_PREF_WANTS"}},
-		"contentCheckOk":  true, "racyCheckOk": true,
+			"userAgent": visionUA, "osName": "visionOS", "osVersion": "26.5.23O471", "hl": "ko", "gl": "KR",
+		}
+		if vd != "" {
+			cl["visitorData"] = vd
+		}
+		body := map[string]any{
+			"videoId":         id,
+			"context":         map[string]any{"client": cl},
+			"playbackContext": map[string]any{"contentPlaybackContext": map[string]any{"html5Preference": "HTML5_PREF_WANTS"}},
+			"contentCheckOk":  true, "racyCheckOk": true,
+		}
+		b, _ := json.Marshal(body)
+		req, _ := http.NewRequestWithContext(ctx, "POST", ytOrigin+"/youtubei/v1/player?prettyPrint=false", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", visionUA)
+		req.Header.Set("X-Youtube-Client-Name", "101")
+		req.Header.Set("X-Youtube-Client-Version", "1.02")
+		req.Header.Set("Origin", ytOrigin)
+		if auth {
+			if !applyAuth(req) {
+				return nil, errNotLoggedIn
+			}
+		} else if vd != "" {
+			req.Header.Set("X-Goog-Visitor-Id", vd)
+		}
+		return req, nil
 	}
-	b, _ := json.Marshal(body)
-	req, _ := http.NewRequestWithContext(ctx, "POST", ytOrigin+"/youtubei/v1/player?prettyPrint=false", bytes.NewReader(b))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", visionUA)
-	req.Header.Set("X-Youtube-Client-Name", "101")
-	req.Header.Set("X-Youtube-Client-Version", "1.02")
-	req.Header.Set("Origin", ytOrigin)
-	if vd != "" {
-		req.Header.Set("X-Goog-Visitor-Id", vd)
-	}
+	req, _ := playerReq(false)
 	// 챕터는 next 응답에 있으므로 함께 요청
 	var chapters []map[string]any
 	var wg sync.WaitGroup
@@ -236,6 +252,23 @@ func fastPlayer(ctx context.Context, id string) (*fastInfo, error) {
 	}
 	st := jstr(j, "playabilityStatus", "status")
 	mu := jstr(j, "streamingData", "hlsManifestUrl")
+	if st == "LOGIN_REQUIRED" && isBotMsg(jstr(j, "playabilityStatus", "reason")) && loggedIn() {
+		if r2, e2 := playerReq(true); e2 == nil {
+			if resp2, e3 := httpc.Do(r2); e3 == nil {
+				absorbSetCookies(resp2)
+				d2, _ := io.ReadAll(io.LimitReader(resp2.Body, 16<<20))
+				resp2.Body.Close()
+				var j2 map[string]any
+				if json.Unmarshal(d2, &j2) == nil {
+					st2, mu2 := jstr(j2, "playabilityStatus", "status"), jstr(j2, "streamingData", "hlsManifestUrl")
+					logf("fast %s: 봇 확인으로 막힘 → 로그인한 계정으로 다시: status=%s hls=%v", id, st2, mu2 != "")
+					if st2 == "OK" && mu2 != "" {
+						j, st, mu = j2, st2, mu2
+					}
+				}
+			}
+		}
+	}
 	if st != "OK" || mu == "" {
 		// 채널 회원 전용 영상: 유튜브가 주는 안내(등급·설명·채널 사진)를 그대로 화면에
 		if ypc := jget(j, "playabilityStatus", "errorScreen", "playerLegacyDesktopYpcOfferRenderer"); ypc != nil || strings.Contains(jstr(j, "playabilityStatus", "reason"), "채널 회원") {
