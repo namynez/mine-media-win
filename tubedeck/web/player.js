@@ -981,7 +981,21 @@ class Player {
       const b = document.createElement('button'); b.className = 'btn sm'; b.innerHTML = ic('refresh') + '다시 시도';
       b.onclick = (ev) => { ev.stopPropagation(); this.load(this.meta, { start: this.v.currentTime || 0 }); };
       a.appendChild(b);
+      if (/봇|로그인으로 확인/.test(msg || '') && /^[\w-]{11}$/.test(this.meta.id || '')) {   // 봇 확인: 이번만 로그인 계정으로
+        const lb = document.createElement('button'); lb.className = 'btn sm'; lb.innerHTML = ic('lock') + '로그인 계정으로 다시 불러오기';
+        lb.onclick = (ev) => { ev.stopPropagation(); this.loginReload(); };
+        a.appendChild(lb);
+      }
     }
+  }
+  // 이번 한 번만 로그인한 구글 계정으로 영상 정보를 다시 받아 처음부터 불러오기 (설정과 상관없이)
+  async loginReload() {
+    if (!this.meta) return;
+    const t = (this.v && this.v.currentTime) || 0;
+    this.toastIn('로그인 계정으로 다시 불러오는 중…', 4000);
+    try { await API.get('/api/play?login=1&id=' + encodeURIComponent(this.meta.id)); }
+    catch (e) { this.showErr(e.message); return; }
+    this.load(this.meta, { start: t });   // 방금 받은 정보(로그인으로 받은 것)를 그대로 씀
   }
   // 채널 회원 전용 영상: 유튜브처럼 안내 + 유튜브에서 가입·보기 (결제는 유튜브에서만)
   showMembers(m, id) {
@@ -1548,6 +1562,8 @@ class Player {
         add(`${ic('volHigh')}소리가 안 나와요<span class="k">${window.TDAndroid ? (this.noTvn ? '기본 재생기로 되돌리기' : '다른 재생기로 재생') : this.isHls() ? '다른 방식으로 재생' : '기본 방식으로 되돌리기'}</span>`, () => { this.closeMenu(); this.switchWay(); });
       if (this.mode === 'main' && !(this.cur && this.cur.audio))
         add(`${ic('camera')}장면 저장<span class="k">S</span>`, () => { this.closeMenu(); this.snapshot(); });
+      if (this.mode === 'main' && this.meta && /^[\w-]{11}$/.test(this.meta.id || ''))   // 12-23 사용자: 봇 확인으로 막혔을 때 이번 한 번만 로그인 계정으로
+        add(`${ic('lock')}로그인 계정으로 다시 불러오기<span class="k">봇 확인으로 막혔을 때 · 이번만</span>`, () => { this.closeMenu(); this.loginReload(); });
       add(`${ic('chart')}재생 정보`, () => { this.toggleStats(); this.closeMenu(); });
     } else if (page === 'quality') {
       head('화질');

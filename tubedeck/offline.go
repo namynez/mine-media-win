@@ -69,6 +69,19 @@ func botLoginOn() bool {
 	return v
 }
 
+// 영상 ⚙ 메뉴 '로그인 계정으로 다시 불러오기' (12-23 사용자: 일회성): 그 영상만 2분 안 한 번
+var botOnce sync.Map // id → time.Time
+
+func botLoginFor(id string) bool {
+	if botLoginOn() {
+		return true
+	}
+	if v, ok := botOnce.Load(id); ok && time.Since(v.(time.Time)) < 2*time.Minute {
+		return true
+	}
+	return false
+}
+
 func offWifiOnly() bool {
 	libMu.Lock()
 	defer libMu.Unlock()

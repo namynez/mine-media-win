@@ -168,7 +168,7 @@ func runResolve(id string) (*resolved, error) {
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
-	if err != nil && (isMembersMsg(stderr.String()) || (isBotMsg(stderr.String()) && botLoginOn())) && loggedIn() {
+	if err != nil && (isMembersMsg(stderr.String()) || (isBotMsg(stderr.String()) && botLoginFor(id))) && loggedIn() {
 		// 봇 확인으로 막힘(12-23 사용자 결정): 사용자가 로그인한 구글 계정으로 한 번 더
 		// 채널 회원 전용 영상: 로그인한 계정(멤버십 가입)으로 한 번 더. 로그인 정보는 이번 실행 동안만 임시 파일로 넘기고 바로 지움
 		if cf, cerr := writeYtCookies(); cerr == nil {
@@ -246,13 +246,10 @@ func friendlyYTError(msg string) string {
 		return "볼 수 없는 영상입니다(삭제되었거나 비공개)"
 	case strings.Contains(l, "sign in to confirm you") && strings.Contains(l, "bot"), strings.Contains(l, "login_required"):
 		if !botLoginOn() {
-			return "유튜브가 이 기기에 로그인으로 확인해 달라고 합니다. 설정 › '봇 확인 때 로그인 계정으로 다시'를 켜면 로그인한 구글 계정으로 열어요 (또는 '유튜브 연결 새로 하기')"
+			return "유튜브가 이 기기에 로그인으로 확인해 달라고 합니다. 영상 ⚙ › '로그인 계정으로 다시 불러오기'(이번만) 또는 설정 › '봇 확인 때 로그인 계정으로 다시'(늘)"
 		}
 		if !loggedIn() {
-			if onAndroid {
-				return "유튜브가 이 기기에 로그인으로 확인해 달라고 합니다. 설정 › '다른 기기에서 로그인 받기'로 PC 의 구글 계정을 넘겨받으면 그 계정으로 열어요 (또는 '유튜브 연결 새로 하기')"
-			}
-			return "유튜브가 이 기기에 로그인으로 확인해 달라고 합니다. 오른쪽 위에서 구글 계정으로 로그인하면 그 계정으로 열어요 (또는 설정 › '유튜브 연결 새로 하기')"
+			return notLoggedBotMsg()
 		}
 		return "유튜브가 로그인한 계정으로도 이 기기의 요청을 막았습니다. 잠시 뒤 다시 하거나 설정 › '유튜브 연결 새로 하기'를 눌러 보세요"
 	case msg == "":
@@ -561,7 +558,19 @@ func registerStreamHandlers(mux *http.ServeMux) {
 			writeJSON(w, out)
 			return
 		}
-		if r.URL.Query().Get("fresh") == "1" { // [다시 시도]: 막혔던 기록을 지우고 처음부터
+		if r.URL.Query().Get("login") == "1" { // 영상 메뉴 '로그인 계정으로 다시 불러오기': 이번 한 번
+			if !loggedIn() {
+				writeErr(w, 409, errors.New(notLoggedBotMsg()))
+				return
+			}
+			botOnce.Store(id, time.Now())
+			defer botOnce.Delete(id)
+			resMu.Lock()
+			delete(resCache, id)
+			delete(resErr, id)
+			resMu.Unlock()
+		}
+		if r.URL.Query().Get("fresh") == "1" || r.URL.Query().Get("login") == "1" { // [다시 시도]: 막혔던 기록을 지우고 처음부터
 			fastMu.Lock()
 			delete(fastBad, id)
 			fastMu.Unlock()
@@ -1281,6 +1290,13 @@ func writeMembers(w http.ResponseWriter, me *membersErr, note string) {
 		m["note"] = note
 	}
 	json.NewEncoder(w).Encode(map[string]any{"error": me.Title + ": " + me.Desc, "members": m})
+}
+
+func notLoggedBotMsg() string {
+	if onAndroid {
+		return "유튜브가 이 기기에 로그인으로 확인해 달라고 합니다. 설정 › '다른 기기에서 로그인 받기'로 PC 의 구글 계정을 넘겨받으면 그 계정으로 열어요 (또는 '유튜브 연결 새로 하기')"
+	}
+	return "유튜브가 이 기기에 로그인으로 확인해 달라고 합니다. 오른쪽 위에서 구글 계정으로 로그인하면 그 계정으로 열어요 (또는 설정 › '유튜브 연결 새로 하기')"
 }
 
 // 유튜브의 봇 확인 ("Sign in to confirm you're not a bot" · LOGIN_REQUIRED "로그인하여 봇이 아님을 확인")

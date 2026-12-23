@@ -252,7 +252,7 @@ func fastPlayer(ctx context.Context, id string) (*fastInfo, error) {
 	}
 	st := jstr(j, "playabilityStatus", "status")
 	mu := jstr(j, "streamingData", "hlsManifestUrl")
-	if st == "LOGIN_REQUIRED" && isBotMsg(jstr(j, "playabilityStatus", "reason")) && loggedIn() && botLoginOn() {
+	if st == "LOGIN_REQUIRED" && isBotMsg(jstr(j, "playabilityStatus", "reason")) && loggedIn() && botLoginFor(id) {
 		if r2, e2 := playerReq(true); e2 == nil {
 			if resp2, e3 := httpc.Do(r2); e3 == nil {
 				absorbSetCookies(resp2)
