@@ -61,6 +61,14 @@ var (
 	offPauseID string       // 사용자가 [멈춤]을 누른 영상 (받던 중)
 )
 
+// 설정 '봇 확인 때 로그인 계정으로 다시' (기본 끔)
+func botLoginOn() bool {
+	libMu.Lock()
+	defer libMu.Unlock()
+	v, _ := lib.Settings["botLogin"].(bool)
+	return v
+}
+
 func offWifiOnly() bool {
 	libMu.Lock()
 	defer libMu.Unlock()

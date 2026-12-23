@@ -67,6 +67,7 @@ func defaultSettings() map[string]any {
 		"quality":       "auto", // auto | 2160 | 1440 | 1080 | 720 | 480 | 360
 		"deckQuality":   "auto",
 		"autoplay":      false, // 다음 영상 자동 재생 (기본 끔 · v2.0.68)
+		"botLogin":      false, // 유튜브 봇 확인으로 막히면 로그인한 계정으로 다시 (12-23 사용자: 기본 끔)
 		"sponsor":       true,
 		"sponsorCats":   []any{"sponsor", "selfpromo", "interaction"},
 		"captionLang":   "ko",

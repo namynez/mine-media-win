@@ -1253,6 +1253,7 @@ const Views = {
       <div class="setRow"><div class="sl"><b>기본 화질</b><span>자동은 창 크기와 화면 배율에 맞춰 고릅니다. 끊기면 자동으로 낮춥니다.</span></div>${sel('quality', qOpts)}</div>
       <div class="setRow"><div class="sl"><b>코덱 우선순위</b><span>H.264는 가장 가볍고 호환성이 좋습니다. AV1은 같은 화질에서 데이터를 덜 씁니다.</span></div>${sel('codec', [['auto', '자동'], ['avc1', 'H.264 우선 (가벼움)'], ['av01', 'AV1 우선 (고효율)']])}</div>
       <div class="setRow"><div class="sl"><b>다음 영상 자동 재생</b><span>영상이 끝나면 5초 뒤 다음 추천 영상(또는 재생목록 다음 영상)을 재생합니다.</span></div>${sw('autoplay')}</div>
+      <div class="setRow"><div class="sl"><b>봇 확인 때 로그인 계정으로 다시</b><span>유튜브가 '로그인하여 봇이 아님을 확인'으로 막을 때만, 이 기기에 로그인한 구글 계정으로 한 번 더 요청해요. 평소에는 로그인 없이 그대로예요. 자주 쓰면 유튜브가 계정에 확인을 요구할 수 있어요. (폰은 '다른 기기에서 로그인 받기'로 계정이 있어야 해요)</span></div>${sw('botLogin')}</div>
       ${window.__REMOTE ? '' : `<div class="setRow"><div class="sl"><b>유튜브 연결 새로 하기</b><span>이 기기에서만 영상이 계속 '봇이 아님을 확인' 오류로 안 열릴 때: 저장해 둔 유튜브 방문 정보(쿠키)를 지우고 새로 받아요. 브라우저의 쿠키 지우기와 같고, 로그인한 계정은 그대로예요.</span></div><button class="btn vReset">${ic('refresh', 'sm')}새로 하기</button></div>`}
       ${window.TDiOS ? `<div class="setRow"><div class="sl"><b>아이폰 재생 방식</b><span>웹 재생기(기본): 화질 바꾸기·실시간 따라잡기·재생 정보 · 아이폰 재생기: 불러오기가 자꾸 실패할 때 (다음 영상부터)</span></div>${sel('iosPlayer', [['web', '웹 재생기'], ['native', '아이폰 재생기']])}</div>` : ''}
       <div class="setRow"><div class="sl"><b>실시간 방송 따라가는 거리</b><span>자동: 방송자가 정한 지연 설정(보통·짧게·아주 짧게)에 맞춰 실제 방송에 가깝게 · 안정 우선: 넉넉하게 뒤에서(끊김 가장 적음) · 최대한 가깝게: 끊김이 늘 수 있음</span></div>${sel('liveMode', [['auto', '자동'], ['stable', '안정 우선'], ['close', '최대한 가깝게']])}</div>
