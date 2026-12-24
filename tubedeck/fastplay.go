@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -301,6 +302,15 @@ func fastPlayer(ctx context.Context, id string) (*fastInfo, error) {
 		logf("fast %s: status=%s hls=%v reason=%s", id, st, mu != "", jstr(j, "playabilityStatus", "reason"))
 		return nil, errors.New("빠른 경로 불가: " + st + " " + jstr(j, "playabilityStatus", "reason"))
 	}
+	// 12-24 (esc9c_5dqx0): 유튜브가 목록은 주는데 화질별 주소가 모두 404 인 때가 있음 → 플레이어가 한참 돌기만 함.
+	// 넘기기 전에 화질 하나를 확인해 죽어 있으면 바로 다른 길(yt-dlp)로
+	if err := hlsAlive(ctx, mu); err != nil {
+		fastMu.Lock()
+		fastBad[id] = time.Now()
+		fastMu.Unlock()
+		logf("fast %s: 영상 주소가 죽어 있음 (%v) → 다른 길로", id, err)
+		return nil, errors.New("빠른 경로 불가: 유튜브가 영상 조각을 주지 않음 (" + err.Error() + ")")
+	}
 	vdet := jget(j, "videoDetails")
 	f := &fastInfo{at: time.Now(), manifest: mu, title: jstr(vdet, "title"), channel: jstr(vdet, "author"), chID: jstr(vdet, "channelId"), chapters: chapters}
 	f.dur, _ = strconv.ParseFloat(jstr(vdet, "lengthSeconds"), 64)
@@ -581,3 +591,36 @@ type membersErr struct {
 }
 
 func (e *membersErr) Error() string { return e.Desc }
+
+// HLS 목록에서 첫 화질 목록을 받아 봄 (몇백 ms). 404·403 이면 그 목록은 못 씀
+func hlsAlive(ctx context.Context, manifest string) error {
+	c, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	get := func(u string) ([]byte, error) {
+		req, _ := http.NewRequestWithContext(c, "GET", u, nil)
+		req.Header.Set("User-Agent", visionUA)
+		resp, err := httpc.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		}
+		return io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	}
+	m, err := get(manifest)
+	if err != nil {
+		return err
+	}
+	for _, l := range strings.Split(string(m), "\n") {
+		l = strings.TrimSpace(l)
+		if strings.HasPrefix(l, "http") {
+			if _, err := get(l); err != nil {
+				return fmt.Errorf("화질 목록 %v", err)
+			}
+			return nil
+		}
+	}
+	return nil // 형식이 달라 확인 못 하면 그대로 씀
+}
