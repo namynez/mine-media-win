@@ -995,6 +995,8 @@ class Player {
     this.toastIn('로그인 계정으로 다시 불러오는 중…', 4000);
     try { await API.get('/api/play?login=1&id=' + encodeURIComponent(this.meta.id)); }
     catch (e) { this.showErr(e.message); return; }
+    Player.botFirst = { on: true, until: Date.now() + 24 * 3600e3 };
+    toast('24시간 동안 이 기기는 처음부터 로그인 계정으로 요청해요 (⚙ 에서 끌 수 있어요)');
     this.load(this.meta, { start: t });   // 방금 받은 정보(로그인으로 받은 것)를 그대로 씀
   }
   // 채널 회원 전용 영상: 유튜브처럼 안내 + 유튜브에서 가입·보기 (결제는 유튜브에서만)
@@ -1481,6 +1483,7 @@ class Player {
   // ---------- 설정 메뉴 ----------
   openMenu(page) {
     this.closeMenu();
+    if (page === 'root' && !this._bfAsk) { this._bfAsk = true; API.get('/api/botfirst').then(r => { Player.botFirst = { on: r.on, until: Date.now() + r.left * 1000 }; }).catch(() => { }).finally(() => { this._bfAsk = false; }); }
     const m = document.createElement('div'); m.className = 'menu';
     const v = this.v;
     const add = (html, fn, cls) => { const d = document.createElement('div'); d.className = 'mi' + (cls ? ' ' + cls : ''); d.innerHTML = html; d.onclick = (e) => { e.stopPropagation(); fn(); }; m.appendChild(d); return d; };
@@ -1562,8 +1565,13 @@ class Player {
         add(`${ic('volHigh')}소리가 안 나와요<span class="k">${window.TDAndroid ? (this.noTvn ? '기본 재생기로 되돌리기' : '다른 재생기로 재생') : this.isHls() ? '다른 방식으로 재생' : '기본 방식으로 되돌리기'}</span>`, () => { this.closeMenu(); this.switchWay(); });
       if (this.mode === 'main' && !(this.cur && this.cur.audio))
         add(`${ic('camera')}장면 저장<span class="k">S</span>`, () => { this.closeMenu(); this.snapshot(); });
-      if (this.mode === 'main' && this.meta && /^[\w-]{11}$/.test(this.meta.id || ''))   // 12-23 사용자: 봇 확인으로 막혔을 때 이번 한 번만 로그인 계정으로
-        add(`${ic('lock')}로그인 계정으로 다시 불러오기<span class="k">봇 확인으로 막혔을 때 · 이번만</span>`, () => { this.closeMenu(); this.loginReload(); });
+      if (this.mode === 'main' && this.meta && /^[\w-]{11}$/.test(this.meta.id || '')) {   // 12-23·24 사용자: 봇 확인으로 막히면 로그인으로 다시 → 24시간 '로그인 먼저'
+        const bf = Player.botFirst;
+        if (bf && bf.on && bf.until > Date.now())
+          add(`${ic('lock')}로그인 먼저 켜짐<span class="k">${Math.max(1, Math.round((bf.until - Date.now()) / 3600e3))}시간 남음 · 누르면 끄기</span>`, async () => { this.closeMenu(); try { await API.send('/api/botfirst'); Player.botFirst = { on: false }; toast('로그인 먼저를 껐어요 · 다음 영상부터 로그인 없이 요청해요'); } catch (e) { toast(e.message, { err: true }); } });
+        else
+          add(`${ic('lock')}로그인 계정으로 다시 불러오기<span class="k">봇 확인으로 막혔을 때 · 24시간 동안 로그인 먼저</span>`, () => { this.closeMenu(); this.loginReload(); });
+      }
       add(`${ic('chart')}재생 정보`, () => { this.toggleStats(); this.closeMenu(); });
     } else if (page === 'quality') {
       head('화질');

@@ -227,7 +227,30 @@ func fastPlayer(ctx context.Context, id string) (*fastInfo, error) {
 		}
 		return req, nil
 	}
-	req, _ := playerReq(false)
+	// 한 번 요청: (응답, 상태, HLS 주소)
+	doReq := func(auth bool) (map[string]any, string, string, error) {
+		req, err := playerReq(auth)
+		if err != nil {
+			return nil, "", "", err
+		}
+		resp, err := httpc.Do(req)
+		if err != nil {
+			return nil, "", "", err
+		}
+		if auth {
+			absorbSetCookies(resp)
+		}
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+		resp.Body.Close()
+		var j map[string]any
+		if err := json.Unmarshal(data, &j); err != nil {
+			return nil, "", "", err
+		}
+		return j, jstr(j, "playabilityStatus", "status"), jstr(j, "streamingData", "hlsManifestUrl"), nil
+	}
+	blocked := func(j map[string]any, st string) bool {
+		return st == "LOGIN_REQUIRED" && isBotMsg(jstr(j, "playabilityStatus", "reason"))
+	}
 	// 챕터는 next 응답에 있으므로 함께 요청
 	var chapters []map[string]any
 	var wg sync.WaitGroup
@@ -238,37 +261,27 @@ func fastPlayer(ctx context.Context, id string) (*fastInfo, error) {
 			chapters = parseChapters(j)
 		}
 	}()
-	resp, err := httpc.Do(req)
+	// '로그인 먼저' 모드(12-24 사용자: 막혀서 로그인으로 다시 불러온 뒤 24시간): 로그인 없이 먼저 해 보고 실패하는 헛걸음 없이 바로 로그인으로
+	first := botFirstOn()
+	j, st, mu, err := doReq(first)
+	if first && (err != nil || st != "OK" || mu == "") {
+		logf("fast %s: 로그인 먼저 → status=%s, 로그인 없이 한 번 더", id, st)
+		j, st, mu, err = doReq(false)
+	}
 	if err != nil {
 		wg.Wait()
 		return nil, err
 	}
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	resp.Body.Close()
-	wg.Wait()
-	var j map[string]any
-	if err := json.Unmarshal(data, &j); err != nil {
-		return nil, err
-	}
-	st := jstr(j, "playabilityStatus", "status")
-	mu := jstr(j, "streamingData", "hlsManifestUrl")
-	if st == "LOGIN_REQUIRED" && isBotMsg(jstr(j, "playabilityStatus", "reason")) && loggedIn() && botLoginFor(id) {
-		if r2, e2 := playerReq(true); e2 == nil {
-			if resp2, e3 := httpc.Do(r2); e3 == nil {
-				absorbSetCookies(resp2)
-				d2, _ := io.ReadAll(io.LimitReader(resp2.Body, 16<<20))
-				resp2.Body.Close()
-				var j2 map[string]any
-				if json.Unmarshal(d2, &j2) == nil {
-					st2, mu2 := jstr(j2, "playabilityStatus", "status"), jstr(j2, "streamingData", "hlsManifestUrl")
-					logf("fast %s: 봇 확인으로 막힘 → 로그인한 계정으로 다시: status=%s hls=%v", id, st2, mu2 != "")
-					if st2 == "OK" && mu2 != "" {
-						j, st, mu = j2, st2, mu2
-					}
-				}
+	if !first && blocked(j, st) && loggedIn() && botLoginFor(id) {
+		if j2, st2, mu2, e2 := doReq(true); e2 == nil {
+			logf("fast %s: 봇 확인으로 막힘 → 로그인한 계정으로 다시: status=%s hls=%v", id, st2, mu2 != "")
+			if st2 == "OK" && mu2 != "" {
+				j, st, mu = j2, st2, mu2
+				botFirstStart("막힘 → 로그인으로 열림") // 이 기기는 24시간 동안 처음부터 로그인으로
 			}
 		}
 	}
+	wg.Wait()
 	if st != "OK" || mu == "" {
 		// 채널 회원 전용 영상: 유튜브가 주는 안내(등급·설명·채널 사진)를 그대로 화면에
 		if ypc := jget(j, "playabilityStatus", "errorScreen", "playerLegacyDesktopYpcOfferRenderer"); ypc != nil || strings.Contains(jstr(j, "playabilityStatus", "reason"), "채널 회원") {

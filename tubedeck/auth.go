@@ -311,6 +311,16 @@ func registerAuthHandlers(mux *http.ServeMux) {
 		}
 		w.WriteHeader(204)
 	})
+	mux.HandleFunc("/api/botfirst", func(w http.ResponseWriter, r *http.Request) { // '로그인 먼저' 모드: GET 남은 시간 · POST 끄기
+		if r.Method == http.MethodPost {
+			botFirstStop()
+		}
+		left := 0.0
+		if botFirstOn() {
+			left = time.Until(botFirstUntil()).Seconds()
+		}
+		writeJSON(w, map[string]any{"on": left > 0, "left": left})
+	})
 	mux.HandleFunc("/api/login/reset", func(w http.ResponseWriter, r *http.Request) {
 		// 로그인 창 초기화: 창을 닫고 로그인 전용 프로필을 통째로 지운 뒤 새로 열기
 		if r.Method != http.MethodPost {

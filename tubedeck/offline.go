@@ -69,11 +69,39 @@ func botLoginOn() bool {
 	return v
 }
 
+// '로그인 먼저' 모드 (12-24 사용자: 막혀서 로그인으로 다시 불러오면 24시간 동안 유지 — 막히는 요청을 먼저 보내는 헛걸음·지연을 없앰)
+const botFirstFor = 24 * time.Hour
+
+func botFirstUntil() time.Time {
+	libMu.Lock()
+	defer libMu.Unlock()
+	v, _ := lib.Settings["botFirstUntil"].(float64)
+	return time.Unix(int64(v), 0)
+}
+
+func botFirstOn() bool { return loggedIn() && time.Now().Before(botFirstUntil()) }
+
+func botFirstStart(why string) {
+	libMu.Lock()
+	lib.Settings["botFirstUntil"] = float64(time.Now().Add(botFirstFor).Unix())
+	libMu.Unlock()
+	saveLibraryLater()
+	logf("로그인 먼저 모드 24시간: %s", why)
+}
+
+func botFirstStop() {
+	libMu.Lock()
+	delete(lib.Settings, "botFirstUntil")
+	libMu.Unlock()
+	saveLibraryLater()
+	logf("로그인 먼저 모드 끝 (사용자)")
+}
+
 // 영상 ⚙ 메뉴 '로그인 계정으로 다시 불러오기' (12-23 사용자: 일회성): 그 영상만 2분 안 한 번
 var botOnce sync.Map // id → time.Time
 
 func botLoginFor(id string) bool {
-	if botLoginOn() {
+	if botLoginOn() || botFirstOn() {
 		return true
 	}
 	if v, ok := botOnce.Load(id); ok && time.Since(v.(time.Time)) < 2*time.Minute {
@@ -264,9 +292,16 @@ func offDownload(id string) error {
 		format = fmt.Sprintf("bv*[height<=%d][vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4][height<=%d]/18", q, q)
 	}
 	tmpl := filepath.Join(offlineDir(), id+".%(ext)s")
-	cmd := ytCmd(ctx, "-f", format, "--merge-output-format", "mp4", "--no-playlist", "--continue", "--newline", // 받다 만 .part 파일이 있으면 이어 받음
+	dlArgs := []string{"-f", format, "--merge-output-format", "mp4", "--no-playlist", "--continue", "--newline", // 받다 만 .part 파일이 있으면 이어 받음
 		"--progress-template", "download:%(progress._percent_str)s|%(info.height)s",
-		"-o", tmpl, "https://www.youtube.com/watch?v="+id)
+		"-o", tmpl, "https://www.youtube.com/watch?v=" + id}
+	if botFirstOn() { // 로그인 먼저 모드: 저장도 처음부터 로그인 정보로 (받는 동안만 임시 파일)
+		if cf, cerr := writeYtCookies(); cerr == nil {
+			defer os.Remove(cf)
+			dlArgs = append([]string{"--cookies", cf}, dlArgs...)
+		}
+	}
+	cmd := ytCmd(ctx, dlArgs...)
 	// 멈춤·끝내기: yt-dlp는 안에서 자식 프로세스를 하나 더 띄우므로 자식까지 함께 끝냄
 	cmd.Cancel = func() error { killTree(cmd.Process); return nil }
 	cmd.WaitDelay = 5 * time.Second
