@@ -48,11 +48,13 @@ jobs:
           mkdir -p ../out && cp MineMedia_Setup.exe "../out/MineMedia_Setup-$V.exe"
           ls -la ../out
 
+      # 보관 공간이 차도(12-24 실패) 빌드는 계속: 설치 파일은 아래 'setup' 가지로 받음
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: pc-setup
           path: out/*.exe
-          retention-days: 30
+          retention-days: 3
 
       # 한 번에 모아 받기 쉽게: 'setup' 가지에 이번 설치 파일만 (매번 덮어씀)
       - name: setup 가지에 올리기
