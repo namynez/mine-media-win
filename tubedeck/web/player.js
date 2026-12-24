@@ -117,6 +117,7 @@ class Player {
         <span class="bmT"></span>
         <div class="cflex"></div>
         ${this.mode === 'main' ? `<button class="bmb bm-yw" title="유튜브 창을 앞으로">${ic('open')}<span>유튜브 창</span></button>` : ''}
+        <button class="bmb bm-pip" title="작은 창 (PIP)">${ic('pip')}</button>
         <button class="bmb bm-fs" title="전체보기 (가로로)">${ic('fullscreen')}</button>
         <button class="bmb bm-rot" title="가로·세로 바꾸기">${ic('rotate')}</button>
         <button class="bmb bm-x" title="전체보기 끝내기">${ic('close')}</button>
@@ -983,8 +984,10 @@ class Player {
     // TubeDeck 모드: 영상 칸 밖(아래) 줄에 [브라우저 모드] 단추 (watch.js 가 칸 옆에 붙임)
     if (this.mode === 'main') {
       const tb = this.tdBar = document.createElement('div'); tb.className = 'tdBar';
-      tb.innerHTML = `<span class="tdT">TubeDeck 모드</span><div class="cflex"></div><button class="bmb mdBtn md-bm" title="앱 전체를 브라우저 모드(유튜브 플레이어, 광고 차단)로">${ic('swap')}<span>브라우저</span></button>`;
+      tb.innerHTML = `<span class="tdT">TubeDeck 모드</span><div class="cflex"></div><button class="bmb td-pip" title="작은 창 (PIP)">${ic('pip')}</button><button class="bmb td-fs" title="전체보기">${ic('fullscreen')}</button><button class="bmb mdBtn md-bm" title="앱 전체를 브라우저 모드(유튜브 플레이어, 광고 차단)로">${ic('swap')}<span>브라우저</span></button>`;
       tb.querySelector('.md-bm').onclick = (e) => { e.stopPropagation(); setPlayMode(true); };
+      tb.querySelector('.td-pip').onclick = (e) => { e.stopPropagation(); this.togglePiP(); };
+      tb.querySelector('.td-fs').onclick = (e) => { e.stopPropagation(); this.toggleFS(); };
     }
     $('.b-set').onclick = (e) => { e.stopPropagation(); if (this.menuOpen) this.closeMenu(); else this.openMenu('root'); };   // 한 번 더 누르면 닫힘
     // 브라우저 모드: 유튜브 플레이어와 겹치지 않는 TubeDeck 줄 (누른 것이 재생 칸의 클릭·두 번 클릭으로 넘어가지 않게)
@@ -997,6 +1000,7 @@ class Player {
       on('.bm-menu', () => { if (this.menuOpen) this.closeMenu(); else this.openMenu('root'); });
       on('.bm-td', () => setPlayMode(false));
       on('.bm-fs', () => this.toggleFS());
+      on('.bm-pip', () => this.togglePiP());
       on('.bm-x', () => { if (typeof IosFS !== 'undefined' && IosFS.el) IosFS.set(null); });
       on('.bm-rot', () => { try { webkit.messageHandlers.td.postMessage({ m: 'rotate', a: [] }); } catch (x) { } setTimeout(() => dispatchEvent(new Event('resize')), 400); });
       on('.bm-pp', () => { if (this.v.paused) this.v.play(); else this.v.pause(); });
@@ -1237,7 +1241,12 @@ class Player {
     } catch (e) { return false; }
   }
   async togglePiP() {
-    if (this.fr || this.yw) { this.bmOnly('작은 창(PIP)'); return; }
+    if (this.fr || this.yw) { // 브라우저 모드: 아이폰은 유튜브 화면 안의 스크립트가 작은 창으로 (아이폰이 막으면 영상 위에 [작은 창으로 보기]를 띄움)
+      if (!window.TDiOS) { this.bmOnly('작은 창(PIP)'); return; }
+      if (this.yw) { YtFrame.ywPost('pip', []); return; }
+      const f = this.fr.host.querySelector('iframe'); if (f && f.contentWindow) f.contentWindow.postMessage({ td: 'pip' }, '*');
+      return;
+    }
     try {
       if (document.pictureInPictureElement) await document.exitPictureInPicture();
       else await this.v.requestPictureInPicture();
