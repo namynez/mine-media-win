@@ -251,7 +251,7 @@ func friendlyYTError(msg string) string {
 		if !loggedIn() {
 			return notLoggedBotMsg()
 		}
-		return "유튜브가 로그인한 계정으로도 이 기기의 요청을 막았습니다. 잠시 뒤 다시 하거나 설정 › '유튜브 연결 새로 하기'를 눌러 보세요"
+		return "유튜브가 로그인한 계정으로도 이 기기의 요청을 막았습니다. 잠시 뒤 다시 해 보세요"
 	case msg == "":
 		return "영상 정보를 가져오지 못했습니다"
 	}
@@ -1294,9 +1294,9 @@ func writeMembers(w http.ResponseWriter, me *membersErr, note string) {
 
 func notLoggedBotMsg() string {
 	if onAndroid {
-		return "유튜브가 이 기기에 로그인으로 확인해 달라고 합니다. 설정 › '다른 기기에서 로그인 받기'로 PC 의 구글 계정을 넘겨받으면 그 계정으로 열어요 (또는 '유튜브 연결 새로 하기')"
+		return "유튜브가 이 기기에 로그인으로 확인해 달라고 합니다. 설정 › '다른 기기에서 로그인 받기'로 PC 의 구글 계정을 넘겨받으면 그 계정으로 열어요"
 	}
-	return "유튜브가 이 기기에 로그인으로 확인해 달라고 합니다. 오른쪽 위에서 구글 계정으로 로그인하면 그 계정으로 열어요 (또는 설정 › '유튜브 연결 새로 하기')"
+	return "유튜브가 이 기기에 로그인으로 확인해 달라고 합니다. 오른쪽 위에서 구글 계정으로 로그인하면 그 계정으로 열어요"
 }
 
 // 유튜브의 봇 확인 ("Sign in to confirm you're not a bot" · LOGIN_REQUIRED "로그인하여 봇이 아님을 확인")

@@ -45,7 +45,7 @@ var (
 
 // 로그인하지 않은 방문자 ID: 없으면 유튜브 홈 추천이 비어 있다. 첫 화면에서 받아 저장해 두고 계속 쓴다.
 // 12-23 에 '하루마다 새로·YSC 버림'으로 바꿨더니 사용자 "로그인 요청이 더 심해졌다"(12-24) → 새 방문자일수록 의심받는 것으로 보고 되돌림.
-// 저장한 것을 계속 쓰고(브라우저의 방문자 쿠키도 몇 달 감), 지우는 것은 설정의 '유튜브 연결 새로 하기'를 눌렀을 때만.
+// 저장한 것을 계속 씀(브라우저의 방문자 쿠키도 몇 달 감). 12-24 사용자: '유튜브 연결 새로 하기' 단추도 뺌.
 var visitorAt time.Time
 
 func visitor() string {
@@ -350,13 +350,4 @@ func findKey(o any, key string, depth int) any {
 		}
 	}
 	return nil
-}
-
-// 설정 '유튜브 연결 새로 하기': 저장한 방문 정보를 지움 (브라우저의 쿠키 지우기, 로그인 계정은 그대로)
-func visitorReset() {
-	clientVerMu.Lock()
-	visitorData, visitorCookie, visitorAt = "", "", time.Time{}
-	os.Remove(filepath.Join(appDir, "visitor.txt"))
-	clientVerMu.Unlock()
-	logf("visitor: 사용자가 유튜브 연결 새로 하기")
 }
