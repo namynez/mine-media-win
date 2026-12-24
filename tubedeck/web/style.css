@@ -1886,7 +1886,6 @@ html.tdios .pl .bmBar .bm-fs{display:flex}
 
 /* 아이폰 유튜브 화면(퍼가기 막힌 영상): 재생·진행 막대·전체보기·돌리기·끝내기는 유튜브 화면 위에 겹쳐서 (앱이 그림, 누르면 3초) */
 .pl .bmBar :is(.bm-pp,.bm-tm,.bm-sk,.bm-x,.bm-rot){display:none!important}
-html.tdios .pl.ywMode .bmBar .bm-fs{display:none!important}
 html.tdios .pl.fakeFs.ywMode > :is(.fakeFsX,.fakeFsR){display:none!important}
 /* 모드 바꾸기 단추 (12-25 사용자: 영상 밖 줄에 아이콘 단추, 이전/다음·톱니바퀴는 두지 않음) */
 .pl .bmBar .mdBtn,.tdBar .mdBtn{background:rgba(159,232,112,.14)!important;color:#9fe870!important;border:1px solid rgba(159,232,112,.35)!important;border-radius:999px!important;font-weight:600;padding:0 12px 0 9px!important;height:30px}
