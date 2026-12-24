@@ -1831,9 +1831,11 @@ html.tdios .deckMain.fakeFs > .fakeFsR{right:auto;left:max(10px,env(safe-area-in
 .pl .ytHost{position:absolute;inset:0 0 40px 0;background:#000}
 .pl .ytHost iframe,.pl .ytHost>div{position:absolute;inset:0;width:100%;height:100%;border:0}
 .pl.ytMode video,.pl.ywMode video{visibility:hidden}
-.pl.ytMode :is(.ctrl,.bigplay,.mctr,.shade,.topShade,.ttlBar,.center,.poster,.spdHold,.aoLabel),
+.pl.ytMode:not(.tile) :is(.ctrl,.bigplay,.mctr,.shade,.topShade,.ttlBar,.center,.poster,.spdHold,.aoLabel),
 .pl.ywMode :is(.ctrl,.bigplay,.mctr,.shade,.topShade,.ttlBar,.center,.poster,.spdHold,.aoLabel){display:none!important}
-.pl.ytMode,.pl.ywMode{cursor:default!important}
+.pl.ytMode:not(.tile),.pl.ywMode{cursor:default!important}
+/* 쇼츠·칸: 유튜브 조작 막대를 끄고 TubeDeck 조작으로 (화면을 누르면 TubeDeck 이 받음) */
+.pl.tile .ytHost iframe,.pl.tile .ytHost>div{pointer-events:none}
 .pl .bmBar,.pl .ywHost{display:none}
 .pl.ytMode .bmBar,.pl.ywMode .bmBar{display:flex;position:absolute;left:0;right:0;bottom:0;height:40px;align-items:center;gap:4px;padding:0 6px;background:#0d0d0d;border-top:1px solid rgba(255,255,255,.09);z-index:40;color:#ddd}
 .pl .bmBar .bmT{font-size:12px;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-left:6px;min-width:0}
@@ -1881,3 +1883,17 @@ html.tdios .pl .bmBar .bm-yw{display:none!important}
 .pl.fakeFs.ytMode > .fakeFsR,.pl.fakeFs.ywMode > .fakeFsR,.pl.fakeFs.ytMode > .fakeFsX,.pl.fakeFs.ywMode > .fakeFsX{opacity:.55!important;pointer-events:auto!important;width:34px;height:34px}
 .pl .bmBar .bm-fs{display:none}
 html.tdios .pl .bmBar .bm-fs{display:flex}
+
+/* 아이폰 유튜브 화면(퍼가기 막힌 영상): 유튜브 화면의 조작 막대가 안 나와서 TubeDeck 줄에 재생·시간·진행 막대 */
+.pl .bmBar :is(.bm-pp,.bm-tm,.bm-sk,.bm-x,.bm-rot){display:none}
+html.tdios .pl.ywMode .bmBar :is(.bm-pp,.bm-tm,.bm-sk){display:flex}
+html.tdios .pl.ywMode .bmBar .bmT{display:none}
+.pl .bmBar .bm-tm{font-size:11px;opacity:.75;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pl .bmBar .bm-sk{flex:1;min-width:60px;accent-color:#ff3d3d;height:28px}
+/* 전체보기 + 유튜브 화면: 유튜브 화면이 앱 화면 위에 덮여 ✕·⟳ 가 가려짐 → 아래 줄을 남기고 그 줄에 끝내기·돌리기 */
+html.tdios .pl.fakeFs.ywMode .bmBar{display:flex!important;position:absolute!important;bottom:0;padding-bottom:env(safe-area-inset-bottom);height:calc(40px + env(safe-area-inset-bottom))}
+html.tdios .pl.fakeFs.ywMode .ywHost{inset:0 0 calc(40px + env(safe-area-inset-bottom)) 0!important}
+html.tdios .pl.fakeFs.ywMode .bmBar :is(.bm-x,.bm-rot){display:flex}
+html.tdios .pl.fakeFs.ywMode .bmBar :is(.bm-fs,.bm-prev,.bm-next){display:none}
+html.tdios .pl.fakeFs.ywMode > :is(.fakeFsX,.fakeFsR){display:none!important}
+html.tdios .pl.ywMode .bmBar :is(.bm-prev,.bm-next){display:none}

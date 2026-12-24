@@ -41,7 +41,8 @@ const YtFrame = (() => {
         const to = setTimeout(() => rej(new Error('유튜브 플레이어가 준비되지 않아요')), 20000);
         this.p = new YT.Player(this.inner, {
           videoId: this.id, width: '100%', height: '100%',
-          playerVars: { autoplay: 0, controls: 1, disablekb: 0, fs: window.TDiOS ? 0 : 1, // 아이폰: 유튜브 전체 화면은 세로로 작게 → 아래 줄 ⛶ (앱이 가로로)
+          playerVars: { autoplay: 0, controls: pl.mode === 'main' ? 1 : 0, disablekb: pl.mode === 'main' ? 0 : 1, // 쇼츠·칸: TubeDeck 조작만 (유튜브 조작 막대와 겹치지 않게)
+            fs: window.TDiOS ? 0 : 1, // 아이폰: 유튜브 전체 화면은 세로로 작게 → 아래 줄 ⛶ (앱이 가로로)
             rel: 0, iv_load_policy: 3, playsinline: 1, modestbranding: 1, cc_load_policy: 0, start: this.start0, origin: location.origin, enablejsapi: 1, hl: 'ko' },
           events: {
             onReady: () => {

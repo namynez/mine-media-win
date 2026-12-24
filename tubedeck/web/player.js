@@ -114,11 +114,16 @@ class Player {
       <div class="bmBar">
         ${this.mode === 'main' && opts.onPrev ? `<button class="bmb bm-prev" title="이전 영상">${ic('prev')}</button>` : ''}
         ${this.mode === 'main' ? `<button class="bmb bm-next" title="다음 영상">${ic('next')}</button>` : ''}
+        <button class="bmb bm-pp" title="재생/멈춤">${ic('play')}</button>
+        <span class="bm-tm"></span>
+        <input type="range" class="bm-sk" min="0" max="1000" step="1" value="0">
         <span class="bmT"></span>
         <div class="cflex"></div>
         ${this.mode === 'main' ? `<button class="bmb bm-yw" title="유튜브 창을 앞으로">${ic('open')}<span>유튜브 창</span></button>` : ''}
         <button class="bmb bm-menu" title="TubeDeck 메뉴">${ic('settings')}</button>
         <button class="bmb bm-fs" title="전체보기 (가로로)">${ic('fullscreen')}</button>
+        <button class="bmb bm-rot" title="가로·세로 바꾸기">${ic('rotate')}</button>
+        <button class="bmb bm-x" title="전체보기 끝내기">${ic('close')}</button>
         <button class="bmb bm-td" title="앱 전체를 TubeDeck 모드로 (멀티뷰·화질·소리만 듣기·오프라인 저장 등)">TubeDeck 모드</button>
       </div>`;
     const $ = (s) => this.el.querySelector(s);
@@ -991,6 +996,21 @@ class Player {
       on('.bm-menu', () => { if (this.menuOpen) this.closeMenu(); else this.openMenu('root'); });
       on('.bm-td', () => setPlayMode(false));
       on('.bm-fs', () => this.toggleFS());
+      on('.bm-x', () => { if (typeof IosFS !== 'undefined' && IosFS.el) IosFS.set(null); });
+      on('.bm-rot', () => { try { webkit.messageHandlers.td.postMessage({ m: 'rotate', a: [] }); } catch (x) { } setTimeout(() => dispatchEvent(new Event('resize')), 400); });
+      on('.bm-pp', () => { if (this.v.paused) this.v.play(); else this.v.pause(); });
+      // 유튜브 화면(아이폰) 재생 상태 → 줄의 재생 단추·시간·진행 막대
+      const sk = $('.bm-sk'), tm = $('.bm-tm'), pp = $('.bm-pp');
+      let skDrag = false;
+      sk.addEventListener('input', () => { skDrag = true; const d = this.v.duration; if (d > 0) tm.textContent = fmtTime(d * sk.value / 1000) + ' / ' + fmtTime(d); });
+      sk.addEventListener('change', () => { skDrag = false; const d = this.v.duration; if (d > 0) this.v.currentTime = d * sk.value / 1000; });
+      const upd = () => {
+        if (!this.yw) return;
+        const d = this.v.duration, t = this.v.currentTime || 0;
+        if (!skDrag) { sk.value = d > 0 ? Math.round(t / d * 1000) : 0; tm.textContent = fmtTime(t) + (d > 0 ? ' / ' + fmtTime(d) : ''); }
+        pp.innerHTML = ic(this.v.paused ? 'play' : 'pause');
+      };
+      for (const ev of ['timeupdate', 'play', 'pause', 'durationchange', 'loadedmetadata']) this.vr.addEventListener(ev, upd);
       on('.bm-yw', () => { if (!this.yw) return; if (this.yw.ios) this.ywOpen(); else if (this.yw.open) API.send('/api/ywin/front').catch(() => { }); else this.ywOpen(); });
     }
     $('.liveBadge').onclick = () => this.liveJump();
