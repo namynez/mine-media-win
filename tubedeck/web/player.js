@@ -118,6 +118,7 @@ class Player {
         <div class="cflex"></div>
         ${this.mode === 'main' ? `<button class="bmb bm-yw" title="유튜브 창을 앞으로">${ic('open')}<span>유튜브 창</span></button>` : ''}
         <button class="bmb bm-menu" title="TubeDeck 메뉴">${ic('settings')}</button>
+        <button class="bmb bm-fs" title="전체보기 (가로로)">${ic('fullscreen')}</button>
         <button class="bmb bm-td" title="앱 전체를 TubeDeck 모드로 (멀티뷰·화질·소리만 듣기·오프라인 저장 등)">TubeDeck 모드</button>
       </div>`;
     const $ = (s) => this.el.querySelector(s);
@@ -409,7 +410,7 @@ class Player {
     const send = () => {
       if (this.yw !== y) return;
       const h = this.$('.ywHost'), r = h.getBoundingClientRect();
-      const vis = h.isConnected && r.width > 40 && r.height > 30 && !this.menuOpen && document.visibilityState !== 'hidden' && !document.querySelector('.modal.on, .confirmBox, .ovl.on, .menu');
+      const vis = h.isConnected && r.width > 40 && r.height > 30 && !this.menuOpen && !(typeof openMenuEl !== 'undefined' && openMenuEl && openMenuEl.isConnected) && document.visibilityState !== 'hidden' && !document.querySelector('.modal.on, .confirmBox, .ovl.on');
       // 위쪽 고정 막대(검색 줄) 아래만 보이게 (스크롤하면 그 밑으로 들어감)
       const top = Math.max(0, ...[...document.querySelectorAll('#top, header.top, .topbar')].map(t => t.getBoundingClientRect().bottom).filter(n => n > 0 && n < innerHeight / 2));
       const k = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), devicePixelRatio, vis, Math.round(top)].join();
@@ -432,8 +433,9 @@ class Player {
   }
   ywOpen() {
     const y = this.yw; if (!y || !this.meta) return;
-    y.last = ''; y.det = false; y.send && y.send();
-    if (y.ios) { YtFrame.ywPost('open', [this.meta.id, Math.floor(y.start || 0)]); y.open = true; return; }
+    y.det = false;
+    if (y.ios) { YtFrame.ywPost('open', [this.meta.id, Math.floor(y.start || 0)]); y.open = true; y.last = ''; y.send && y.send(); return; } // 화면을 만든 뒤에 자리를 알려야 함 (먼저 보내면 버려짐)
+    y.last = ''; y.send && y.send();
     API.send('/api/ywin/open', { id: this.meta.id, t: y.start }).then(() => {
       if (this.yw !== y) return;
       y.open = true; this.bmText('유튜브 창에서 재생 중');
@@ -988,6 +990,7 @@ class Player {
       on('.bm-next', () => this.goNext());
       on('.bm-menu', () => { if (this.menuOpen) this.closeMenu(); else this.openMenu('root'); });
       on('.bm-td', () => setPlayMode(false));
+      on('.bm-fs', () => this.toggleFS());
       on('.bm-yw', () => { if (!this.yw) return; if (this.yw.ios) this.ywOpen(); else if (this.yw.open) API.send('/api/ywin/front').catch(() => { }); else this.ywOpen(); });
     }
     $('.liveBadge').onclick = () => this.liveJump();
@@ -1189,7 +1192,7 @@ class Player {
   toggleFS() {
     // 아이폰: 앱이 가로로 돌려 꽉 채움 (시스템 영상 전체 화면은 TubeDeck 버튼이 안 보여서 쓰지 않음)
     // 아이폰·안드로이드(TV·폰): 앱 화면 안에서 꽉 채움. 안드로이드 재생기는 앱 화면 뒤에 있어서 웹 전체 화면을 쓸 수 없음
-    if (window.TDiOS || (window.TVNav && TVNav.on) || (window.TDAndroid && window.TVNV && TVNV.mode() !== 'off' && this.o.tvn)) return IosFS.toggle(this.el, (fs) => this.fsCb(fs)); // TV: 앱 화면 안에서 꽉 채움 (안드로이드 웹 전체 화면은 TV 배율과 안 맞음)
+    if (window.TDiOS || (window.TVNav && TVNav.on) || (window.TDAndroid && window.TVNV && TVNV.mode() !== 'off' && this.o.tvn)) return IosFS.toggle(this.el, (fs) => this.fsCb(fs), !!(this.fr || this.yw)); // TV: 앱 화면 안에서 꽉 채움 (안드로이드 웹 전체 화면은 TV 배율과 안 맞음)
     if (document.fullscreenElement) document.exitFullscreen();
     else this.el.requestFullscreen().catch(() => { });
   }

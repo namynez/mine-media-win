@@ -1869,3 +1869,15 @@ html.bm :is(.ofs,[data-a="deck"],.iosDeck,.deckAll,.dk,.pvDeck,.pvBtn,.b-deck,.b
 .pl.tile.ytMode .ytHost{bottom:0}
 /* 아이폰: 유튜브 화면은 늘 그 자리에 있어서 [유튜브 창] 단추가 필요 없음 */
 html.tdios .pl .bmBar .bm-yw{display:none!important}
+
+/* 영상 보기 화면: TubeDeck 줄은 영상 칸 밖(아래)에 — 영상이 줄어들지 않게 (12-25 사용자) */
+.wPlayerSlot:has(> .pl.ytMode),.wPlayerSlot:has(> .pl.ywMode){aspect-ratio:auto!important;height:auto!important;max-height:none!important;overflow:visible}
+.wPlayerSlot > .pl.ytMode:not(.fakeFs),.wPlayerSlot > .pl.ywMode:not(.fakeFs){position:relative;height:auto;inset:auto;container-type:inline-size}
+.wPlayerSlot > .pl.ytMode:not(.fakeFs) .ytHost,.wPlayerSlot > .pl.ywMode:not(.fakeFs) .ywHost{position:relative;inset:auto;width:100%;aspect-ratio:16/9;max-height:calc(100vh - var(--top) - 190px);margin:0 auto}
+.wPlayerSlot > .pl.ytMode:not(.fakeFs) .bmBar,.wPlayerSlot > .pl.ywMode:not(.fakeFs) .bmBar{position:relative}
+/* 전체보기(아이폰 앱이 가로로): TubeDeck 줄 없이 꽉 채움, 끝내기 ✕·⟳ 는 늘 흐리게 */
+.pl.fakeFs.ytMode .ytHost,.pl.fakeFs.ywMode .ywHost{inset:0!important}
+.pl.fakeFs.ytMode .bmBar,.pl.fakeFs.ywMode .bmBar{display:none!important}
+.pl.fakeFs.ytMode > .fakeFsR,.pl.fakeFs.ywMode > .fakeFsR,.pl.fakeFs.ytMode > .fakeFsX,.pl.fakeFs.ywMode > .fakeFsX{opacity:.55!important;pointer-events:auto!important;width:34px;height:34px}
+.pl .bmBar .bm-fs{display:none}
+html.tdios .pl .bmBar .bm-fs{display:flex}

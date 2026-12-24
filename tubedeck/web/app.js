@@ -59,11 +59,13 @@ function bmFilter(items) {
 }
 function bmSync() { document.documentElement.classList.toggle('bm', bmActive()); }
 // 앱 전체 재생 모드 바꾸기: 보던 영상은 그 자리에서 새 모드로 다시
-async function setPlayMode(browser) {
+async function setPlayMode(browser, quiet) { // quiet: 설정 화면의 스위치 (화면을 다시 그리지 않음)
   if (browser === bmActive()) return;
+  if (typeof IosFS !== 'undefined' && IosFS.el) IosFS.set(null); // 전체보기 중이면 먼저 끝냄
   S.browserMode = !!browser; S._bm = !!(S._bmCap && browser);
-  saveSettings({ browserMode: !!browser });
+  if (!quiet) saveSettings({ browserMode: !!browser });
   bmSync(); viewCache.clear(); renderSide();
+  if (quiet) return;
   toast(browser ? '브라우저 모드: 유튜브 플레이어로 봐요' : 'TubeDeck 모드: 멀티뷰·화질·소리만 듣기·오프라인 저장 등을 쓸 수 있어요', { ms: 3500 });
   const p = typeof Watch !== 'undefined' && Watch.player;
   if (/^#\/(deck|offline)/.test(location.hash) && browser) { go('#/home'); return; }
@@ -1279,7 +1281,7 @@ const Views = {
     let wm = {}; try { wm = await (await fetch('/api/winmenu', { cache: 'no-store' })).json(); } catch (e) { }
     const sel = (key, opts) => `<select data-k="${key}">${opts.map(([val, l]) => `<option value="${val}"${String(S[key]) === String(val) ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
     const sw = (key) => `<div class="tog2${S[key] ? ' on' : ''}" data-sw="${key}"><div class="sw"></div></div>`;
-    const bo = bmActive() ? ' bmOff' : ''; // 브라우저 모드에서는 유튜브 플레이어가 정하는 것
+    const bo = ' bmDep' + (bmActive() ? ' bmOff' : ''); // 브라우저 모드에서는 유튜브 플레이어가 정하는 것
     const qOpts = [['auto', '자동 (창 크기에 맞춤)'], ['2160', '2160p (4K)'], ['1440', '1440p'], ['1080', '1080p'], ['720', '720p'], ['480', '480p'], ['360', '360p']];
     const cats = Object.entries(SB_NAMES);
     v.innerHTML = `<div class="vh"><h1>설정</h1></div>
@@ -1370,8 +1372,9 @@ const Views = {
       if (k === 'autoPip') try { TDAndroid.setAutoPip(val); } catch (e) { }
       if (k === 'normalize' && Watch.player) Watch.player.applyGain();
       if (k === 'browserMode') { // 창(Brave·Edge)과 재생 방식이 바뀜 → 설정 화면을 새로 그리고, 창이 맞지 않으면 다시 열기를 권함
-        S._bm = !!(S._bmCap && val); viewCache.clear(); bmSync(); renderSide();
-        API.get('/api/settings').then(n => { Object.assign(S, n); bmSync(); route(); }).catch(() => route());
+        // 저장(saveSettings)이 끝나기 전에 설정을 다시 읽으면 예전 값으로 돌아가 두 번 눌러야 했음 → 다시 읽지 않고, 화면도 다시 그리지 않음 (번쩍·맨 위로 가던 것)
+        setPlayMode(val, true);
+        $$('.setRow.bmDep', v).forEach(r => r.classList.toggle('bmOff', val && bmCapable()));
         if (!window.TDiOS && val !== !!navigator.brave) confirmBox(val ? 'Brave 창으로 다시 열까요?' : '기본 창(Edge)으로 다시 열까요?', val ? '브라우저 모드는 Brave 창에서 써요. 지금 창을 닫고 Brave 로 다시 열어요.' : '브라우저 모드를 껐어요. 지금 창을 닫고 기본 창으로 다시 열어요.', '다시 열기', async () => { await API.send('/api/reopen', {}); setTimeout(() => window.close(), 1500); });
       }
       if (k === 'notify' && val && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
