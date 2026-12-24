@@ -85,6 +85,7 @@ var (
 	resCache   = map[string]*resolved{}
 	resPending = map[string]chan struct{}{}
 	resErr     = map[string]error{}
+	resErrAt   = map[string]time.Time{} // 실패한 영상: 2분 동안은 다시 묻지 않고 같은 오류 (되풀이 요청 막기)
 	resSem     = make(chan struct{}, 4) // 동시에 yt-dlp 4개까지
 )
 
@@ -101,6 +102,10 @@ func getResolved(ctx context.Context, id string, force bool) (*resolved, error) 
 		if r := resCache[id]; r != nil && !force && time.Now().Before(r.expires) {
 			resMu.Unlock()
 			return r, nil
+		}
+		if e := resErr[id]; e != nil && time.Since(resErrAt[id]) < 2*time.Minute && (!force || ytBotRecent(2*time.Minute)) {
+			resMu.Unlock()
+			return nil, e
 		}
 		if ch, ok := resPending[id]; ok {
 			resMu.Unlock()
@@ -131,8 +136,10 @@ func getResolved(ctx context.Context, id string, force bool) (*resolved, error) 
 		if err == nil {
 			resCache[id] = r
 			delete(resErr, id)
+			delete(resErrAt, id)
 		} else {
 			resErr[id] = err
+			resErrAt[id] = time.Now()
 		}
 		resMu.Unlock()
 		close(ch)
@@ -165,6 +172,9 @@ func runResolve(id string) (*resolved, error) {
 	defer func() { <-resSem }()
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
+	if err := ytPlayerGate(ctx); err != nil {
+		return nil, err
+	}
 	t0 := time.Now()
 	args := []string{"-J", "--no-playlist", "--skip-download", "--no-check-formats", "https://www.youtube.com/watch?v=" + id}
 	var stderr strings.Builder
@@ -199,6 +209,9 @@ func runResolve(id string) (*resolved, error) {
 	if err != nil {
 		msg := lastErrLine(stderr.String())
 		logf("resolve %s failed: %v %s", id, err, msg)
+		if isBotMsg(msg) {
+			ytNoteBot("yt-dlp " + id)
+		}
 		return nil, errors.New(friendlyYTError(msg))
 	}
 	var info ytInfo
@@ -555,7 +568,7 @@ func registerStreamHandlers(mux *http.ServeMux) {
 				err error
 			}
 			ch := make(chan fres, 1)
-			go func() { o, e := fastPlayInfo(fctx, id); ch <- fres{o, e} }()
+			go func() { o, e := fastPlayInfo(asPrep(fctx), id); ch <- fres{o, e} }()
 			var out map[string]any
 			var err error
 			select {
@@ -580,7 +593,7 @@ func registerStreamHandlers(mux *http.ServeMux) {
 			writeJSON(w, out)
 			return
 		}
-		if r.URL.Query().Get("fresh") == "1" { // [다시 시도]: 막혔던 기록을 지우고 처음부터
+		if r.URL.Query().Get("fresh") == "1" && !ytBotRecent(2*time.Minute) { // [다시 시도]: 막혔던 기록을 지우고 처음부터 (봇 확인 직후에는 바로 되풀이하지 않음)
 			fastMu.Lock()
 			delete(fastBad, id)
 			fastMu.Unlock()

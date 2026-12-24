@@ -112,7 +112,7 @@ const Shorts = {
     this.player.v.loop = true;
     this.showOv(); // 새 쇼츠: 잠깐 보였다가 사라짐
     // 다음 쇼츠 미리 준비
-    for (const n of this.list.slice(i + 1, i + 3)) fetch('/api/prep?id=' + n.id).catch(() => { });
+    if (!bmActive()) for (const n of this.list.slice(i + 1, i + 3)) fetch('/api/prep?id=' + n.id).catch(() => { }); // 브라우저 모드는 유튜브 플레이어가 받음
     if (i >= this.list.length - 4) this.more();
     this.info = null;
     try {

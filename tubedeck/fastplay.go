@@ -76,7 +76,7 @@ func fastMasterBody(ctx context.Context, id, manifest string) (string, error) {
 
 // 마우스를 올렸을 때: 재생 정보와 마스터 재생목록까지 미리 받아 둠
 func fastPrep(ctx context.Context, id string) {
-	f, err := fastPlayer(ctx, id)
+	f, err := fastPlayer(asPrep(ctx), id)
 	if err != nil || f.live {
 		return
 	}
@@ -177,7 +177,47 @@ var (
 	fastBad   = map[string]time.Time{}
 )
 
+// 같은 영상을 동시에 물으면 하나로 묶음 (재생·미리 받기·장면 미리보기가 겹쳐도 유튜브에는 한 번)
+var fastPending = map[string]chan struct{}{}
+
 func fastPlayer(ctx context.Context, id string) (*fastInfo, error) {
+	for {
+		fastMu.Lock()
+		ch, busy := fastPending[id]
+		if !busy {
+			ch = make(chan struct{})
+			fastPending[id] = ch
+			fastMu.Unlock()
+			f, err := fastPlayerRun(ctx, id)
+			fastMu.Lock()
+			delete(fastPending, id)
+			fastMu.Unlock()
+			close(ch)
+			return f, err
+		}
+		fastMu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		fastMu.Lock()
+		f := fastCache[id]
+		_, bad := fastBad[id]
+		fastMu.Unlock()
+		if f != nil {
+			return f, nil
+		}
+		if bad {
+			return nil, errors.New("빠른 경로 불가")
+		}
+		if isPrep(ctx) {
+			return nil, errPrepSkip
+		}
+	}
+}
+
+func fastPlayerRun(ctx context.Context, id string) (*fastInfo, error) {
 	fastMu.Lock()
 	if f := fastCache[id]; f != nil && time.Since(f.at) < 4*time.Hour && !(f.live && time.Since(f.at) > 40*time.Minute) {
 		fastMu.Unlock()
@@ -234,6 +274,9 @@ func fastPlayer(ctx context.Context, id string) (*fastInfo, error) {
 		if err != nil {
 			return nil, "", "", err
 		}
+		if err := ytPlayerGate(ctx); err != nil {
+			return nil, "", "", err
+		}
 		resp, err := httpc.Do(req)
 		if err != nil {
 			return nil, "", "", err
@@ -258,8 +301,16 @@ func fastPlayer(ctx context.Context, id string) (*fastInfo, error) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		if isPrep(ctx) { // 미리 받기는 영상 정보만 (챕터는 실제로 열 때)
+			return
+		}
+		if c, ok := chapGet(id); ok {
+			chapters = c
+			return
+		}
 		if j, err := itPost(ctx, "next", map[string]any{"videoId": id}, false); err == nil {
 			chapters = parseChapters(j)
+			chapPut(id, chapters)
 		}
 	}()
 	// 로그인 정보 함께 보내기(기본 켬): 일반 브라우저처럼 처음부터 로그인으로. 로그인이 만료됐으면 로그인 없이 한 번 더
@@ -272,6 +323,9 @@ func fastPlayer(ctx context.Context, id string) (*fastInfo, error) {
 	wg.Wait()
 	if err != nil {
 		return nil, err
+	}
+	if blocked(j, st) {
+		ytNoteBot("빠른 경로 " + id)
 	}
 	if st != "OK" || mu == "" {
 		// 채널 회원 전용 영상: 유튜브가 주는 안내(등급·설명·채널 사진)를 그대로 화면에

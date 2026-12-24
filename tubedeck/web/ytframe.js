@@ -138,5 +138,77 @@ const YtFrame = (() => {
     parent.insertBefore(el, before);
   }
 
-  return { Frame, move, loadApi };
+  // ---- 아이폰: 퍼가기가 막힌 영상 → 앱이 이 칸 자리에 끼워 넣은 유튜브 화면(m.youtube.com, 영상만 보이게) ----
+  // 앱이 그 화면의 재생 상태를 window.__ywState({ok,t,d,p,e,r}) 로 알려 주면 <video> 처럼 이벤트를 냄 → 이어 보기·다음 영상·구간 반복이 그대로
+  function ywPost(cmd, args) { try { webkit.messageHandlers.td.postMessage({ m: 'yw', a: [cmd].concat(args || []) }); } catch (e) { } }
+  let ywCur = null;
+  window.__ywState = (o) => { if (ywCur) ywCur.update(o || {}); };
+  class Yw {
+    constructor(pl, id, start) {
+      this.pl = pl; this.vr = pl.vr; this.id = id; this.t = start || 0; this.dur = 0; this.paused = true; this.ended0 = false;
+      this.vol = pl.vr.volume; this.mute = pl.vr.muted; this.rate = 1; this.ready = false; this.dead = false; this.loop = false; this.yw = true;
+      ywCur = this;
+    }
+    get isHls() { return false; }
+    handles(k) { return !this.dead && PROPS.has(k); }
+    emit(type) { if (!this.dead) try { this.vr.dispatchEvent(new Event(type)); } catch (e) { } }
+    update(o) {
+      if (this.dead) return;
+      if (o.err) { this.pl.ywMsg('유튜브 화면을 열지 못했어요<br><small>' + String(o.err).replace(/</g, '&lt;') + '</small>'); return; }
+      if (o.ok && !this.ready) {
+        this.ready = true; this.pl.ywMsg('');
+        this.emit('loadedmetadata'); this.emit('loadeddata'); this.emit('canplay');
+        if (this.wantSeek != null) { ywPost('seek', [this.wantSeek]); this.wantSeek = null; }
+      }
+      if (o.d && o.d !== this.dur) { this.dur = o.d; this.emit('durationchange'); }
+      if (o.r && o.r !== this.rate) { this.rate = o.r; this.emit('ratechange'); }
+      if (typeof o.p === 'boolean' && o.p !== this.paused) { this.paused = o.p; this.emit(o.p ? 'pause' : 'play'); if (!o.p) this.emit('playing'); }
+      if (typeof o.t === 'number' && o.t !== this.t) { this.t = o.t; this.emit('timeupdate'); }
+      if (o.e && !this.ended0) {
+        this.ended0 = true;
+        if (this.loop) { this.ended0 = false; ywPost('seek', [0]); ywPost('play'); }
+        else this.emit('ended');
+      } else if (!o.e) this.ended0 = false;
+    }
+    get(k) {
+      switch (k) {
+        case 'currentTime': return this.t;
+        case 'duration': return this.dur || NaN;
+        case 'paused': return this.paused;
+        case 'ended': return this.ended0;
+        case 'volume': return this.vol;
+        case 'muted': return this.mute;
+        case 'playbackRate': return this.rate;
+        case 'readyState': return this.ready ? 4 : 0;
+        case 'seeking': return false;
+        case 'loop': return this.loop;
+        case 'error': return null;
+        case 'networkState': return 1;
+        case 'videoWidth': return 1280;
+        case 'videoHeight': return 720;
+        case 'buffered': return { length: 0, start: () => 0, end: () => 0 };
+        case 'seekable': { const d = this.dur || 0; return { length: d > 0 ? 1 : 0, start: () => 0, end: () => d }; }
+        case 'play': return () => { ywPost('play'); return Promise.resolve(); };
+        case 'pause': return () => { ywPost('pause'); };
+      }
+    }
+    set(k, v) {
+      switch (k) {
+        case 'currentTime': { const t = Math.max(0, +v || 0); if (Math.abs(t - this.t) < 0.5) return true; this.t = t; if (this.ready) ywPost('seek', [t]); else this.wantSeek = t; this.emit('timeupdate'); return true; }
+        case 'volume': this.vol = Math.min(1, Math.max(0, +v)); ywPost('vol', [this.vol, this.mute]); this.emit('volumechange'); return true;
+        case 'muted': this.mute = !!v; ywPost('vol', [this.vol, this.mute]); this.emit('volumechange'); return true;
+        case 'playbackRate': this.rate = +v || 1; ywPost('rate', [this.rate]); this.emit('ratechange'); return true;
+        case 'loop': this.loop = !!v; return true;
+      }
+      return true;
+    }
+    isLive() { return false; }
+    quality() { return ''; }
+    captions() { }
+    bufferedAhead() { return 0; }
+    kbps() { return 0; }
+    destroy() { this.dead = true; if (ywCur === this) ywCur = null; }
+  }
+
+  return { Frame, Yw, ywPost, move, loadApi };
 })();

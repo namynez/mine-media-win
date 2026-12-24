@@ -120,7 +120,7 @@ const LV = {
     const items = [
       { icon: 'play', label: '재생', fn: () => this.open(x.id, { ctx: this.list().map(y => y.id) }) },
       x.pos > 5 ? { icon: 'replay', label: '처음부터 재생', fn: () => this.open(x.id, { t: 0, ctx: this.list().map(y => y.id) }) } : null,
-      { icon: 'deck', label: '멀티뷰에 추가', fn: () => Deck.add(this.asItem(x)) },
+      { td: 1, icon: 'deck', label: '멀티뷰에 추가', fn: () => Deck.add(this.asItem(x)) },
       { icon: 'playlist', label: '재생목록에 저장…', fn: () => saveToListDialog(this.asItem(x)) },
       '-',
       x.watched ? { icon: 'replay', label: '안 본 것으로', fn: () => this.op(x, 'unwatched') } : { icon: 'check', label: '다 본 것으로', fn: () => this.op(x, 'watched') },

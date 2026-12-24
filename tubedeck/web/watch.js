@@ -311,19 +311,19 @@ const Watch = {
       const p = this.player;
       popMenu(r.right - 260, r.bottom + 6, [
         { icon: 'notes', label: '대본 보기', fn: () => { Transcript.mount($('.wSide'), p); $('#main').scrollTo({ top: 0, behavior: 'smooth' }); } },
-        { icon: 'headphones', label: S.audioOnly ? '영상 다시 보기' : '소리만 듣기', fn: () => p.toggleAudioOnly() },
-        { icon: 'replay', label: p.ab ? '구간 반복 해제' : '구간 반복 (A-B) 시작', k: 'R', fn: () => { if (p.ab) { p.ab = null; p.renderRail(); p.toastIn('구간 반복 해제'); } else p.abStep(); } },
-        { icon: 'camera', label: '지금 장면 저장', k: 'S', fn: () => p.snapshot() },
+        { td: 1, icon: 'headphones', label: S.audioOnly ? '영상 다시 보기' : '소리만 듣기', fn: () => p.toggleAudioOnly() },
+        { td: p.fr || (p.eng && p.eng.yw) ? 0 : 1, icon: 'replay', label: p.ab ? '구간 반복 해제' : '구간 반복 (A-B) 시작', k: 'R', fn: () => { if (p.ab) { p.ab = null; p.renderRail(); p.toastIn('구간 반복 해제'); } else p.abStep(); } },
+        { td: 1, icon: 'camera', label: '지금 장면 저장', k: 'S', fn: () => p.snapshot() },
         w.live ? null : Offline.item(it, { title: w.title, channel: w.channel, duration: it.duration || (p.duration() ? fmtTime(p.duration()) : '') }),
         { icon: 'playlist', label: '재생목록에 저장…', fn: () => saveToListDialog(it) },
-        { icon: 'deck', label: '멀티뷰에 추가', fn: () => this.addToDeck() },
+        { td: 1, icon: 'deck', label: '멀티뷰에 추가', fn: () => this.addToDeck() },
         Offline.exportItem(Object.assign({}, it, { title: w.title })),
         '-',
         // 안드로이드: 공유 버튼은 기기 공유 화면이라, 주소 복사는 여기서 바로
         window.TDAndroid ? { icon: 'link', label: '영상 주소 복사', fn: () => copyText('https://youtu.be/' + w.id) } : null,
         { icon: 'open', label: '유튜브에서 열기', fn: () => window.open(`https://www.youtube.com/watch?v=${w.id}&t=${Math.floor(this.player.v.currentTime)}s`, '_blank') },
-        { icon: 'pip', label: 'PIP 작은 창으로 보기', fn: () => this.player.togglePiP() },
-        { icon: 'chart', label: '재생 정보', fn: () => this.player.toggleStats() },
+        { td: 1, icon: 'pip', label: 'PIP 작은 창으로 보기', fn: () => this.player.togglePiP() },
+        { td: !this.player.fr ? 1 : 0, icon: 'chart', label: '재생 정보', fn: () => this.player.toggleStats() },
         { icon: 'refresh', label: '다시 불러오기', fn: () => this.player.load(this.player.meta, { start: this.player.v.currentTime }) },
         { icon: 'block', label: '이 채널 추천에서 숨기기', fn: () => blockChannel({ channelId: w.channelId, channel: w.channel }) },
       ].filter(Boolean));

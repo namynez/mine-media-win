@@ -180,14 +180,14 @@ const Offline = {
   },
   item(it, extra) {
     const s = this.st[it.id];
-    if (s === 'paused') return { icon: 'download', label: '오프라인 저장 이어 받기', fn: () => this.pause(it.id, false) };
+    if (s === 'paused') return { td: 1, icon: 'download', label: '오프라인 저장 이어 받기', fn: () => this.pause(it.id, false) };
     const label = s === 'done' ? '오프라인 저장됨' : (s === 'queued' || s === 'downloading') ? '오프라인 저장 중…' : '오프라인 저장';
-    return { icon: 'download', label, fn: () => (s === 'done' || s === 'queued' || s === 'downloading') ? go('#/offline') : this.add(Object.assign({}, it, extra || {})) };
+    return { td: 1, icon: 'download', label, fn: () => (s === 'done' || s === 'queued' || s === 'downloading') ? go('#/offline') : this.add(Object.assign({}, it, extra || {})) };
   },
   // PC: 저장본을 영상 제목 이름의 mp4로 복사해 내보내기 (보관함의 저장본은 그대로)
   exportItem(it) {
     if (window.TDAndroid || window.__REMOTE || this.st[it.id] !== 'done') return null;
-    return { icon: 'exportFile', label: '내보내기 (mp4 파일로 복사)', fn: () => this.export([it]) };
+    return { td: 1, icon: 'exportFile', label: '내보내기 (mp4 파일로 복사)', fn: () => this.export([it]) };
   },
   async export(items) {
     const dir = await FolderPicker.open(S.offExportDir || '', '내보낼 폴더 고르기');
@@ -571,7 +571,7 @@ const FolderPicker = {
 const Preview = {
   gen: 0, el: null,
   can(el, it) {
-    return S.hoverPreview !== false && it && it.id && !it.upcoming && it.type !== 'channel' && it.type !== 'playlist'
+    return S.hoverPreview !== false && !bmActive() && it && it.id && !it.upcoming && it.type !== 'channel' && it.type !== 'playlist'
       && (el.classList.contains('card') || el.classList.contains('row') || el.classList.contains('short')) && !el.classList.contains('offRow');
   },
   async start(el, it) {

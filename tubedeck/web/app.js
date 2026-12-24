@@ -43,7 +43,35 @@ let ACCT = { loggedIn: false };
 let TOOLS = { ready: false };
 
 // 브라우저 모드가 지금 실제로 쓰이는가: 설정이 켜져 있고(서버가 _bm 으로 알려 줌) 이 창이 Brave 임
-function bmActive() { return !!(S._bm && navigator.brave && !window.__REMOTE); }
+// 재생 모드 (12-24 사용자: 두 모드를 섞지 않음 · 앱 전체가 한 모드)
+//   브라우저 모드: 유튜브 공식 플레이어 (PC 는 Brave 창, 아이폰은 앱의 광고 차단 규칙). TubeDeck 모드에서만 되는 기능은 모두 안 보임 (멀티뷰 포함)
+//   TubeDeck 모드: TubeDeck 이 직접 재생 (화질·소리만·녹화·장면·PIP·멀티뷰·오프라인 저장·구간 분석)
+function bmCapable() { return !!(S._bmCap && (navigator.brave || window.TDiOS) && !window.__REMOTE); }
+function bmActive() { return !!(S._bm && bmCapable()); }
+const TD_ONLY_SIDE = ['deck', 'offline'];
+// 메뉴 항목 중 TubeDeck 모드 전용(td: 1)은 브라우저 모드에서 뺌
+function bmFilter(items) {
+  if (!bmActive()) return items;
+  const out = [];
+  for (const it of items) { if (!it || it.td) continue; if (it === '-' && (!out.length || out[out.length - 1] === '-')) continue; out.push(it); }
+  while (out.length && out[out.length - 1] === '-') out.pop();
+  return out;
+}
+function bmSync() { document.documentElement.classList.toggle('bm', bmActive()); }
+// 앱 전체 재생 모드 바꾸기: 보던 영상은 그 자리에서 새 모드로 다시
+async function setPlayMode(browser) {
+  if (browser === bmActive()) return;
+  S.browserMode = !!browser; S._bm = !!(S._bmCap && browser);
+  saveSettings({ browserMode: !!browser });
+  bmSync(); viewCache.clear(); renderSide();
+  toast(browser ? '브라우저 모드: 유튜브 플레이어로 봐요' : 'TubeDeck 모드: 멀티뷰·화질·소리만 듣기·오프라인 저장 등을 쓸 수 있어요', { ms: 3500 });
+  const p = typeof Watch !== 'undefined' && Watch.player;
+  if (/^#\/(deck|offline)/.test(location.hash) && browser) { go('#/home'); return; }
+  if (p && p.meta && location.hash.startsWith('#/watch')) {
+    const t = (p.v && p.v.currentTime) || 0, playing = !!(p.v && !p.v.paused);
+    await p.load(p.meta, { start: t, autoplay: playing || !!p.yw });
+  } else route();
+}
 function saveSettings(p) { Object.assign(S, p); return API.send('/api/settings', p).catch(() => { }); }
 let _setT = null, _setP = {};
 function saveSettingsLater(p) { Object.assign(_setP, p); clearTimeout(_setT); _setT = setTimeout(() => { saveSettings(_setP); _setP = {}; }, 800); }
@@ -146,6 +174,7 @@ function hScroll(row) {
 })();
 
 function popMenu(x, y, items) {
+  items = bmFilter(items);
   const anchor = lastDownEl && lastDownEl.closest && lastDownEl.closest('button, .mo, .more, .ib, [data-menu]');
   if (openMenuEl && anchor && openMenuEl._anchor === anchor) { closeMenus(); return; }
   closeMenus();
@@ -244,7 +273,7 @@ function videoActions(it) {
     { icon: 'play', label: '재생', fn: () => openVideo(it) },
     { icon: 'queueNext', label: '다음에 재생', fn: () => Queue.add(it, true) },
     { icon: 'queue', label: Queue.has(it.id) ? '대기열에 있음' : '대기열에 추가', fn: () => Queue.add(it) },
-    { icon: 'deck', label: '멀티뷰에 추가', fn: () => Deck.add(it) },
+    { td: 1, icon: 'deck', label: '멀티뷰에 추가', fn: () => Deck.add(it) },
     '-',
     { icon: 'later', label: inLater ? '나중에 볼 동영상에서 빼기' : '나중에 볼 동영상에 저장', fn: () => toggleLater(it) },
     { icon: 'playlist', label: '재생목록에 저장…', fn: () => saveToListDialog(it) },
@@ -316,7 +345,7 @@ function bindCard(el, it) {
       else if (act === 'more') { const r = a.getBoundingClientRect(); popMenu(r.left - 160, r.bottom + 4, videoActions(it)); }
       return;
     }
-    if (window.TDiOS && el.querySelector('.thumb') && it.type !== 'channel' && it.type !== 'playlist' && it.type !== 'short' && !el.classList.contains('short')) {
+    if (window.TDiOS && !bmActive() && el.querySelector('.thumb') && it.type !== 'channel' && it.type !== 'playlist' && it.type !== 'short' && !el.classList.contains('short')) {
       if (Preview.el === el) { Preview.stop(); openVideo(it); return; } // 미리보기 중에 누르면 바로 보기
       const had = el.querySelector('.iosBar');
       document.querySelectorAll('.iosBar').forEach(b => b.remove());
@@ -351,7 +380,7 @@ function bindCard(el, it) {
   el.addEventListener('mouseenter', () => {
     if (window.TDiOS) return; // 아이폰: 손가락 터치도 마우스 올리기로 와서 첫 터치에 [미리보기] 버튼이 생겨 버림
     t = setTimeout(() => {
-      fetch('/api/prep?id=' + it.id).catch(() => { });
+      if (!bmActive()) fetch('/api/prep?id=' + it.id).catch(() => { }); // 브라우저 모드는 유튜브 플레이어가 받음 (요청을 줄임)
       const an = el.querySelector('img.anim');
       if (an && !an.src && S.hoverPreview !== false) { an.onload = () => an.classList.add('ok'); an.src = an.dataset.src; }
     }, 300);
@@ -622,6 +651,13 @@ function parseHash() {
   return { parts, q: new URLSearchParams(qs || ''), raw };
 }
 
+// 브라우저 모드에서 TubeDeck 모드 기능 화면을 열었을 때 (주소로 바로 들어온 경우 등)
+function tdOnlyPage(v, name) {
+  const b = emptyBox('info', name + '은(는) TubeDeck 모드 기능이에요', '지금은 브라우저 모드(유튜브 플레이어)예요. TubeDeck 모드로 바꾸면 쓸 수 있어요.');
+  const btn = h(`<button class="btn pri" style="margin-top:14px">TubeDeck 모드로 바꾸기</button>`);
+  btn.onclick = () => setPlayMode(false).then(() => route(true));
+  b.appendChild(btn); v.appendChild(b);
+}
 async function route(force) {
   const { parts, q, raw } = parseHash();
   const name = parts[0] || 'home';
@@ -676,12 +712,12 @@ async function route(force) {
       case 'playlists': await Views.playlists(v, q); break;
       case 'mylist': v.dataset.cache = '0'; await Views.mylist(v, parts[1]); break;
       case 'queue': v.dataset.cache = '0'; await Views.queue(v); break;
-      case 'offline': v.dataset.cache = '0'; await Views.offline(v); break;
+      case 'offline': v.dataset.cache = '0'; if (bmActive()) { tdOnlyPage(v, '오프라인 보관함'); break; } await Views.offline(v); break;
       case 'find': v.dataset.cache = '0'; await Views.find(v, q); break;
       case 'local': v.dataset.cache = '0'; await LV.home(v); break;
       case 'lv': v.dataset.cache = '0'; await LV.show(v, parts[1], q); break;
       case 'tv': if (parts[1]) { v.dataset.cache = '0'; await TV.show(v, parts[1]); } else await TV.home(v); break;
-      case 'deck': v.className = 'view full'; v.dataset.cache = '0'; Deck.mount(v); break;
+      case 'deck': v.dataset.cache = '0'; if (bmActive()) { tdOnlyPage(v, '멀티뷰'); break; } v.className = 'view full'; Deck.mount(v); break;
       case 'shorts': v.dataset.cache = '0'; await Shorts.show(v, parts[1]); break;
       case 'settings': v.dataset.cache = '0'; await Views.settings(v); break;
       default: v.appendChild(emptyBox('info', '페이지를 찾을 수 없습니다', ''));
@@ -1253,7 +1289,7 @@ const Views = {
       ${window.__REMOTE || window.TDAndroid ? '' : `<div class="setRow xferRow"><div class="sl"><b>안드로이드 앱으로 로그인 보내기</b><span>${THIS_DEV}에 로그인한 YouTube 계정과 방송사(MBC·SBS) 로그인을 같은 Wi-Fi의 TubeDeck 안드로이드 앱으로 넘깁니다. 폰 카메라로 QR을 찍으면 돼요.</span></div><button class="btn xferBtn">${ic('phone', 'sm')}QR 보기</button></div>`}
     </div>
     <div class="setCard"><h2>재생</h2>
-      ${window.__REMOTE || window.TDAndroid || window.TDiOS ? '' : `<div class="setRow"><div class="sl"><b>브라우저 모드 (Brave)</b><span>${S._brave ? '켜면 TubeDeck 창을 평소 쓰는 Brave 로 열고, 영상은 유튜브 공식 플레이어로 봐요. 광고는 Brave 가 막고 봇 확인에 거의 걸리지 않아요. 녹화·장면 저장·소리만 듣기·화질 고르기는 그 영상만 TubeDeck 모드으로 바꿔 열어요 (영상 ⚙ 메뉴에 따로 묶여 있음).' + (S.browserMode && !navigator.brave ? ' <b style="color:#ffb648">지금 창은 Brave 가 아니에요 → [창 다시 열기]</b>' : '') : 'Brave 브라우저가 깔려 있으면 쓸 수 있어요 (brave.com). 지금은 TubeDeck 모드으로 재생해요.'}</span></div>${S._brave ? sw('browserMode') + (S.browserMode && !navigator.brave ? '<button class="btn sm bmReopen">창 다시 열기</button>' : '') : ''}</div>`}
+      ${window.__REMOTE || (window.TDAndroid && !window.TDiOS) ? '' : window.TDiOS ? `<div class="setRow"><div class="sl"><b>브라우저 모드 (유튜브 플레이어)</b><span>켜면 영상을 유튜브 공식 플레이어로 보고, 광고는 앱이 막아요. 봇 확인에 거의 걸리지 않아요. 멀티뷰·오프라인 저장·소리만 듣기·화질 고르기·작은 창(PIP)·구간 분석 같은 TubeDeck 모드 기능은 끄면(TubeDeck 모드) 보여요.</span></div>${sw('browserMode')}</div>` : `<div class="setRow"><div class="sl"><b>브라우저 모드 (Brave)</b><span>${S._brave ? '켜면 TubeDeck 창을 평소 쓰는 Brave 로 열고, 영상은 유튜브 공식 플레이어로 봐요. 광고는 Brave 가 막고 봇 확인에 거의 걸리지 않아요. 멀티뷰·녹화·장면 저장·소리만 듣기·화질 고르기·오프라인 저장 같은 TubeDeck 모드 기능은 끄면(TubeDeck 모드) 보여요.' + (S.browserMode && !navigator.brave ? ' <b style="color:#ffb648">지금 창은 Brave 가 아니에요 → [창 다시 열기]</b>' : '') : 'Brave 브라우저가 깔려 있으면 쓸 수 있어요 (brave.com). 지금은 TubeDeck 모드로 재생해요.'}</span></div>${S._brave ? sw('browserMode') + (S.browserMode && !navigator.brave ? '<button class="btn sm bmReopen">창 다시 열기</button>' : '') : ''}</div>`}
       <div class="setRow${bo}"><div class="sl"><b>기본 화질</b><span>자동은 창 크기와 화면 배율에 맞춰 고릅니다. 끊기면 자동으로 낮춥니다.</span></div>${sel('quality', qOpts)}</div>
       <div class="setRow${bo}"><div class="sl"><b>코덱 우선순위</b><span>H.264는 가장 가볍고 호환성이 좋습니다. AV1은 같은 화질에서 데이터를 덜 씁니다.</span></div>${sel('codec', [['auto', '자동'], ['avc1', 'H.264 우선 (가벼움)'], ['av01', 'AV1 우선 (고효율)']])}</div>
       <div class="setRow"><div class="sl"><b>다음 영상 자동 재생</b><span>영상이 끝나면 5초 뒤 다음 추천 영상(또는 재생목록 다음 영상)을 재생합니다.</span></div>${sw('autoplay')}</div>
@@ -1334,9 +1370,9 @@ const Views = {
       if (k === 'autoPip') try { TDAndroid.setAutoPip(val); } catch (e) { }
       if (k === 'normalize' && Watch.player) Watch.player.applyGain();
       if (k === 'browserMode') { // 창(Brave·Edge)과 재생 방식이 바뀜 → 설정 화면을 새로 그리고, 창이 맞지 않으면 다시 열기를 권함
-        S._bm = !!(S._brave && val); viewCache.clear();
-        API.get('/api/settings').then(n => { Object.assign(S, n); route(); }).catch(() => route());
-        if (val !== !!navigator.brave) confirmBox(val ? 'Brave 창으로 다시 열까요?' : '기본 창(Edge)으로 다시 열까요?', val ? '브라우저 모드는 Brave 창에서 써요. 지금 창을 닫고 Brave 로 다시 열어요.' : '브라우저 모드를 껐어요. 지금 창을 닫고 기본 창으로 다시 열어요.', '다시 열기', async () => { await API.send('/api/reopen', {}); setTimeout(() => window.close(), 1500); });
+        S._bm = !!(S._bmCap && val); viewCache.clear(); bmSync(); renderSide();
+        API.get('/api/settings').then(n => { Object.assign(S, n); bmSync(); route(); }).catch(() => route());
+        if (!window.TDiOS && val !== !!navigator.brave) confirmBox(val ? 'Brave 창으로 다시 열까요?' : '기본 창(Edge)으로 다시 열까요?', val ? '브라우저 모드는 Brave 창에서 써요. 지금 창을 닫고 Brave 로 다시 열어요.' : '브라우저 모드를 껐어요. 지금 창을 닫고 기본 창으로 다시 열어요.', '다시 열기', async () => { await API.send('/api/reopen', {}); setTimeout(() => window.close(), 1500); });
       }
       if (k === 'notify' && val && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
     });
@@ -1698,6 +1734,7 @@ const SIDE_ITEMS = [
   ['subch', '', 'subs', '구독 채널 목록'],
 ];
 function sideHidden(k) {
+  if (bmActive() && TD_ONLY_SIDE.includes(k)) return true; // 브라우저 모드: TubeDeck 모드 기능(멀티뷰·오프라인 보관함)은 메뉴에 안 보임
   if (k === 'tv' && S.showTV === false) return true;
   return (S.sideHide || []).includes(k);
 }
@@ -1890,6 +1927,7 @@ async function boot() {
   const mini = location.hash.startsWith('#/miniwin');
   const [lib] = await Promise.all([API.get('/api/lib').catch(() => ({})), refreshState()]);
   S = Object.assign({}, lib.settings || {});
+  bmSync();
   (lib.history || []).forEach(x => HIST.set(x.id, x));
   LATER = new Map((lib.later || []).map(x => [x.id, x]));
   LSUBS = lib.subs || [];

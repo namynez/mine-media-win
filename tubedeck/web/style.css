@@ -1861,3 +1861,11 @@ html.tdios .deckMain.fakeFs > .fakeFsR{right:auto;left:max(10px,env(safe-area-in
 /* 설정: 브라우저 모드에서 안 듣는 줄 */
 .setRow.bmOff{opacity:.45;pointer-events:none}
 .setRow.bmOff .sl span::after{content:" · 브라우저 모드에서는 유튜브 플레이어가 정해요 (TubeDeck 모드에서 쓸 수 있어요)";color:#9fe870}
+
+/* 브라우저 모드 (html.bm): TubeDeck 모드에서만 되는 기능은 보이지 않게 (12-24 사용자: 두 모드를 섞지 않음, 멀티뷰도 TubeDeck 모드 기능) */
+html.bm :is(.ofs,[data-a="deck"],.iosDeck,.deckAll,.dk,.pvDeck,.pvBtn,.b-deck,.bm-deck,.deckN,[data-a="pv"],.iosSnd){display:none!important}
+/* 쇼츠 칸: TubeDeck 줄 없이 유튜브 플레이어만 */
+.pl.tile.ytMode .bmBar,.shorts .pl .bmBar{display:none!important}
+.pl.tile.ytMode .ytHost{bottom:0}
+/* 아이폰: 유튜브 화면은 늘 그 자리에 있어서 [유튜브 창] 단추가 필요 없음 */
+html.tdios .pl .bmBar .bm-yw{display:none!important}

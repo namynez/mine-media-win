@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -33,6 +34,9 @@ func braveExe() string {
 	return ""
 }
 
+// 브라우저 모드를 쓸 수 있는 곳: PC 는 Brave 가 깔려 있을 때, 아이폰은 앱이 광고 차단 규칙을 가짐 (안드로이드는 아직)
+func bmCapable() bool { return braveExe() != "" || runtime.GOOS == "ios" }
+
 // 지금 브라우저 모드인가 (설정 + Brave 가 있음)
 func browserModeOn() bool {
 	if braveExe() == "" {
@@ -51,10 +55,11 @@ func browserModeInfoLocked(m map[string]any) map[string]any {
 		out[k] = v
 	}
 	out["_brave"] = braveExe() != ""
+	out["_bmCap"] = bmCapable()
 	if _, ok := out["browserMode"]; !ok {
-		out["browserMode"] = braveExe() != ""
+		out["browserMode"] = bmCapable() // 쓸 수 있으면 기본 켬 (PC: Brave 가 있을 때 · 아이폰: 앱이 광고를 막음)
 	}
-	out["_bm"] = out["_brave"] == true && out["browserMode"] == true
+	out["_bm"] = out["_bmCap"] == true && out["browserMode"] == true
 	return out
 }
 
