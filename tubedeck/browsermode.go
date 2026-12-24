@@ -6,10 +6,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sync"
 	"time"
 )
 
@@ -75,11 +78,108 @@ func registerBrowserMode(mux *http.ServeMux) {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 		out := map[string]any{"id": id, "browser": true, "captions": []any{}}
+		// 채널이 '다른 곳에 넣어 재생하기'를 꺼 둔 영상인지 같이 알아 둠 (꺼 두었으면 화면이 따라다니는 유튜브 창으로 엶)
+		embC := make(chan int, 1)
+		go func() { embC <- embedOK(ctx, id) }()
 		if j, err := itPost(ctx, "next", map[string]any{"videoId": id}, useLogin()); err == nil {
 			wi := parseWatch(id, j)
 			out["title"], out["channel"], out["live"] = wi.Title, wi.Channel, wi.Live
 			out["chapters"] = parseChapters(j)
 		}
+		if e := <-embC; e != 0 {
+			out["embed"] = e > 0
+		}
 		writeJSON(w, out)
 	})
+	// 따라다니는 유튜브 창 (퍼가기가 막힌 영상): 열기 · 자리 알리기 · 닫기 · 상태
+	mux.HandleFunc("/api/ywin/open", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			ID string  `json:"id"`
+			T  float64 `json:"t"`
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&a) != nil || !reVideoID.MatchString(a.ID) {
+			http.Error(w, "bad", 400)
+			return
+		}
+		if !ywinOpen(a.ID, int(a.T)) {
+			http.Error(w, "유튜브 창을 띄우지 못했어요", 500)
+			return
+		}
+		writeJSON(w, ywinState())
+	})
+	mux.HandleFunc("/api/ywin/pos", func(w http.ResponseWriter, r *http.Request) {
+		var a ywinRect
+		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&a) != nil {
+			http.Error(w, "bad", 400)
+			return
+		}
+		ywinPos(a)
+		w.WriteHeader(204)
+	})
+	mux.HandleFunc("/api/ywin/close", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST only", 405)
+			return
+		}
+		ywinClose()
+		w.WriteHeader(204)
+	})
+	mux.HandleFunc("/api/ywin/front", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST only", 405)
+			return
+		}
+		ywinFront()
+		w.WriteHeader(204)
+	})
+	mux.HandleFunc("/api/ywin", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, ywinState()) })
+}
+
+// 화면이 알려 주는 플레이어 자리 (창 안쪽 CSS 단위, dpr = 화면 배율)
+type ywinRect struct {
+	X, Y, W, H float64
+	DPR        float64 `json:"dpr"`
+	Vis        bool    `json:"vis"`
+}
+
+type ywinInfo struct {
+	Open     bool   `json:"open"`
+	ID       string `json:"id,omitempty"`
+	Detached bool   `json:"detached,omitempty"`
+}
+
+// 퍼가기 허용: 1 허용 · -1 막힘 · 0 모름. 영상마다 기억 (채널 설정이라 잘 안 바뀜)
+var (
+	embMu    sync.Mutex
+	embCache = map[string]int{}
+)
+
+func embedOK(ctx context.Context, id string) int {
+	embMu.Lock()
+	v, ok := embCache[id]
+	embMu.Unlock()
+	if ok {
+		return v
+	}
+	c, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(c, "GET", ytOrigin+"/oembed?format=json&url="+url.QueryEscape(ytOrigin+"/watch?v="+id), nil)
+	req.Header.Set("User-Agent", browserUA)
+	resp, err := httpc.Do(req)
+	if err != nil {
+		return 0
+	}
+	resp.Body.Close()
+	switch {
+	case resp.StatusCode == 200:
+		v = 1
+	case resp.StatusCode == 401 || resp.StatusCode == 403:
+		v = -1
+	default:
+		return 0
+	}
+	embMu.Lock()
+	embCache[id] = v
+	embMu.Unlock()
+	return v
 }

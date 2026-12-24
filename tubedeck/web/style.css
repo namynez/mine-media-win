@@ -1827,11 +1827,32 @@ html.tdios .deckMain.fakeFs > .fakeFsR{right:auto;left:max(10px,env(safe-area-in
 @keyframes segspin{to{transform:rotate(360deg)}}
 .pl.ui .segov,.pl.paused .segov{top:44px}
 
-/* 브라우저 모드: 유튜브 공식 플레이어 (조작은 TubeDeck 단추로, iframe 은 마우스를 받지 않음) */
-.pl .ytHost{position:absolute;inset:0;background:#000}
-.pl .ytHost iframe,.pl .ytHost>div{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
-.pl.ytMode video{visibility:hidden}
-/* 영상 ⚙ 메뉴의 묶음 제목 · 기존 방식으로 바꿔 여는 기능 · 따로 받아 쓰는 기능 */
+/* 브라우저 모드: 유튜브 공식 플레이어 (조작 막대는 유튜브 것), TubeDeck 단추는 아래 줄에 따로 · 겹치지 않음 */
+.pl .ytHost{position:absolute;inset:0 0 40px 0;background:#000}
+.pl .ytHost iframe,.pl .ytHost>div{position:absolute;inset:0;width:100%;height:100%;border:0}
+.pl.ytMode video,.pl.ywMode video{visibility:hidden}
+.pl.ytMode :is(.ctrl,.bigplay,.mctr,.shade,.topShade,.ttlBar,.center,.poster,.spdHold,.aoLabel),
+.pl.ywMode :is(.ctrl,.bigplay,.mctr,.shade,.topShade,.ttlBar,.center,.poster,.spdHold,.aoLabel){display:none!important}
+.pl.ytMode,.pl.ywMode{cursor:default!important}
+.pl .bmBar,.pl .ywHost{display:none}
+.pl.ytMode .bmBar,.pl.ywMode .bmBar{display:flex;position:absolute;left:0;right:0;bottom:0;height:40px;align-items:center;gap:4px;padding:0 6px;background:#0d0d0d;border-top:1px solid rgba(255,255,255,.09);z-index:40;color:#ddd}
+.pl .bmBar .bmT{font-size:12px;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-left:6px;min-width:0}
+.pl .bmBar .bmb{display:flex;align-items:center;gap:5px;height:30px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+.pl .bmBar .bmb:hover{background:rgba(255,255,255,.1)}
+.pl .bmBar .bmb svg{width:18px;height:18px}
+.pl .bmBar .bm-td{background:#9fe870;color:#0b0b0b;font-weight:600;margin-left:4px}
+.pl .bmBar .bm-td:hover{background:#b6f28f}
+.pl .bmBar .bm-yw{display:none}
+.pl.ywMode .bmBar .bm-yw{display:flex}
+.pl.ywMode .ywHost{display:flex;position:absolute;inset:0 0 40px 0;background:#000;align-items:center;justify-content:center;text-align:center;color:#ccc;font-size:14px;line-height:1.6;padding:20px}
+.pl.ywMode .ywHost small{font-size:12px;opacity:.65}
+.pl.tile .ytHost,.pl.tile.ywMode .ywHost{bottom:30px}
+.pl.tile.ytMode .bmBar,.pl.tile.ywMode .bmBar{height:30px}
+.pl.tile .bmBar .bmb{height:24px;padding:0 6px;font-size:11px}
+.pl.tile .bmBar .bmT{display:none}
+.pl.ytMode .menu,.pl.ywMode .menu{bottom:46px}
+.pl .crow .b-bm{width:auto;padding:0 10px;font-size:12px;font-weight:600;color:#0b0b0b;background:#9fe870;border-radius:8px;height:28px;align-self:center}
+/* 영상 ⚙ 메뉴의 묶음 제목 · TubeDeck 모드에서 되는 기능 · 따로 받아 쓰는 기능 */
 .menu .msec{padding:10px 14px 4px;border-top:1px solid rgba(255,255,255,.12);margin-top:4px;cursor:default}
 .menu .msec b{display:block;font-size:12px;font-weight:600;color:#9fe870}
 .menu .msec span{display:block;font-size:11px;opacity:.65;margin-top:1px}
@@ -1839,4 +1860,4 @@ html.tdios .deckMain.fakeFs > .fakeFsR{right:auto;left:max(10px,env(safe-area-in
 .menu .mi.dl .k::before{content:"⤓ ";opacity:.8}
 /* 설정: 브라우저 모드에서 안 듣는 줄 */
 .setRow.bmOff{opacity:.45;pointer-events:none}
-.setRow.bmOff .sl span::after{content:" · 브라우저 모드에서는 유튜브 플레이어가 정해요 (끄면 쓸 수 있어요)";color:#9fe870}
+.setRow.bmOff .sl span::after{content:" · 브라우저 모드에서는 유튜브 플레이어가 정해요 (TubeDeck 모드에서 쓸 수 있어요)";color:#9fe870}

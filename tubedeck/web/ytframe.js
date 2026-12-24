@@ -1,4 +1,4 @@
-// 브라우저 모드 (12-24, PC 먼저): 유튜브 공식 플레이어(IFrame API)를 <video> 처럼 보이게 감쌈.
+// 브라우저 모드 (12-24, PC 먼저): 유튜브 공식 플레이어(IFrame API)를 <video> 처럼 보이게 감쌈. 조작 막대는 유튜브 것 그대로 (12-24 사용자: 철저히 분리).
 // Player 는 this.v 를 Proxy 로 두고, 브라우저 모드일 때만 currentTime·paused·play() 같은 것을 이 플레이어로 돌림.
 // 이벤트(timeupdate·play·pause·ended·…)는 진짜 <video> 에 흉내 내 보내서, 기존 단추·진행 막대·이어 보기·협찬 건너뛰기·구간 반복이 그대로 동작.
 const YtFrame = (() => {
@@ -16,7 +16,7 @@ const YtFrame = (() => {
     });
     return apiP;
   }
-  // 유튜브 오류 번호 → 기존 방식으로 넘길지
+  // 유튜브 오류 번호 (101·150 은 퍼가기 막힘 → 따라다니는 유튜브 창, 그 밖은 TubeDeck 모드로)
   const ERR = { 2: '잘못된 영상 번호', 5: '재생할 수 없는 형식', 100: '없거나 비공개 영상', 101: '채널이 다른 곳에서 재생을 막아 둔 영상', 150: '채널이 다른 곳에서 재생을 막아 둔 영상', 152: '유튜브 플레이어 설정 오류', 153: '유튜브 플레이어 설정 오류' };
   // 화면이 Proxy 로 물어보는 것
   const PROPS = new Set(['currentTime', 'duration', 'paused', 'ended', 'volume', 'muted', 'playbackRate', 'readyState', 'buffered', 'seekable', 'videoWidth', 'videoHeight', 'play', 'pause', 'loop', 'error', 'networkState', 'seeking']);
@@ -41,7 +41,7 @@ const YtFrame = (() => {
         const to = setTimeout(() => rej(new Error('유튜브 플레이어가 준비되지 않아요')), 20000);
         this.p = new YT.Player(this.inner, {
           videoId: this.id, width: '100%', height: '100%',
-          playerVars: { autoplay: 0, controls: 0, disablekb: 1, fs: 0, rel: 0, iv_load_policy: 3, playsinline: 1, modestbranding: 1, cc_load_policy: 0, start: this.start0, origin: location.origin, enablejsapi: 1, hl: 'ko' },
+          playerVars: { autoplay: 0, controls: 1, disablekb: 0, fs: 1, rel: 0, iv_load_policy: 3, playsinline: 1, modestbranding: 1, cc_load_policy: 0, start: this.start0, origin: location.origin, enablejsapi: 1, hl: 'ko' },
           events: {
             onReady: () => {
               clearTimeout(to); this.ready = true;
@@ -62,8 +62,8 @@ const YtFrame = (() => {
           },
         });
       });
-      // 영상 줄이 화면에 붙어 있으면 iframe 은 마우스를 받지 않음 (조작은 TubeDeck 단추로)
-      const f = this.host.querySelector('iframe'); if (f) { f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen'); f.tabIndex = -1; }
+      // 조작은 유튜브 플레이어 자신의 조작 막대로 (화질·자막·속도·전체 화면). TubeDeck 단추는 아래 줄에 따로
+      const f = this.host.querySelector('iframe'); if (f) { f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen'); f.setAttribute('allowfullscreen', ''); }
     }
     onState(s) {
       const prev = this.state; this.state = s;
@@ -125,7 +125,7 @@ const YtFrame = (() => {
     bufferedAhead() { return Math.max(0, (this.frac || 0) * (this.dur || 0) - this.t); }
     kbps() { return 0; }
     destroy() {
-      if (!this.dead) try { this.vr.volume = this.vol; } catch (e) { } // 기존 방식으로 바꿔도 소리 크기는 그대로
+      if (!this.dead) try { this.vr.volume = this.vol; } catch (e) { } // TubeDeck 모드로 바꿔도 소리 크기는 그대로
       this.dead = true; clearInterval(this.tick);
       try { this.p && this.p.destroy(); } catch (e) { }
       this.host.remove(); this.pl.el.classList.remove('ytMode');
