@@ -415,7 +415,7 @@ class Player {
       const h = this.$('.ywHost'), r = h.getBoundingClientRect();
       const vis = h.isConnected && r.width > 40 && r.height > 30 && !this.menuOpen && !(typeof openMenuEl !== 'undefined' && openMenuEl && openMenuEl.isConnected) && document.visibilityState !== 'hidden' && !document.querySelector('.modal.on, .confirmBox, .ovl.on');
       // 위쪽 고정 막대(검색 줄) 아래만 보이게 (스크롤하면 그 밑으로 들어감)
-      const top = Math.max(0, ...[...document.querySelectorAll('#top, header.top, .topbar')].map(t => t.getBoundingClientRect().bottom).filter(n => n > 0 && n < innerHeight / 2));
+      const top = this.el.classList.contains('fakeFs') ? 0 : Math.max(0, ...[...document.querySelectorAll('#top, header.top, .topbar')].map(t => t.getBoundingClientRect().bottom).filter(n => n > 0 && n < innerHeight / 2)); // 전체보기는 자르지 않음 (반쯤 가려지던 것)
       const k = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), devicePixelRatio, vis, Math.round(top)].join();
       if (k === y.last) return; y.last = k;
       if (ios) YtFrame.ywPost('pos', [r.left, r.top, r.width, r.height, vis, top, innerHeight]);
