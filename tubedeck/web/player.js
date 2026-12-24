@@ -166,7 +166,7 @@ class Player {
     try {
       if (this.bmWant(meta)) {
         info = await API.get('/api/bmeta?id=' + meta.id);
-        info.title = info.title || meta.title; info.duration = meta.duration || 0;
+        info.title = info.title || meta.title; info.duration = 0; // 길이는 유튜브 플레이어가 알려 줌 (meta.duration 은 '3:45' 같은 글자라 위치 계산이 깨져 챕터가 처음으로 가던 것)
         if (info.embed === false) Player.noEmbed(meta.id, true);
         if ((info.embed === false || Player.noEmbed(meta.id)) && this.mode === 'main') info.ywin = true; // 앱/창 속 유튜브 화면으로
       } else
@@ -191,6 +191,7 @@ class Player {
     this.$('.time').style.display = info.live ? 'none' : '';
     if (this.mode === 'main') this.$('.b-cc').style.display = (info.captions || []).length || info.browser ? '' : 'none';
     this.el.classList.toggle('bmode', !!info.browser);
+    this._wantAuto = opt.autoplay !== false; // 공식 플레이어: 준비되자마자 재생 (모드를 바꾼 뒤 멈춰 있던 것)
     await this.startEngine(opt.start || 0, opt.quality);
     if (seq !== this.loadSeq) return;
     this.updVol();

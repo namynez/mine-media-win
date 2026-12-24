@@ -32,16 +32,18 @@ const YtFrame = (() => {
       pl.el.classList.add('ytMode');
     }
     get isHls() { return false; }
+    get duration() { return this.dur || 0; }
     handles(k) { return !this.dead && PROPS.has(k); }
     emit(type) { if (!this.dead) try { this.vr.dispatchEvent(new Event(type)); } catch (e) { } }
     async start() {
+      if (this.pl._wantAuto) this.wantPlay = true;
       await loadApi();
       if (this.dead) return;
       await new Promise((res, rej) => {
         const to = setTimeout(() => rej(new Error('유튜브 플레이어가 준비되지 않아요')), 20000);
         this.p = new YT.Player(this.inner, {
           videoId: this.id, width: '100%', height: '100%',
-          playerVars: { autoplay: 0, controls: this.pl.mode === 'main' ? 1 : 0, disablekb: this.pl.mode === 'main' ? 0 : 1, // 쇼츠·칸: TubeDeck 조작만 (유튜브 조작 막대와 겹치지 않게)
+          playerVars: { autoplay: this.wantPlay ? 1 : 0, controls: this.pl.mode === 'main' ? 1 : 0, disablekb: this.pl.mode === 'main' ? 0 : 1, // 쇼츠·칸: TubeDeck 조작만 (유튜브 조작 막대와 겹치지 않게)
             fs: window.TDiOS ? 0 : 1, // 아이폰: 유튜브 전체 화면은 세로로 작게 → 아래 줄 ⛶ (앱이 가로로)
             rel: 0, iv_load_policy: 3, playsinline: 1, modestbranding: 1, cc_load_policy: 0, start: this.start0, origin: location.origin, enablejsapi: 1, hl: 'ko' },
           events: {
@@ -51,6 +53,7 @@ const YtFrame = (() => {
               this.dur = this.p.getDuration() || 0;
               this.emit('loadedmetadata'); this.emit('durationchange'); this.emit('loadeddata'); this.emit('canplay');
               this.tick = setInterval(() => this.poll(), 250);
+              if (this.wantPlay) { this.wantPlay = false; try { this.p.playVideo(); } catch (e) { } } // 준비 전에 온 재생 요청
               res();
             },
             onStateChange: (e) => this.onState(e.data),
@@ -152,6 +155,7 @@ const YtFrame = (() => {
       ywCur = this;
     }
     get isHls() { return false; }
+    get duration() { return this.dur || 0; }
     handles(k) { return !this.dead && PROPS.has(k); }
     emit(type) { if (!this.dead) try { this.vr.dispatchEvent(new Event(type)); } catch (e) { } }
     update(o) {
