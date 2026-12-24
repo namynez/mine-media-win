@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const appVersion = "2.1.143"
+const appVersion = "2.1.144"
 
 var (
 	logger *log.Logger
@@ -143,6 +143,13 @@ func main() {
 		case "--ai-prepare": // 트레이의 'AI 받기 시작 / 이어 받기'
 			hideConsole()
 			runAIPrepare()
+			os.Exit(0)
+		case "--ai-remove": // 트레이의 '로컬 AI 지우기'
+			hideConsole()
+			if err := runAIRemove(); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
 			os.Exit(0)
 		case "--ai-serve": // AI 도우미만 켜고 끝 (TubeDeck 의 실시간 번역이 부름)
 			hideConsole()

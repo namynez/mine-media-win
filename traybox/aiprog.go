@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -91,6 +92,29 @@ var aiP struct {
 	lastPhase string
 }
 
+// MineMediaMCP 의 ai-off.json (트레이 '로컬 AI 지우기'·설치 파일에서 '로컬 AI' 를 끄면 생김)
+func aiOffTray() bool {
+	cd, _ := os.UserCacheDir()
+	_, err := os.Stat(filepath.Join(cd, "MineMedia", "ai-off.json"))
+	return err == nil
+}
+
+// 로컬 AI 지우기: 도우미를 끄고 ai 폴더를 지움 (MineMediaMCP --ai-remove 가 함)
+func aiRemove() error {
+	exe := aiMCPExe()
+	if exe == "" {
+		return errors.New("MineMedia AI 연결 도구가 없어요")
+	}
+	if err := runArgsWait(exe, "--ai-remove"); err != nil {
+		return err
+	}
+	aiP.Lock()
+	aiP.cur, aiP.lastPhase = aiNow(), "off"
+	aiP.Unlock()
+	guiVoiceHotkey() // 음성 명령 단축키도 풀기
+	return nil
+}
+
 func aiDirTray() string {
 	cd, _ := os.UserCacheDir()
 	return filepath.Join(cd, "MineMedia", "ai")
@@ -107,6 +131,9 @@ func aiNow() aiProg {
 		Upd                bool `json:"upd"`
 	}
 	b, err := os.ReadFile(filepath.Join(aiDirTray(), "setup-state.json"))
+	if err != nil && aiOffTray() { // 사용자가 로컬 AI 를 지워 둠 (12-24): 트레이에 AI 칸을 안 보임
+		return aiProg{Phase: "off"}
+	}
 	if err != nil {
 		return aiProg{Phase: "idle", Title: "AI 실행 환경을 아직 받지 않았어요", Detail: "Claude 를 켜거나 아래 '받기 시작'을 누르면 받아요 (약 5GB + 모델 약 65GB)", Percent: -1, Short: "AI 아직 안 받음"}
 	}
@@ -167,6 +194,9 @@ func aiWatch() {
 		aiP.Lock()
 		prev := aiP.lastPhase
 		aiP.cur, aiP.lastPhase = p, p.Phase
+		if (prev == "off") != (p.Phase == "off") && prev != "" {
+			defer guiVoiceHotkey() // 로컬 AI 를 지우거나 다시 받으면 음성 명령 단축키도 맞춤
+		}
 		show := (p.Phase == "setup" || p.Phase == "models") && !aiP.shownOnce
 		if show {
 			aiP.shownOnce = true

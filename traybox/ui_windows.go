@@ -615,6 +615,19 @@ func flyAct(act string) {
 		v := f.m.actBar
 		go setActBar(v)
 		flyRender()
+	case "aidel": // 로컬 AI 지우기 (12-24 사용자): 물어보고 지움
+		flyHide()
+		go func() {
+			if !askYesNo("로컬 AI 지우기", "MineMedia AI 의 파이썬 환경, 모델(Whisper·XTTS 등), 8523 목소리를 모두 지울까요? (수 GB)\n\n지운 뒤에는 트레이에 AI 칸과 음성 명령이 보이지 않고, 저절로 다시 받지도 않아요.\n다시 쓰려면 MineMedia 설치 파일에서 '로컬 AI' 를 고르거나 Claude 에게 받아 달라고 하세요.\n\n설정·기록·내 명령은 그대로 남아요.") {
+				return
+			}
+			guiNotify("로컬 AI 지우는 중", "크면 1~2분 걸려요")
+			if err := aiRemove(); err != nil {
+				guiNotify("로컬 AI 를 다 지우지 못했어요", err.Error()+" — PC 를 다시 켠 뒤 다시 해 보세요")
+				return
+			}
+			guiNotify("로컬 AI 를 지웠어요", "다시 쓰려면 MineMedia 설치 파일에서 '로컬 AI' 를 고르세요")
+		}()
 	case "aiprog":
 		flyHide()
 		aiShowNow()

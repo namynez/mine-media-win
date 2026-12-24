@@ -80,6 +80,40 @@ type aiState struct {
 
 func aiStatePath() string { return filepath.Join(aiDir(), "setup-state.json") }
 
+// 로컬 AI 를 사용자가 지워 둠 (12-24 사용자: AI 만 지우면 다시 저절로 받지 않고, 트레이에도 안 보임).
+// 트레이 'AI 지우기'·설치 파일에서 '로컬 AI' 를 끄면 생김. 설치 파일에서 고르거나·트레이 받기·Claude 의 ai_setup 이면 지워짐.
+func aiOffPath() string { return filepath.Join(dataDir(), "ai-off.json") }
+
+func aiOff() bool {
+	_, err := os.Stat(aiOffPath())
+	return err == nil
+}
+
+func aiOffClear() { os.Remove(aiOffPath()) }
+
+var errAIOff = errors.New("로컬 AI 를 지워 둔 상태예요. 쓰려면 사용자에게 물어본 뒤 ai_setup 으로 다시 받거나, MineMedia 설치 파일에서 '로컬 AI' 를 골라 주세요")
+
+// --ai-remove: 트레이의 '로컬 AI 지우기' — 도우미를 끄고 ai 폴더를 지운 뒤 표시를 남김
+func runAIRemove() error {
+	if resp, err := quick.Post(aiBase()+"/quit", "application/json", nil); err == nil {
+		resp.Body.Close()
+		time.Sleep(1500 * time.Millisecond)
+	}
+	aiKillProcs()
+	os.MkdirAll(dataDir(), 0755)
+	os.WriteFile(aiOffPath(), []byte(fmt.Sprintf("{\"at\":%q}\n", time.Now().Format(time.RFC3339))), 0644)
+	var err error
+	for i := 0; i < 3; i++ { // 막 끈 도우미가 파일을 놓을 때까지
+		if err = os.RemoveAll(aiDir()); err == nil {
+			break
+		}
+		time.Sleep(2 * time.Second)
+		aiKillProcs()
+	}
+	logf("로컬 AI 지움: %v", err)
+	return err
+}
+
 func readAIState() aiState {
 	var s aiState
 	b, err := os.ReadFile(aiStatePath())
@@ -375,7 +409,7 @@ func aiPrefetch() error {
 
 // MCP 가 켜질 때: 실행 환경이 없으면 받기 시작, 있으면 남은 모델 미리 받기 (사용자가 자리를 비워도 준비되게)
 func aiAutoPrepare() {
-	if os.Getenv("MINEMEDIA_AI_NOAUTO") == "1" {
+	if os.Getenv("MINEMEDIA_AI_NOAUTO") == "1" || aiOff() {
 		return
 	}
 	time.Sleep(20 * time.Second)
@@ -505,6 +539,9 @@ func aiServerStatus() (map[string]any, error) {
 func ensureAIServer() error {
 	aiMu.Lock()
 	defer aiMu.Unlock()
+	if !aiReady() && aiOff() {
+		return errAIOff
+	}
 	if !aiReady() {
 		upd := aiNeedsUpdate()
 		s := readAIState()
@@ -758,6 +795,9 @@ func init() {
 		run: func(a argMap) ([]any, error) {
 			s := readAIState()
 			out := map[string]any{"setup": s, "folder": aiDir()}
+			if aiOff() {
+				out["removed_by_user"] = "사용자가 로컬 AI 를 지워 둠 — 저절로 다시 받지 않음. 쓰려면 사용자에게 물어본 뒤 ai_setup"
+			}
 			if m := prefetchMissing(); len(m) > 0 {
 				out["models_not_yet"] = m
 			}
@@ -780,6 +820,7 @@ func init() {
 			if a.bool("repair") {
 				os.Remove(aiStatePath())
 			}
+			aiOffClear() // 사용자가 다시 받기로 함
 			if !aiReady() {
 				if err := startAISetup(); err != nil {
 					return nil, err
@@ -1021,6 +1062,7 @@ func startTray() {
 
 // --ai-prepare: 트레이의 '받기 시작 / 이어 받기' — 실행 환경이 없거나 모자라면 받고, 있으면 남은 모델을 받음
 func runAIPrepare() {
+	aiOffClear()
 	if !aiReady() {
 		startAISetup()
 		return

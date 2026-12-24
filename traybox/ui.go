@@ -628,7 +628,23 @@ func (f *flyout) build(c *canvas) {
 		}
 		y += dp(56)
 	}
-	if f.m.aiHas {
+	if f.m.aiHas && f.m.ai.Phase == "off" { // 로컬 AI 를 지워 둠: AI 칸 없이 'Claude 작업 중 표시' 한 줄만
+		y += dp(6)
+		y = f.section(c, "Claude", y)
+		r := rectf{x, y, w, dp(40)}
+		if c != nil {
+			c.rr(r, dp(6), t.card)
+			hov, prs := f.on("actbar")
+			if prs {
+				c.rr(rectf{x + dp(4), y + dp(3), w - dp(8), dp(34)}, dp(5), t.press)
+			}
+			sw := rectf{x + dp(14), y + (dp(40)-dp(20))/2, dp(40), dp(20)}
+			c.toggle(t, sw, f.m.actBar, hov, f.sc)
+			c.te.text(c, "Claude 작업 중 표시 (화면 위)", 12.5*f.sc, 400, t.text, rectf{sw.X + sw.W + dp(10), y, w - dp(80), dp(40)}, 0)
+		}
+		f.addHit(r, "actbar", true)
+		y += dp(44)
+	} else if f.m.aiHas {
 		y += dp(6)
 		y = f.section(c, "AI", y)
 		y = f.aiCard(c, x, y, w) + dp(4)
@@ -935,6 +951,10 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 	}
 	recBY := y + headH
 	headH += dp(42)
+	delY := y + headH // '로컬 AI 지우기' (받는 중에는 안 보임)
+	if !busy {
+		headH += dp(30)
+	}
 	workY := y + headH
 	if len(work) > 0 {
 		headH += dp(6) + float64(len(work))*dp(44)
@@ -1089,6 +1109,16 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 				c.te.text(c, fmt.Sprintf("외 %d개", more), 11.5*sc, 400, t.text2, rectf{x + dp(32), yy, w - dp(48), dp(18)}, 0)
 			}
 		}
+		if !busy {
+			dr := rectf{x + dp(14), delY, w - dp(28), dp(26)}
+			hov, prs := f.on("aidel")
+			if prs {
+				c.rr(dr, dp(5), t.press)
+			} else if hov {
+				c.rr(dr, dp(5), t.hover)
+			}
+			c.te.text(c, "로컬 AI 지우기 (모델·목소리, 수 GB)", 12*sc, 400, t.bad, rectf{dr.X + dp(6), dr.Y, dr.W - dp(12), dr.H}, 0)
+		}
 		if p.Rec != "" {
 			rr := rectf{x + dp(58), recY, w - dp(100), dp(18)}
 			c.circle(rr.X+dp(4), rr.Y+rr.H/2, dp(4.5), t.bad)
@@ -1100,6 +1130,9 @@ func (f *flyout) aiCard(c *canvas, x, y, w float64) float64 {
 	f.addHit(rectf{x + dp(14), recBY, w - dp(28), dp(34)}, "recbox", true)
 	f.addHit(rectf{x + dp(8), miniY, w - dp(16), dp(34)}, "aimini", true)
 	f.addHit(rectf{x + dp(8), actY, w - dp(16), dp(34)}, "actbar", true)
+	if !busy {
+		f.addHit(rectf{x + dp(14), delY, w - dp(28), dp(26)}, "aidel", true)
+	}
 	f.addHit(rectf{x + dp(8), voiceY, w - dp(16), dp(44)}, "voice", true)
 	f.addHit(rectf{x + w - dp(110), voiceY + dp(10), dp(96), dp(24)}, "voicecfg", true)
 	if f.m.voice {

@@ -49,7 +49,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.143 (TubeDeck 봇 확인 → 로그인, 24시간 로그인 먼저) · 트레이 1.8.1 (PC 제어 pc_* · 관리자 pc_admin · 플러그인 · 음성 PC 명령) ← 2.1.125 · 트레이 1.5.2 (편집 창 ▶ 시험 고침) ← 2.1.124 · 트레이 1.5.1 (마이크 소리 막대) ← 트레이 1.5.0 (마이크 같이 쓰기 스위치·Claude 1년 토큰·트레이 두 줄) (음성 명령: 이름 불러 깨우기 "마인아" · 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.36(150)·MM 1.0.76(77) · 아이폰 TD 1.0.52(54)·MM 1.0.54(56) · PC 리모컨 1.2.4
+- PC 묶음 2.1.144 (제거 정리·로컬 AI 지우기) · 트레이 1.9.0 (PC 제어 pc_* · 관리자 pc_admin · 플러그인 · 음성 PC 명령) ← 2.1.125 · 트레이 1.5.2 (편집 창 ▶ 시험 고침) ← 2.1.124 · 트레이 1.5.1 (마이크 소리 막대) ← 트레이 1.5.0 (마이크 같이 쓰기 스위치·Claude 1년 토큰·트레이 두 줄) (음성 명령: 이름 불러 깨우기 "마인아" · 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.36(150)·MM 1.0.76(77) · 아이폰 TD 1.0.52(54)·MM 1.0.54(56) · PC 리모컨 1.2.4
 - TubeDeck 안드로이드 1.5.28 (142) · MineMusic 안드로이드 1.0.74 (75) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.44 (46) · MineMusic 1.0.52 (54)
 
@@ -108,6 +108,10 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - 12-24 PC 2.1.141 · 아이폰 TD 1.0.50(52) · 안드로이드 TD 1.5.34(148) — 사용자 "새 버전은 로그인 요청이 더 심해졌다" → 12-23 의 '방문 정보 하루마다 새로·YSC 버림'을 되돌림(새 방문자 ID 일수록 의심받는 것으로 봄; 게다가 옛 visitor.txt 는 시각이 없어 첫 실행에 바로 버려졌음). 저장한 방문 정보를 계속 쓰고 지우기는 '유튜브 연결 새로 하기' 단추로만. 이미 새 판을 쓴 기기는 그때 받은 새 ID 를 계속 씀(옛 ID 는 되살릴 수 없음). 단추·로그인 재시도는 그대로.
 - 12-24 PC 2.1.142 · 아이폰 TD 1.0.51(53) · 안드로이드 TD 1.5.35(149) — 사용자 "방문 정보 매일 갱신은 효과 없었다, 메뉴 포함해서 롤백" → 설정 '유튜브 연결 새로 하기' 단추·/api/visitor/reset·visitorReset·오류 문구 안내 뺌. 방문 정보는 12-23 전처럼 계속 씀(받은 시각만 visitor.txt 셋째 줄에 남김, 안 씀). 남은 것: 봇 확인 → 로그인 재시도(설정 기본 끔·영상 ⚙ 이번만). 원인은 IP 평판으로 사용자가 확인(IP 만 바뀌면 됨).
 - 12-24 PC 2.1.143 · 아이폰 TD 1.0.52(54) · 안드로이드 TD 1.5.36(150) — 사용자 "버튼을 누르면 24시간 그 모드 유지, 로그인 없이 먼저 해 보고 실패한 뒤 로그인으로 다시 하느라 지연이 매우 많다" → '로그인 먼저' 모드(settings botFirstUntil, 24시간): 빠른 경로는 처음부터 applyAuth 로(안 되면 로그인 없이 한 번), PC yt-dlp 해석·오프라인 저장은 처음부터 --cookies. 켜지는 때: 영상 ⚙ '로그인 계정으로 다시 불러오기'(/api/play?login=1) 또는 설정이 켜져 있고 막힘 → 로그인으로 열렸을 때. ⚙ 메뉴에 '로그인 먼저 켜짐 · N시간 남음 · 누르면 끄기'(GET/POST /api/botfirst). 로그인 안 돼 있으면 모드 무시.
+- 12-24 PC 2.1.144 · 트레이 1.9.0 — 사용자 "uninstall 기능, 로컬 AI 포함 모든 것 제거" + "AI 만 부분 제거하면 트레이도 맞게(설치 안 됐는데 '설치 필요'로 자리 차지하면 안 됨)":
+  · 제거 프로그램: 확인 다음에 '함께 지울 것' 화면(nsDialogs) — [x] 로컬 AI 전부 [x] 설정·기록·로그인·받아 둔 것 [ ] 내가 만든 녹화(동영상\MineMedia 녹화)·장면 사진(사진\TubeDeck). 프로그램·바로 가기·파일 연결·시작 프로그램·방화벽·AI 앱 연결은 늘. installer/uninstall-clean.ps1(BOM): MineMedia 폴더에서 돈 프로그램(python·ffmpeg·MineMediaMCP·PC 제어 PowerShell·앱 창 Edge) 끄고 rd /s /q \\?\ 로 지움, 설정에서 고른 저장 폴더(TubeDeck offlineDir·MineMusic cacheDir/keepDir)는 지우지 않고 끝에 알림, 못 지운 것도 알림(보고서 UTF-16). /S 는 데이터 남김(새 판 설치가 옛 설치를 /S 로 지움), /S /ALL 은 모두.
+  · 로컬 AI 만 지우기: 트레이 AI 칸 맨 아래 '로컬 AI 지우기'(묻고) → MineMediaMCP --ai-remove(도우미 끄기·ai 폴더 지움·%LOCALAPPDATA%\MineMedia\ai-off.json). ai-off 면 MCP 가 저절로 받지 않고(aiAutoPrepare·ensureAIServer → errAIOff), 트레이는 AI 칸 대신 'Claude 작업 중 표시' 한 줄만, 음성 명령 단축키·이름 듣기 쉼(voiceActive). 다시 받기: 설치 파일 새 항목 '로컬 AI'(SecAI, ai-off 면 꺼져 있음; 끄면 ai-off 쓰고 받은 것 지울지 물음) · Claude ai_setup · --ai-prepare 가 ai-off 를 지움.
+  · 시험: makensis 빌드 통과(가짜 파일), pwsh 7 로 uninstall-clean.ps1 문법·가짜 폴더 실행. 실제 Windows 제거는 확인 필요.
 - 주의: 처음 시험 한 번이 진짜 GitHub 에 시험 플러그인 echo 를 올렸다 뺌 (커밋 299cc82·da9cdb6 "MineMedia (vm)", plugins/ 에는 남은 것 없음). 그 뒤 테스트는 저장소를 바꿔 GitHub 에 가지 않음.
 - 시험: pc_test.go TestPluginGitSync (로컬 bare 저장소로 두 PC: A 저장·올림 → B setup 으로 받음 → A 빼기 → B pull 로 빠짐, other.txt 는 안 받음). 다른 테스트는 저장소를 없는 경로로 바꿔 GitHub 에 가지 않게.
 

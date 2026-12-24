@@ -39,6 +39,9 @@ func voiceOn() bool {
 	return cfg.Voice == nil || *cfg.Voice
 }
 
+// 켜 두었고 로컬 AI 도 있음 (지워 두면 단축키·이름 듣기를 쉼)
+func voiceActive() bool { return voiceOn() && aiCur().Phase != "off" }
+
 func setVoice(on bool) {
 	cfg.Lock()
 	cfg.Voice = &on

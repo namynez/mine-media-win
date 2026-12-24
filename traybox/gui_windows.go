@@ -316,3 +316,13 @@ func setRunAtLogin(on bool) {
 	val := syscall.StringToUTF16(`"` + exe + `" --startup`)
 	pRegSet.Call(h, uintptr(unsafe.Pointer(name)), 0, 1, uintptr(unsafe.Pointer(&val[0])), uintptr(len(val)*2))
 }
+
+var pMsgBox = u32.NewProc("MessageBoxW")
+
+// 예/아니요 묻기 (아니요가 기본)
+func askYesNo(title, text string) bool {
+	t, _ := syscall.UTF16PtrFromString(title)
+	m, _ := syscall.UTF16PtrFromString(text)
+	r, _, _ := pMsgBox.Call(0, uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(t)), 0x4|0x30|0x100|0x10000|0x40000) // YESNO|ICONWARNING|DEFBUTTON2|SETFOREGROUND|TOPMOST
+	return r == 6
+}

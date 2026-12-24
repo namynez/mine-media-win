@@ -20,7 +20,7 @@ const wakeNameDefault = "마인아"
 
 func wakeOn() bool {
 	u := voiceUser()
-	return voiceOn() && (u.Wake == nil || *u.Wake)
+	return voiceActive() && (u.Wake == nil || *u.Wake)
 }
 
 func micShareOn() bool { return voiceUser().MicShare }

@@ -5,11 +5,22 @@ ManifestDPIAware true
 !include "x64.nsh"
 !include "Sections.nsh"
 !include "StrFunc.nsh"
+!include "nsDialogs.nsh"
+!include "FileFunc.nsh"
+!include "TextFunc.nsh"
+
+; 제거 화면에서 고른 것
+Var UnAI
+Var UnData
+Var UnMine
+Var UnCbAI
+Var UnCbData
+Var UnCbMine
 ${StrStr}
 
 !define APPNAME "MineMedia"
 !define APPTITLE "MineMedia (TubeDeck + MineMusicPlayer + MineImageViewer + PC 리모컨)"
-!define VERSION "2.1.143"
+!define VERSION "2.1.144"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MineMedia"
 
 Name "${APPTITLE}"
@@ -19,7 +30,7 @@ InstallDirRegKey HKLM "Software\MineMedia" "InstallDir"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 BrandingText "MineMedia ${VERSION} · © octopusy"
-VIProductVersion "2.1.143.0"
+VIProductVersion "2.1.144.0"
 VIAddVersionKey /LANG=1042 "ProductName" "${APPTITLE}"
 VIAddVersionKey /LANG=1042 "FileDescription" "TubeDeck · MineMusicPlayer · MineImageViewer · PC 리모컨 설치"
 VIAddVersionKey /LANG=1042 "FileVersion" "${VERSION}"
@@ -43,6 +54,7 @@ VIAddVersionKey /LANG=1042 "CompanyName" "octopusy"
 !insertmacro MUI_PAGE_FINISH
 
 !insertmacro MUI_UNPAGE_CONFIRM
+UninstPage custom un.OptsShow un.OptsLeave
 !insertmacro MUI_UNPAGE_INSTFILES
 
 !insertmacro MUI_LANGUAGE "Korean"
@@ -407,6 +419,9 @@ SectionGroup "AI 앱 연결 (MineMedia MCP)" SecMCPG
     CreateDirectory "$SMPROGRAMS\MineMedia"
     CreateShortcut "$SMPROGRAMS\MineMedia\Gemini에 연결 (MineMedia).lnk" "${MCP_EXE}" "--register gemini" "${MCP_EXE}" 0 SW_SHOWMINIMIZED
   SectionEnd
+  Section "로컬 AI (음성 명령·받아 적기·사진/영상 AI)" SecAI
+    ; 실제 받기는 MineMediaMCP 가 처음 켜질 때 (아래 -mcp 에서 ai-off 표시를 지우거나 남김)
+  SectionEnd
 SectionGroupEnd
 
 Section "-mcp" SecMCPCore
@@ -426,6 +441,25 @@ Section "-mcp" SecMCPCore
     CreateShortcut "$SMPROGRAMS\MineMedia\AI 앱 연결 끊기 (MineMedia).lnk" "${MCP_EXE}" "--unregister" "${MCP_EXE}" 0 SW_SHOWMINIMIZED
     CreateShortcut "$SMPROGRAMS\MineMedia\AI 앱 연결 사용법.lnk" "$INSTDIR\Claude 연결 사용법.txt"
     Delete "$SMPROGRAMS\MineMedia\Claude 연결 사용법.lnk"
+    ; 로컬 AI (12-24 사용자): 고르면 받게 두고, 끄면 받지 않음 (트레이에도 AI 칸이 안 보임)
+    SetShellVarContext current
+    ${If} ${SectionIsSelected} ${SecAI}
+      Delete "$LOCALAPPDATA\MineMedia\ai-off.json"
+    ${Else}
+      CreateDirectory "$LOCALAPPDATA\MineMedia"
+      FileOpen $0 "$LOCALAPPDATA\MineMedia\ai-off.json" w
+      FileWrite $0 '{"by":"installer"}$\r$\n'
+      FileClose $0
+      ${If} ${FileExists} "$LOCALAPPDATA\MineMedia\ai\*.*"
+      ${AndIfNot} ${Silent}
+        MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "'로컬 AI' 를 고르지 않았습니다. 이 PC에 받아 둔 AI 실행 환경과 모델(수십 GB)도 지울까요?$\r$\n$\r$\n[아니요]를 누르면 파일은 남겨 두되 쓰지 않습니다." IDNO ai_keep
+          DetailPrint "로컬 AI 를 지우는 중 (시간이 조금 걸릴 수 있음)"
+          nsExec::Exec 'cmd /c rd /s /q "\\?\$LOCALAPPDATA\MineMedia\ai"'
+          Pop $1
+        ai_keep:
+      ${EndIf}
+    ${EndIf}
+    SetShellVarContext all
     ; 고르지 않은 앱은 연결을 풀고 바로 가기를 지움
     ${IfNot} ${SectionIsSelected} ${SecMCPClaude}
       nsExec::Exec '"${MCP_EXE}" --unregister claude --quiet'
@@ -512,6 +546,7 @@ SectionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMCPG} "AI 앱(Claude·ChatGPT·Gemini)이 TubeDeck·MineMusic·사진 뷰어와 이 PC의 AI 기능(받아 적기·통역·지켜보기·강의노트·사진 복원 등)을 말로 쓰게 해 줍니다. 쓰지 않는 PC는 고르지 마세요: 아무것도 설치하지 않습니다. 고르면 설치 뒤 시작 메뉴의 'OO에 연결'을 눌러야 연결되고, AI 기능은 처음 쓸 때 실행 환경과 모델(약 65GB)을 받습니다."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMCPClaude} "Claude 데스크톱 앱에 연결 (모든 기능)"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMCPGpt} "ChatGPT 데스크톱 앱의 Codex(로컬) 대화에 연결. 웹·휴대폰 ChatGPT 에서는 쓸 수 없습니다."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecAI} "이 PC 에서 돌리는 AI (음성 명령·이름 부르기, 받아 적기·통역, 사진 복원, 영상 분석, 8523 목소리). 처음 쓸 때 실행 환경과 모델(약 70GB)을 받습니다. 끄면 받지 않고 트레이에도 보이지 않으며, Claude 연결과 다른 기능은 그대로 씁니다."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMCPGem} "Gemini CLI 에 연결. Gemini 웹·휴대폰 앱은 PC 안의 프로그램에 연결할 수 없습니다."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} "바탕 화면에 실행 아이콘을 만듭니다"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
@@ -602,18 +637,73 @@ Section "Uninstall"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "MineImageViewer"
   nsExec::Exec `powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "$$k='HKCU:\Control Panel\Desktop'; if ((Get-ItemProperty $$k).'SCRNSAVE.EXE' -like '*MineImageViewer*') { Remove-ItemProperty $$k -Name 'SCRNSAVE.EXE'; Set-ItemProperty $$k -Name ScreenSaveActive -Value 0 }"`
   Pop $0
-  ; 사용자 데이터는 이 사용자 폴더에 있음
+  ; 사용자 폴더의 것: 제거 화면에서 고른 대로 (12-24 사용자: 로컬 AI 포함 모두 지우기)
+  ;  조용히(/S) 지울 때는 데이터를 남김 — 새 판 설치가 옛 설치를 /S 로 지우기 때문. 모두 지우려면 /S /ALL
   SetShellVarContext current
-  ; 설정·내 리스트·오프라인 보관본 등 사용자 데이터는 물어보고 지움
-  IfSilent keep
-  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "설정, 시청 기록, 내 리스트, 로그인 정보, 오프라인 보관본 등 사용자 데이터도 모두 지울까요?$\r$\n$\r$\n[아니요]를 누르면 데이터는 남겨 두고, 다시 설치하면 그대로 이어서 쓸 수 있습니다.$\r$\n(설정에서 다른 폴더로 바꾼 저장 위치는 지우지 않습니다)" IDNO keep
-    RMDir /r "$LOCALAPPDATA\TubeDeck"
-    RMDir /r "$LOCALAPPDATA\KpopChartPlayer"
-    RMDir /r "$LOCALAPPDATA\MineImageViewer"
-    RMDir /r "$LOCALAPPDATA\MinePCRemote"
-    RMDir /r "$LOCALAPPDATA\MineMediaTray"
-    RMDir /r "$LOCALAPPDATA\MineMedia"
-  keep:
+  ${If} ${Silent}
+    ${GetParameters} $0
+    ClearErrors
+    ${GetOptions} $0 "/ALL" $1
+    ${IfNot} ${Errors}
+      StrCpy $UnAI 1
+      StrCpy $UnData 1
+      StrCpy $UnMine 1
+    ${EndIf}
+  ${EndIf}
+  StrCpy $0 ""
+  ${If} $UnAI == 1
+    StrCpy $0 "$0 -AI"
+  ${EndIf}
+  ${If} $UnData == 1
+    StrCpy $0 "$0 -Data"
+  ${EndIf}
+  ${If} $UnMine == 1
+    StrCpy $0 "$0 -Mine"
+  ${EndIf}
+  ${If} $0 != ""
+    DetailPrint "로컬 AI·데이터를 지우는 중… (크면 몇 분 걸릴 수 있어요)"
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR"
+    File "uninstall-clean.ps1"
+    nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "$PLUGINSDIR\uninstall-clean.ps1"$0 -Report "$PLUGINSDIR\clean-report.txt"'
+    Pop $1
+    SetOutPath "$TEMP"
+    ; 남은 것·지우지 않은 폴더 알려 주기
+    StrCpy $2 ""
+    StrCpy $3 ""
+    ClearErrors
+    FileOpen $4 "$PLUGINSDIR\clean-report.txt" r
+    ${IfNot} ${Errors}
+      ${Do}
+        ClearErrors
+        FileReadUTF16LE $4 $5
+        ${If} ${Errors}
+          ${ExitDo}
+        ${EndIf}
+        ${TrimNewLines} $5 $5
+        StrCpy $6 $5 5
+        StrCpy $7 $5 "" 5
+        ${If} $6 == "LEFT|"
+          StrCpy $2 "$2$\r$\n  • $7"
+        ${EndIf}
+        StrCpy $6 $5 7
+        StrCpy $7 $5 "" 7
+        ${If} $6 == "CUSTOM|"
+          StrCpy $3 "$3$\r$\n  • $7"
+        ${EndIf}
+      ${Loop}
+      FileClose $4
+    ${EndIf}
+    ${IfNot} ${Silent}
+      ${If} $2 != ""
+        MessageBox MB_ICONEXCLAMATION "쓰는 중이라 다 지우지 못한 폴더가 있습니다. PC 를 다시 켠 뒤 직접 지워 주세요:$2"
+      ${EndIf}
+      ${If} $3 != ""
+      ${AndIf} $UnData == 1
+        MessageBox MB_ICONINFORMATION "설정에서 직접 고른 저장 폴더는 다른 파일이 함께 있을 수 있어 지우지 않았습니다. 필요 없으면 직접 지워 주세요:$3"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
 SectionEnd
 
 Function .onInit
@@ -630,6 +720,12 @@ Function .onInit
   ${Else}
     StrCpy $INSTDIR "$PROGRAMFILES64\MineMedia"
   ${EndIf}
+  ; 로컬 AI: 사용자가 지워 둔 상태(ai-off.json)면 꺼 둠
+  SetShellVarContext current
+  ${If} ${FileExists} "$LOCALAPPDATA\MineMedia\ai-off.json"
+    !insertmacro UnselectSection ${SecAI}
+  ${EndIf}
+  SetShellVarContext all
   ; AI 앱 연결: 처음 설치면 모두 끔, 다시 설치면 지금 연결된 앱만 골라 둠
   !insertmacro UnselectSection ${SecMCPClaude}
   !insertmacro UnselectSection ${SecMCPGpt}
@@ -663,4 +759,62 @@ FunctionEnd
 Function un.onInit
   SetRegView 64
   SetShellVarContext all
+  ; 기본: 모두 지움 (12-24 사용자). 내가 만든 녹화·장면 사진만 기본 남김
+  StrCpy $UnAI 1
+  StrCpy $UnData 1
+  StrCpy $UnMine 0
+  ${If} ${Silent}
+    StrCpy $UnAI 0
+    StrCpy $UnData 0
+  ${EndIf}
+FunctionEnd
+
+
+; 제거 화면: 무엇을 함께 지울지
+Function un.OptsShow
+  !insertmacro MUI_HEADER_TEXT "함께 지울 것 고르기" "프로그램·바로 가기·파일 연결·시작 프로그램·방화벽 규칙·AI 앱(Claude 등) 연결은 늘 지웁니다."
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateCheckbox} 0 0 100% 24u "로컬 AI 전부 — 파이썬 환경, Whisper·XTTS 등 모델, 8523 목소리 (수 GB)"
+  Pop $UnCbAI
+  ${If} $UnAI == 1
+    ${NSD_Check} $UnCbAI
+  ${EndIf}
+  ${NSD_CreateCheckbox} 0 30u 100% 34u "설정·기록·로그인 정보와 받아 둔 것 — 시청 기록, 내 리스트, TubeDeck 보관 영상, MineMusic 저장 곡, 내 명령, 플러그인, Claude 연결 토큰"
+  Pop $UnCbData
+  ${If} $UnData == 1
+    ${NSD_Check} $UnCbData
+  ${EndIf}
+  ${NSD_CreateCheckbox} 0 70u 100% 24u "내가 만든 것 — 녹화(동영상\MineMedia 녹화), 장면 사진(사진\TubeDeck)"
+  Pop $UnCbMine
+  ${If} $UnMine == 1
+    ${NSD_Check} $UnCbMine
+  ${EndIf}
+  ${NSD_CreateLabel} 0 102u 100% 36u "지운 것은 되살릴 수 없습니다. 고르지 않은 것은 남겨 두고, 다시 설치하면 그대로 이어서 쓸 수 있습니다.$\r$\n설정에서 직접 고른 저장 폴더(다른 드라이브 등)는 지우지 않고 끝에 알려 드립니다."
+  Pop $0
+  nsDialogs::Show
+FunctionEnd
+
+Function un.OptsLeave
+  ${NSD_GetState} $UnCbAI $UnAI
+  ${NSD_GetState} $UnCbData $UnData
+  ${NSD_GetState} $UnCbMine $UnMine
+  ${If} $UnAI == ${BST_CHECKED}
+    StrCpy $UnAI 1
+  ${Else}
+    StrCpy $UnAI 0
+  ${EndIf}
+  ${If} $UnData == ${BST_CHECKED}
+    StrCpy $UnData 1
+  ${Else}
+    StrCpy $UnData 0
+  ${EndIf}
+  ${If} $UnMine == ${BST_CHECKED}
+    StrCpy $UnMine 1
+  ${Else}
+    StrCpy $UnMine 0
+  ${EndIf}
 FunctionEnd

@@ -66,7 +66,7 @@ func guiVoiceHotkey() {
 
 // GUI 스레드에서
 func voiceHotkeyApply(hwnd uintptr) {
-	want := voiceOn()
+	want := voiceActive()
 	user := voiceHotkeyUser()
 	if want == voiceHK.on && (!want || user == voiceHK.user) {
 		return
