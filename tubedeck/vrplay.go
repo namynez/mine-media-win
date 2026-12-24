@@ -84,14 +84,12 @@ func vrResolve(id string) (*resolved, error) {
 			chapters = parseChapters(j)
 		}
 	}()
-	first := botFirstOn()
+	first := useLogin() // 로그인 정보 함께 보내기
 	j, err := vrPlayer(ctx, id, first)
 	st := jstr(j, "playabilityStatus", "status")
-	if err == nil && !first && st == "LOGIN_REQUIRED" && isBotMsg(jstr(j, "playabilityStatus", "reason")) && loggedIn() && botLoginFor(id) {
-		if j2, e2 := vrPlayer(ctx, id, true); e2 == nil && jstr(j2, "playabilityStatus", "status") == "OK" {
-			j, st = j2, "OK"
-			botFirstStart("막힘 → 로그인으로 열림 (VR)")
-		}
+	if first && (err != nil || (st != "OK" && st != "LOGIN_REQUIRED")) { // 로그인이 만료됐을 수 있음
+		j, err = vrPlayer(ctx, id, false)
+		st = jstr(j, "playabilityStatus", "status")
 	}
 	<-done
 	if err != nil {

@@ -110,6 +110,9 @@ func findAppBrowser() string {
 }
 
 func openUI(url string) {
+	if browserModeOn() && launchBraveWindow(url, mainWindowArgs(1440, 900)...) {
+		return
+	}
 	if launchAppWindow(url, mainWindowArgs(1440, 900)...) {
 		return
 	}
@@ -141,6 +144,28 @@ func launchAppWindow(url string, extra ...string) bool {
 		return false
 	}
 	go cmd.Wait()
+	return true
+}
+
+// 브라우저 모드: 평소 쓰는 Brave 프로필로 앱 창 (사용자 결정 12-24).
+// Brave 가 이미 켜져 있으면 그 Brave 에 창만 하나 더 생김 → TubeDeck 이 끝나도 사용자의 Brave 가 같이 꺼지지 않게 Job 밖으로
+func launchBraveWindow(url string, extra ...string) bool {
+	b := braveExe()
+	if b == "" {
+		return false
+	}
+	args := append([]string{"--app=" + url, "--no-first-run", "--no-default-browser-check"}, extra...)
+	cmd := exec.Command(b, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createBreakawayFromJob}
+	if err := cmd.Start(); err != nil {
+		cmd = exec.Command(b, args...)
+		if err := cmd.Start(); err != nil {
+			logf("Brave 창을 띄우지 못함: %v", err)
+			return false
+		}
+	}
+	go cmd.Wait()
+	logf("브라우저 모드: Brave 창 (%s)", b)
 	return true
 }
 

@@ -171,7 +171,7 @@ func runResolve(id string) (*resolved, error) {
 	var out []byte
 	var err error
 	usedCookies := false
-	if botFirstOn() { // 로그인 먼저 모드: 처음부터 로그인 정보로
+	if useLogin() { // 로그인 정보 함께 보내기: 처음부터 로그인 정보로
 		if cf, cerr := writeYtCookies(); cerr == nil {
 			cmd := ytCmd(ctx, append([]string{"--cookies", cf}, args...)...)
 			cmd.Stderr = &stderr
@@ -185,20 +185,15 @@ func runResolve(id string) (*resolved, error) {
 		cmd.Stderr = &stderr
 		out, err = cmd.Output()
 	}
-	if err != nil && !usedCookies && (isMembersMsg(stderr.String()) || (isBotMsg(stderr.String()) && botLoginFor(id))) && loggedIn() {
-		// 봇 확인으로 막힘(12-23 사용자 결정): 사용자가 로그인한 구글 계정으로 한 번 더
+	if err != nil && !usedCookies && isMembersMsg(stderr.String()) && loggedIn() {
 		// 채널 회원 전용 영상: 로그인한 계정(멤버십 가입)으로 한 번 더. 로그인 정보는 이번 실행 동안만 임시 파일로 넘기고 바로 지움
-		wasBot := !isMembersMsg(stderr.String())
 		if cf, cerr := writeYtCookies(); cerr == nil {
-			logf("resolve %s: 회원 전용·봇 확인 → 로그인 정보로 다시", id)
+			logf("resolve %s: 회원 전용 → 로그인 정보로 다시", id)
 			cmd := ytCmd(ctx, append([]string{"--cookies", cf}, args...)...)
 			stderr.Reset()
 			cmd.Stderr = &stderr
 			out, err = cmd.Output()
 			os.Remove(cf)
-			if err == nil && wasBot {
-				botFirstStart("yt-dlp 막힘 → 로그인으로 열림")
-			}
 		}
 	}
 	if err != nil {
@@ -272,8 +267,8 @@ func friendlyYTError(msg string) string {
 	case strings.Contains(l, "video unavailable") || strings.Contains(l, "removed"):
 		return "볼 수 없는 영상입니다(삭제되었거나 비공개)"
 	case strings.Contains(l, "sign in to confirm you") && strings.Contains(l, "bot"), strings.Contains(l, "login_required"):
-		if !botLoginOn() {
-			return "유튜브가 이 기기에 로그인으로 확인해 달라고 합니다. 영상 ⚙ › '로그인 계정으로 다시 불러오기'(이번만) 또는 설정 › '봇 확인 때 로그인 계정으로 다시'(늘)"
+		if !loginSendOn() {
+			return "유튜브가 이 기기에 로그인으로 확인해 달라고 합니다. 설정 › '로그인 정보 함께 보내기'를 켜면 로그인한 구글 계정으로 열어요"
 		}
 		if !loggedIn() {
 			return notLoggedBotMsg()
@@ -585,20 +580,7 @@ func registerStreamHandlers(mux *http.ServeMux) {
 			writeJSON(w, out)
 			return
 		}
-		if r.URL.Query().Get("login") == "1" { // 영상 메뉴 '로그인 계정으로 다시 불러오기': 이번 한 번
-			if !loggedIn() {
-				writeErr(w, 409, errors.New(notLoggedBotMsg()))
-				return
-			}
-			botOnce.Store(id, time.Now())
-			defer botOnce.Delete(id)
-			botFirstStart("영상 메뉴 '로그인 계정으로 다시 불러오기'") // 12-24 사용자: 누르면 24시간 유지
-			resMu.Lock()
-			delete(resCache, id)
-			delete(resErr, id)
-			resMu.Unlock()
-		}
-		if r.URL.Query().Get("fresh") == "1" || r.URL.Query().Get("login") == "1" { // [다시 시도]: 막혔던 기록을 지우고 처음부터
+		if r.URL.Query().Get("fresh") == "1" { // [다시 시도]: 막혔던 기록을 지우고 처음부터
 			fastMu.Lock()
 			delete(fastBad, id)
 			fastMu.Unlock()

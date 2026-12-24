@@ -23,7 +23,7 @@ import (
 var webFS embed.FS
 
 // 버전 (안드로이드 앱의 엔진은 빌드할 때 앱 버전으로 바꿔 넣음: -ldflags "-X main.appVersion=...")
-var appVersion = "2.1.146"
+var appVersion = "2.1.147"
 
 const (
 	appPort = 37861
@@ -326,6 +326,7 @@ func main() {
 	registerLibraryHandlers(mux)
 	registerExtraHandlers(mux)
 	registerOfflineHandlers(mux)
+	registerBrowserMode(mux)
 	registerOfflineExport(mux)
 	registerOffClose(mux)
 	registerFSHandlers(mux)

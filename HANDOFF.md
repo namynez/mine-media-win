@@ -49,7 +49,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.146 (TubeDeck 폰 두 번째 길: 안드로이드 VR) · 트레이 1.9.0 (PC 제어 pc_* · 관리자 pc_admin · 플러그인 · 음성 PC 명령) ← 2.1.125 · 트레이 1.5.2 (편집 창 ▶ 시험 고침) ← 2.1.124 · 트레이 1.5.1 (마이크 소리 막대) ← 트레이 1.5.0 (마이크 같이 쓰기 스위치·Claude 1년 토큰·트레이 두 줄) (음성 명령: 이름 불러 깨우기 "마인아" · 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.38(152)·MM 1.0.76(77) · 아이폰 TD 1.0.54(56)·MM 1.0.54(56) · PC 리모컨 1.2.4
+- PC 묶음 2.1.147 (TubeDeck 브라우저 모드·로그인 정보 함께 보내기) · 트레이 1.9.0 (PC 제어 pc_* · 관리자 pc_admin · 플러그인 · 음성 PC 명령) ← 2.1.125 · 트레이 1.5.2 (편집 창 ▶ 시험 고침) ← 2.1.124 · 트레이 1.5.1 (마이크 소리 막대) ← 트레이 1.5.0 (마이크 같이 쓰기 스위치·Claude 1년 토큰·트레이 두 줄) (음성 명령: 이름 불러 깨우기 "마인아" · 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.38(152)·MM 1.0.76(77) · 아이폰 TD 1.0.54(56)·MM 1.0.54(56) · PC 리모컨 1.2.4
 - TubeDeck 안드로이드 1.5.28 (142) · MineMusic 안드로이드 1.0.74 (75) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.44 (46) · MineMusic 1.0.52 (54)
 
@@ -114,6 +114,12 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
   · 시험: makensis 빌드 통과(가짜 파일), pwsh 7 로 uninstall-clean.ps1 문법·가짜 폴더 실행. 실제 Windows 제거는 확인 필요.
 - 12-24 PC 2.1.145 · 아이폰 TD 1.0.53(55) · 안드로이드 TD 1.5.37(151) — 사용자: esc9c_5dqx0 가 다른 브라우저는 바로 되는데 TubeDeck 은 한참 돌기만. PC 에서 같은 요청으로 확인: VISIONOS player OK(0.3s, 저장한 visitor 로; visitor 없으면 봇 확인 → 12-24 되돌림이 맞았음), HLS 목록 200 인데 화질별 목록이 모두 404 (다른 영상 3개는 200). yt-dlp 는 4.9s 에 됨. 고침: fastPlayer 가 넘기기 전에 hlsAlive(첫 화질 목록 GET, 6초) → 죽었으면 fastBad 로 바로 yt-dlp(폰은 오류 안내). 12-23 JR_x 의 audioTrackLoadError 404 도 같은 종류.
 - 12-24 PC 2.1.146 · 아이폰 TD 1.0.54(56) · 안드로이드 TD 1.5.38(152) — 사용자 "폰에서도 오류 안내가 아니라 재생돼야" → 폰(yt-dlp 없음)의 두 번째 길 tubedeck/vrplay.go: ANDROID_VR(1.65.10, MineMusic ytx 와 같은 이름) player → formats·adaptiveFormats(서명 없는 url 만) 을 yt-dlp 와 같은 ytInfo/resolved 로(newResolved 로 공통화) → PC yt-dlp 길과 같은 /v/ 중계 + MSE(아이폰 ManagedMediaSource). runResolve 가 onAndroid 면 vrResolve. 봇 확인이면 로그인 재시도·로그인 먼저도 따름. PC 에서 esc9c_5dqx0·JR_xV6t_97Y 로 VR 주소(720p 영상·소리·360p) 200 확인. PC 는 그대로 yt-dlp.
+- 12-24 PC 2.1.147 — 사용자: "PC 부터: 기존 것은 24시간 대신 옵션 on 이면 일반 브라우저처럼 로그인 처리(기본 on), 브라우저 모드를 하나 더 두고 on 이면 설정에서 할 수 없는 것은 잠그고, 기존 모드로 바꿔야 하는 기능은 메뉴에서 구분". 결정: 평소 Brave 프로필 · Brave 있으면 기본 켬 · 멀티뷰는 칸마다 공식 플레이어.
+  · 로그인: settings loginSend(기본 true) → useLogin() = loginSendOn && loggedIn — 빠른 길(VISIONOS)·VR·yt-dlp(--cookies)·오프라인 저장 모두 처음부터 로그인(안 되면 로그인 없이 한 번). botLogin·botFirst(24시간)·botOnce·/api/botfirst·/api/play?login=1·영상 ⚙ '로그인 계정으로 다시 불러오기' 뺌. 꺼져 있고 막히면 오류 창에 [로그인 정보 함께 보내기 켜고 다시].
+  · 브라우저 모드(tubedeck/browsermode.go): braveExe(Program Files·LOCALAPPDATA\BraveSoftware), settings browserMode(없으면 Brave 있을 때 켬), /api/lib·/api/settings 에 _brave·_bm 붙임(저장 안 함), openUI 가 _bm 이면 launchBraveWindow(--app, user-data-dir 없음=평소 프로필, Job 밖), /api/bmeta(next 만: 제목·채널·live·챕터 — 영상 주소를 묻지 않아 봇 확인 없음), /api/reopen(창 다시 열기). 화면 bmActive() = S._bm && navigator.brave(창이 진짜 Brave 일 때만).
+  · web/ytframe.js: YtFrame.Frame — IFrame API(controls 0, iframe pointer-events none)를 <video> 처럼: Player.v 를 Proxy 로(this.vr 진짜 video, 엔진에는 vr), fr 이면 currentTime·paused·play()… 를 YT 로, 이벤트는 vr 에 흉내(dispatchEvent). 공식 플레이어 오류(101/150/152/153…)면 bmFail → toDirect(그 영상만 기존 방식). YtFrame.move = moveBefore(미니·멀티뷰로 옮겨도 iframe 이 다시 안 불림; watch.js show 는 innerHTML 전에 body 로 피신).
+  · 영상 ⚙ 메뉴(브라우저 모드): 그대로(속도·자막 loadModule·반복·A-B·재생 정보) / '영상을 따로 받아 쓰는 기능'(MineMusic·구간 분석/AI) / '기존 방식으로 바꿔 여는 기능'(화질·소리만·녹화·장면 저장·PIP·이 영상 기존 방식). 기존 방식일 때 맨 위 '유튜브 플레이어로 돌아가기'. 설정: 브라우저 모드 줄(+창 다시 열기), 안 듣는 11줄 .bmOff.
+  · 시험: 가짜 YT API(playwright + Chrome, navigator.brave 흉내)로 재생·이동·소리·속도·메뉴·미니 이동 뒤 같은 iframe·기존 방식 전환/되돌리기·설정 잠금·멀티뷰 2칸 확인. 실제 Brave(광고 차단·삽입 허용·로그인 쿠키) 는 사용자 PC 에서 확인 필요. 폰 저장소에는 아직 안 옮김(loginSend 도 PC 먼저).
 - 주의: 처음 시험 한 번이 진짜 GitHub 에 시험 플러그인 echo 를 올렸다 뺌 (커밋 299cc82·da9cdb6 "MineMedia (vm)", plugins/ 에는 남은 것 없음). 그 뒤 테스트는 저장소를 바꿔 GitHub 에 가지 않음.
 - 시험: pc_test.go TestPluginGitSync (로컬 bare 저장소로 두 PC: A 저장·올림 → B setup 으로 받음 → A 빼기 → B pull 로 빠짐, other.txt 는 안 받음). 다른 테스트는 저장소를 없는 경로로 바꿔 GitHub 에 가지 않게.
 

@@ -67,7 +67,7 @@ func defaultSettings() map[string]any {
 		"quality":       "auto", // auto | 2160 | 1440 | 1080 | 720 | 480 | 360
 		"deckQuality":   "auto",
 		"autoplay":      false, // 다음 영상 자동 재생 (기본 끔 · v2.0.68)
-		"botLogin":      false, // 유튜브 봇 확인으로 막히면 로그인한 계정으로 다시 (12-23 사용자: 기본 끔)
+		"loginSend":     true,  // 로그인 정보 함께 보내기 (12-24 사용자: 일반 브라우저처럼, 기본 켬)
 		"sponsor":       true,
 		"sponsorCats":   []any{"sponsor", "selfpromo", "interaction"},
 		"captionLang":   "ko",
@@ -192,7 +192,9 @@ func registerLibraryHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/lib", func(w http.ResponseWriter, r *http.Request) {
 		libMu.Lock()
 		defer libMu.Unlock()
-		writeJSON(w, lib)
+		cp := lib // 설정에는 브라우저 모드 정보(_brave·_bm)를 붙여 보냄 (저장하지 않음)
+		cp.Settings = browserModeInfoLocked(lib.Settings)
+		writeJSON(w, &cp)
 	})
 	// 시청 기록 / 이어 보기 위치
 	mux.HandleFunc("/api/lib/history", func(w http.ResponseWriter, r *http.Request) {
@@ -358,8 +360,9 @@ func registerLibraryHandlers(mux *http.ServeMux) {
 			saveLibraryLater()
 		}
 		libMu.Lock()
-		defer libMu.Unlock()
-		writeJSON(w, lib.Settings)
+		out := browserModeInfoLocked(lib.Settings)
+		libMu.Unlock()
+		writeJSON(w, out)
 	})
 	mux.HandleFunc("/api/lib/searches", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {

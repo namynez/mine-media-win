@@ -42,6 +42,8 @@ let GSUBS = [];             // 계정 구독 채널 (로그인 시)
 let ACCT = { loggedIn: false };
 let TOOLS = { ready: false };
 
+// 브라우저 모드가 지금 실제로 쓰이는가: 설정이 켜져 있고(서버가 _bm 으로 알려 줌) 이 창이 Brave 임
+function bmActive() { return !!(S._bm && navigator.brave && !window.__REMOTE); }
 function saveSettings(p) { Object.assign(S, p); return API.send('/api/settings', p).catch(() => { }); }
 let _setT = null, _setP = {};
 function saveSettingsLater(p) { Object.assign(_setP, p); clearTimeout(_setT); _setT = setTimeout(() => { saveSettings(_setP); _setP = {}; }, 800); }
@@ -1241,6 +1243,7 @@ const Views = {
     let wm = {}; try { wm = await (await fetch('/api/winmenu', { cache: 'no-store' })).json(); } catch (e) { }
     const sel = (key, opts) => `<select data-k="${key}">${opts.map(([val, l]) => `<option value="${val}"${String(S[key]) === String(val) ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
     const sw = (key) => `<div class="tog2${S[key] ? ' on' : ''}" data-sw="${key}"><div class="sw"></div></div>`;
+    const bo = bmActive() ? ' bmOff' : ''; // 브라우저 모드에서는 유튜브 플레이어가 정하는 것
     const qOpts = [['auto', '자동 (창 크기에 맞춤)'], ['2160', '2160p (4K)'], ['1440', '1440p'], ['1080', '1080p'], ['720', '720p'], ['480', '480p'], ['360', '360p']];
     const cats = Object.entries(SB_NAMES);
     v.innerHTML = `<div class="vh"><h1>설정</h1></div>
@@ -1250,15 +1253,16 @@ const Views = {
       ${window.__REMOTE || window.TDAndroid ? '' : `<div class="setRow xferRow"><div class="sl"><b>안드로이드 앱으로 로그인 보내기</b><span>${THIS_DEV}에 로그인한 YouTube 계정과 방송사(MBC·SBS) 로그인을 같은 Wi-Fi의 TubeDeck 안드로이드 앱으로 넘깁니다. 폰 카메라로 QR을 찍으면 돼요.</span></div><button class="btn xferBtn">${ic('phone', 'sm')}QR 보기</button></div>`}
     </div>
     <div class="setCard"><h2>재생</h2>
-      <div class="setRow"><div class="sl"><b>기본 화질</b><span>자동은 창 크기와 화면 배율에 맞춰 고릅니다. 끊기면 자동으로 낮춥니다.</span></div>${sel('quality', qOpts)}</div>
-      <div class="setRow"><div class="sl"><b>코덱 우선순위</b><span>H.264는 가장 가볍고 호환성이 좋습니다. AV1은 같은 화질에서 데이터를 덜 씁니다.</span></div>${sel('codec', [['auto', '자동'], ['avc1', 'H.264 우선 (가벼움)'], ['av01', 'AV1 우선 (고효율)']])}</div>
+      ${window.__REMOTE || window.TDAndroid || window.TDiOS ? '' : `<div class="setRow"><div class="sl"><b>브라우저 모드 (Brave)</b><span>${S._brave ? '켜면 TubeDeck 창을 평소 쓰는 Brave 로 열고, 영상은 유튜브 공식 플레이어로 봐요. 광고는 Brave 가 막고 봇 확인에 거의 걸리지 않아요. 녹화·장면 저장·소리만 듣기·화질 고르기는 그 영상만 기존 방식으로 바꿔 열어요 (영상 ⚙ 메뉴에 따로 묶여 있음).' + (S.browserMode && !navigator.brave ? ' <b style="color:#ffb648">지금 창은 Brave 가 아니에요 → [창 다시 열기]</b>' : '') : 'Brave 브라우저가 깔려 있으면 쓸 수 있어요 (brave.com). 지금은 기존 방식으로 재생해요.'}</span></div>${S._brave ? sw('browserMode') + (S.browserMode && !navigator.brave ? '<button class="btn sm bmReopen">창 다시 열기</button>' : '') : ''}</div>`}
+      <div class="setRow${bo}"><div class="sl"><b>기본 화질</b><span>자동은 창 크기와 화면 배율에 맞춰 고릅니다. 끊기면 자동으로 낮춥니다.</span></div>${sel('quality', qOpts)}</div>
+      <div class="setRow${bo}"><div class="sl"><b>코덱 우선순위</b><span>H.264는 가장 가볍고 호환성이 좋습니다. AV1은 같은 화질에서 데이터를 덜 씁니다.</span></div>${sel('codec', [['auto', '자동'], ['avc1', 'H.264 우선 (가벼움)'], ['av01', 'AV1 우선 (고효율)']])}</div>
       <div class="setRow"><div class="sl"><b>다음 영상 자동 재생</b><span>영상이 끝나면 5초 뒤 다음 추천 영상(또는 재생목록 다음 영상)을 재생합니다.</span></div>${sw('autoplay')}</div>
-      <div class="setRow"><div class="sl"><b>봇 확인 때 로그인 계정으로 다시</b><span>유튜브가 '로그인하여 봇이 아님을 확인'으로 막을 때만, 이 기기에 로그인한 구글 계정으로 한 번 더 요청해요. 그렇게 열리면 24시간 동안은 처음부터 로그인으로 요청해 기다림이 없어요(영상 ⚙ 에서 끌 수 있음). 평소에는 로그인 없이 그대로예요. 자주 쓰면 유튜브가 계정에 확인을 요구할 수 있어요. (폰은 '다른 기기에서 로그인 받기'로 계정이 있어야 해요)</span></div>${sw('botLogin')}</div>
+      <div class="setRow"><div class="sl"><b>로그인 정보 함께 보내기</b><span>켜 두면 일반 브라우저처럼, 로그인한 구글 계정 정보를 영상 요청에 처음부터 함께 보내요. 유튜브가 '로그인하여 봇이 아님을 확인'으로 막는 곳에서도 기다림 없이 열려요. 로그인하지 않았으면 그대로예요. 끄면 영상은 로그인 없이만 요청해요.</span></div>${sw('loginSend')}</div>
       ${window.TDiOS ? `<div class="setRow"><div class="sl"><b>아이폰 재생 방식</b><span>웹 재생기(기본): 화질 바꾸기·실시간 따라잡기·재생 정보 · 아이폰 재생기: 불러오기가 자꾸 실패할 때 (다음 영상부터)</span></div>${sel('iosPlayer', [['web', '웹 재생기'], ['native', '아이폰 재생기']])}</div>` : ''}
-      <div class="setRow"><div class="sl"><b>실시간 방송 따라가는 거리</b><span>자동: 방송자가 정한 지연 설정(보통·짧게·아주 짧게)에 맞춰 실제 방송에 가깝게 · 안정 우선: 넉넉하게 뒤에서(끊김 가장 적음) · 최대한 가깝게: 끊김이 늘 수 있음</span></div>${sel('liveMode', [['auto', '자동'], ['stable', '안정 우선'], ['close', '최대한 가깝게']])}</div>
-      <div class="setRow"><div class="sl"><b>실시간 방송 자동 따라잡기</b><span>늦어지면 살짝 빠르게(1.05배, 소리 높낮이는 그대로) 틀어 따라잡고, 30초 넘게 늦으면 최신 장면으로 건너뜁니다. 일부러 되감아 보는 중에는 따라잡지 않습니다.</span></div>${sw('liveCatch')}</div>
-      <div class="setRow"><div class="sl"><b>네트워크에 맞춰 자동 조정</b><span>실시간 방송이 자주 끊기면 조금 뒤로 물러나 덜 끊기게 하고, 네트워크가 다시 좋아지면 점점 가깝게 돌아옵니다.</span></div>${sw('liveAdapt')}</div>
-      <div class="setRow"><div class="sl"><b>늦은 시간 표시</b><span>늦어지면 ● 실시간 자리에 −15초처럼 숫자로 보여 줍니다. 끄면 색으로만(빨강: 실시간 · 회색: 늦음, 누르면 따라잡기). 지연·목표 거리·네트워크 조정 같은 자세한 값은 영상의 ⚙ › 재생 정보에 늘 보입니다.</span></div>${sw('liveLag')}</div>
+      <div class="setRow${bo}"><div class="sl"><b>실시간 방송 따라가는 거리</b><span>자동: 방송자가 정한 지연 설정(보통·짧게·아주 짧게)에 맞춰 실제 방송에 가깝게 · 안정 우선: 넉넉하게 뒤에서(끊김 가장 적음) · 최대한 가깝게: 끊김이 늘 수 있음</span></div>${sel('liveMode', [['auto', '자동'], ['stable', '안정 우선'], ['close', '최대한 가깝게']])}</div>
+      <div class="setRow${bo}"><div class="sl"><b>실시간 방송 자동 따라잡기</b><span>늦어지면 살짝 빠르게(1.05배, 소리 높낮이는 그대로) 틀어 따라잡고, 30초 넘게 늦으면 최신 장면으로 건너뜁니다. 일부러 되감아 보는 중에는 따라잡지 않습니다.</span></div>${sw('liveCatch')}</div>
+      <div class="setRow${bo}"><div class="sl"><b>네트워크에 맞춰 자동 조정</b><span>실시간 방송이 자주 끊기면 조금 뒤로 물러나 덜 끊기게 하고, 네트워크가 다시 좋아지면 점점 가깝게 돌아옵니다.</span></div>${sw('liveAdapt')}</div>
+      <div class="setRow${bo}"><div class="sl"><b>늦은 시간 표시</b><span>늦어지면 ● 실시간 자리에 −15초처럼 숫자로 보여 줍니다. 끄면 색으로만(빨강: 실시간 · 회색: 늦음, 누르면 따라잡기). 지연·목표 거리·네트워크 조정 같은 자세한 값은 영상의 ⚙ › 재생 정보에 늘 보입니다.</span></div>${sw('liveLag')}</div>
       <div class="setRow"><div class="sl"><b>이어서 보기</b><span>보다 만 영상을 다시 열면 멈춘 곳부터 재생합니다.</span></div>${sw('resume')}</div>
       ${window.TDAndroid ? `<div class="setRow"><div class="sl"><b>미리보기</b><span>썸네일에서 소리 없이 미리 재생합니다. 아래 진행 막대를 누르거나 밀어서 원하는 곳으로 옮길 수 있습니다. (오른쪽 아래 버튼으로 소리 켜기)</span></div>${sw('hoverPreview')}</div>
       <div class="setRow"><div class="sl"><b>썸네일 길게 누르기</b><span>미리보기: 그 자리에서 미리 재생 · 메뉴: 나중에 볼 동영상·공유 같은 메뉴</span></div>${sel('longPress', [['preview', '미리보기'], ['menu', '메뉴']])}</div>
@@ -1272,7 +1276,7 @@ const Views = {
       <div class="setRow"><div class="sl"><b>이어서 보기</b><span>보다 만 영상을 홈 위쪽에 모아 보입니다.</span></div><div class="tog2${homeShow('homeCont') ? ' on' : ''}" data-hs="homeCont"><div class="sw"></div></div></div>
     </div>
     <div class="setCard"><h2>편의 기능</h2>
-      <div class="setRow"><div class="sl"><b>음량 평준화</b><span>영상마다 다른 소리 크기를 비슷하게 맞춥니다. 큰 소리는 줄이고 작은 소리는 조금 키웁니다.</span></div>${sw('normalize')}</div>
+      <div class="setRow${bo}"><div class="sl"><b>음량 평준화</b><span>영상마다 다른 소리 크기를 비슷하게 맞춥니다. 큰 소리는 줄이고 작은 소리는 조금 키웁니다.</span></div>${sw('normalize')}</div>
       <div class="setRow"><div class="sl"><b>소리만 듣기로 재생</b><span>화면 없이 소리만 받아 데이터와 PC 부담을 줄입니다. (실시간 방송은 가장 낮은 화질로 받고 화면만 끔) 영상 화면의 설정(⚙)에서 바로 켜고 끌 수 있습니다.</span></div>${sw('audioOnly')}</div>
       <div class="setRow"><div class="sl"><b>새 영상·라이브 시작 알림</b><span>구독 채널에 새 영상이 올라오거나 라이브가 시작되면 Windows 알림으로 알려 줍니다. (10분마다 확인)</span></div>${sw('notify')}</div>
       <div class="setRow"><div class="sl"><b>장면 저장 폴더</b><span>영상 화면에서 S 키를 누르면 지금 장면을 사진 › TubeDeck 폴더에 저장합니다.</span></div><button class="btn snapF">${ic('folder')}열기</button></div>
@@ -1292,12 +1296,12 @@ const Views = {
       <div class="setRow"><div class="sl"><b>숨길 단어</b><span>제목에 이 단어가 들어간 영상을 숨깁니다.</span><div class="filters blkW" style="margin:10px 0 0"></div></div><div class="wordAdd"><input placeholder="단어 입력 후 Enter" maxlength="30"></div></div>
     </div>
     <div class="setCard"><h2>멀티뷰</h2>
-      <div class="setRow"><div class="sl"><b>칸별 최대 화질</b><span>여러 영상을 동시에 볼 때 각 칸의 화질 상한입니다. 낮추면 기기와 네트워크(데이터) 부담이 줄어듭니다. 칸마다 ⚙ › 화질에서 따로 바꿀 수도 있어요.</span></div>${sel('deckQuality', [['auto', '자동 (칸 크기에 맞춤)'], ['1080', '1080p'], ['720', '720p'], ['480', '480p'], ['360', '360p']])}</div>
+      <div class="setRow${bo}"><div class="sl"><b>칸별 최대 화질</b><span>여러 영상을 동시에 볼 때 각 칸의 화질 상한입니다. 낮추면 기기와 네트워크(데이터) 부담이 줄어듭니다. 칸마다 ⚙ › 화질에서 따로 바꿀 수도 있어요.</span></div>${sel('deckQuality', [['auto', '자동 (칸 크기에 맞춤)'], ['1080', '1080p'], ['720', '720p'], ['480', '480p'], ['360', '360p']])}</div>
     </div>
     <div class="setCard"><h2>자막</h2>
-      <div class="setRow"><div class="sl"><b>자막 자동으로 켜기</b><span>영상에 아래 언어 자막이 있으면 켜서 재생합니다.</span></div>${sw('captions')}</div>
-      <div class="setRow"><div class="sl"><b>자막 언어</b></div>${sel('captionLang', [['ko', '한국어'], ['en', '영어'], ['ja', '일본어'], ['zh', '중국어']])}</div>
-      <div class="setRow"><div class="sl"><b>소리 언어</b><span>여러 언어로 들을 수 있는 영상(더빙)에서 먼저 고를 언어. 그 언어가 없으면 원래 언어로 나옵니다.</span></div>${sel('audioLang', [['ko', '한국어'], ['orig', '원래 언어'], ['en', '영어'], ['ja', '일본어'], ['zh', '중국어']])}</div>
+      <div class="setRow${bo}"><div class="sl"><b>자막 자동으로 켜기</b><span>영상에 아래 언어 자막이 있으면 켜서 재생합니다.</span></div>${sw('captions')}</div>
+      <div class="setRow${bo}"><div class="sl"><b>자막 언어</b></div>${sel('captionLang', [['ko', '한국어'], ['en', '영어'], ['ja', '일본어'], ['zh', '중국어']])}</div>
+      <div class="setRow${bo}"><div class="sl"><b>소리 언어</b><span>여러 언어로 들을 수 있는 영상(더빙)에서 먼저 고를 언어. 그 언어가 없으면 원래 언어로 나옵니다.</span></div>${sel('audioLang', [['ko', '한국어'], ['orig', '원래 언어'], ['en', '영어'], ['ja', '일본어'], ['zh', '중국어']])}</div>
     </div>
     <div class="setCard"><h2>협찬·광고성 구간 건너뛰기</h2>
       <div class="setRow"><div class="sl"><b>자동으로 건너뛰기</b><span>SponsorBlock 공개 데이터로 영상 속 협찬 구간 등을 건너뜁니다. 진행 막대에 색으로 표시됩니다.</span></div>${sw('sponsor')}</div>
@@ -1318,6 +1322,7 @@ const Views = {
     }
     const xb = v.querySelector('.xferBtn'); if (xb) xb.onclick = () => Xfer.open();
     const xps = v.querySelector('.xpSend'); if (xps) xps.onclick = () => XPin.send();
+    const bmr = v.querySelector('.bmReopen'); if (bmr) bmr.onclick = async () => { try { await API.send('/api/reopen', {}); setTimeout(() => window.close(), 1500); } catch (e) { toast(e.message, { err: true }); } };
     const xpr = v.querySelector('.xpRecv'); if (xpr) xpr.onclick = () => XPin.recv();
     $$('select[data-k]', v).forEach(s => s.onchange = () => saveSettings({ [s.dataset.k]: s.value }));
     $$('[data-hs]', v).forEach(t => t.onclick = () => {
@@ -1328,6 +1333,11 @@ const Views = {
       if (k === 'personalHome') viewCache.clear();
       if (k === 'autoPip') try { TDAndroid.setAutoPip(val); } catch (e) { }
       if (k === 'normalize' && Watch.player) Watch.player.applyGain();
+      if (k === 'browserMode') { // 창(Brave·Edge)과 재생 방식이 바뀜 → 설정 화면을 새로 그리고, 창이 맞지 않으면 다시 열기를 권함
+        S._bm = !!(S._brave && val); viewCache.clear();
+        API.get('/api/settings').then(n => { Object.assign(S, n); route(); }).catch(() => route());
+        if (val !== !!navigator.brave) confirmBox(val ? 'Brave 창으로 다시 열까요?' : '기본 창(Edge)으로 다시 열까요?', val ? '브라우저 모드는 Brave 창에서 써요. 지금 창을 닫고 Brave 로 다시 열어요.' : '브라우저 모드를 껐어요. 지금 창을 닫고 기본 창으로 다시 열어요.', '다시 열기', async () => { await API.send('/api/reopen', {}); setTimeout(() => window.close(), 1500); });
+      }
       if (k === 'notify' && val && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
     });
     $$('.sideTog [data-side]', v).forEach(b => b.onclick = () => { const k = b.dataset.side; const hide = !sideHidden(k); setSideHidden(k, hide); b.classList.toggle('on', !hide); });
@@ -1890,7 +1900,9 @@ async function boot() {
   if (ACCT.loggedIn) loadGuide();
   Watch.init();
   if (!mini) { Notify.init(); remoteLoop(); }
-  setInterval(() => { fetch('/api/ping').catch(() => { }); }, 20000);
+  // 브라우저 모드(Brave 창)는 TubeDeck 이 끝나도 창이 남음 → 두 번 연속 닿지 않으면 창을 닫음
+  let pingMiss = 0;
+  setInterval(() => { fetch('/api/ping').then(() => { pingMiss = 0; }).catch(() => { if (navigator.brave && !window.__REMOTE && ++pingMiss >= 2) window.close(); }); }, 20000);
   const poll = async () => { await refreshState(); setTimeout(poll, TOOLS.ready ? 30000 : 2000); }; setTimeout(poll, 2000);
   window.addEventListener('beforeunload', () => navigator.sendBeacon('/api/bye'));
   window.addEventListener('focus', () => refreshState());

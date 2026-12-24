@@ -61,54 +61,16 @@ var (
 	offPauseID string       // 사용자가 [멈춤]을 누른 영상 (받던 중)
 )
 
-// 설정 '봇 확인 때 로그인 계정으로 다시' (기본 끔)
-func botLoginOn() bool {
+// 설정 '로그인 정보 함께 보내기' (12-24 사용자: 24시간·이번만 대신 일반 브라우저처럼, 기본 켬).
+// 켜 두고 로그인돼 있으면 영상 요청(빠른 길·VR·yt-dlp·오프라인 저장)에 처음부터 로그인 정보를 붙임 — 막혔다가 다시 하는 헛걸음이 없음
+func loginSendOn() bool {
 	libMu.Lock()
 	defer libMu.Unlock()
-	v, _ := lib.Settings["botLogin"].(bool)
-	return v
+	v, ok := lib.Settings["loginSend"].(bool)
+	return !ok || v
 }
 
-// '로그인 먼저' 모드 (12-24 사용자: 막혀서 로그인으로 다시 불러오면 24시간 동안 유지 — 막히는 요청을 먼저 보내는 헛걸음·지연을 없앰)
-const botFirstFor = 24 * time.Hour
-
-func botFirstUntil() time.Time {
-	libMu.Lock()
-	defer libMu.Unlock()
-	v, _ := lib.Settings["botFirstUntil"].(float64)
-	return time.Unix(int64(v), 0)
-}
-
-func botFirstOn() bool { return loggedIn() && time.Now().Before(botFirstUntil()) }
-
-func botFirstStart(why string) {
-	libMu.Lock()
-	lib.Settings["botFirstUntil"] = float64(time.Now().Add(botFirstFor).Unix())
-	libMu.Unlock()
-	saveLibraryLater()
-	logf("로그인 먼저 모드 24시간: %s", why)
-}
-
-func botFirstStop() {
-	libMu.Lock()
-	delete(lib.Settings, "botFirstUntil")
-	libMu.Unlock()
-	saveLibraryLater()
-	logf("로그인 먼저 모드 끝 (사용자)")
-}
-
-// 영상 ⚙ 메뉴 '로그인 계정으로 다시 불러오기' (12-23 사용자: 일회성): 그 영상만 2분 안 한 번
-var botOnce sync.Map // id → time.Time
-
-func botLoginFor(id string) bool {
-	if botLoginOn() || botFirstOn() {
-		return true
-	}
-	if v, ok := botOnce.Load(id); ok && time.Since(v.(time.Time)) < 2*time.Minute {
-		return true
-	}
-	return false
-}
+func useLogin() bool { return loginSendOn() && loggedIn() }
 
 func offWifiOnly() bool {
 	libMu.Lock()
@@ -295,7 +257,7 @@ func offDownload(id string) error {
 	dlArgs := []string{"-f", format, "--merge-output-format", "mp4", "--no-playlist", "--continue", "--newline", // 받다 만 .part 파일이 있으면 이어 받음
 		"--progress-template", "download:%(progress._percent_str)s|%(info.height)s",
 		"-o", tmpl, "https://www.youtube.com/watch?v=" + id}
-	if botFirstOn() { // 로그인 먼저 모드: 저장도 처음부터 로그인 정보로 (받는 동안만 임시 파일)
+	if useLogin() { // 로그인 정보 함께 보내기: 저장도 로그인 정보로 (받는 동안만 임시 파일)
 		if cf, cerr := writeYtCookies(); cerr == nil {
 			defer os.Remove(cf)
 			dlArgs = append([]string{"--cookies", cf}, dlArgs...)

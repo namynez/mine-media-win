@@ -119,10 +119,11 @@ const Watch = {
     const list = q.get('list');
     const t = q.get('t') ? +q.get('t') : null;
     const theater = !!S.theater;
+    if (v.contains(p.el)) YtFrame.move(document.body, p.el); // 화면을 새로 그려도 영상 칸(공식 플레이어)은 살려 둠
     v.innerHTML = `<div class="watch${theater ? ' theater' : ''}"><div class="wPlayerSlot"></div><div class="wInfo"></div><div class="wSide"></div></div>`;
     const slot = this.slot = v.querySelector('.wPlayerSlot');
     this.undock();
-    slot.appendChild(p.el);
+    YtFrame.move(slot, p.el); // 공식 플레이어(브라우저 모드)가 처음부터 다시 불리지 않게
     p.el.focus({ preventScroll: true });
     const same = this.cur === id && p.info && !p.$('.err').classList.contains('on');
     if (this.cur !== id) { this.mbr = null; this.joinShown = null; }
@@ -498,7 +499,7 @@ const Watch = {
     if (toDeck || !want || !p.meta || p.$('.err').classList.contains('on')) { this.close(); return; }
     this.saveHist(true);
     Chat.stop();
-    $('#dock .dslot').appendChild(p.el);
+    YtFrame.move($('#dock .dslot'), p.el);
     $('#dock').classList.add('on');
     this.docked = true;
     // 지난번 크기·자리로

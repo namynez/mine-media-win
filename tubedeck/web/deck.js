@@ -316,7 +316,7 @@ const Deck = {
       onVolume: () => this.updAudioBtns(),
       onEnded: () => { },
     });
-    box.insertBefore(p.el, box.firstChild);
+    YtFrame.move(box, p.el, box.firstChild);
     if (TV.isTV(t.item.id)) box.querySelector('.ch').style.display = 'none';
     const upd = () => { box.querySelector('.tt b').textContent = t.item.title || ''; box.querySelector('.tt span').textContent = t.item.channel || ''; };
     upd();

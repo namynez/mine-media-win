@@ -110,7 +110,13 @@ class Player {
         </div>
       </div>`;
     const $ = (s) => this.el.querySelector(s);
-    this.v = $('video'); this.$ = $;
+    // this.v: 보통은 <video> 그대로, 브라우저 모드(유튜브 공식 플레이어)일 때는 재생 상태를 그 플레이어로 돌리는 겉
+    this.vr = $('video'); this.$ = $;
+    const pl = this;
+    this.v = new Proxy(this.vr, {
+      get(t, k) { const fr = pl.fr; if (fr && fr.handles(k)) return fr.get(k); const v = Reflect.get(t, k); return typeof v === 'function' ? v.bind(t) : v; },
+      set(t, k, v) { const fr = pl.fr; if (fr && fr.handles(k)) return fr.set(k, v); t[k] = v; return true; },
+    });
     this.v.volume = this.mode === 'tile' ? 1 : (S.volume ?? 0.8);
     this.v.playbackRate = 1;
     this.chapters = []; this.sponsor = []; this.skipped = new Set(); this.segs = []; this.segSt = null; this.segOverlay && this.el && this.segOverlay(null);
@@ -141,7 +147,12 @@ class Player {
     this.renderRail();
     const slowTip = setTimeout(() => { if (seq === this.loadSeq && !this.info) this.toastIn('영상 주소를 확인하는 중…', 4000); }, 1800);
     let info;
+    if (this._fdId && this._fdId !== meta.id) { this.forceDirect = false; this._fdId = null; } // 다른 영상이면 다시 브라우저 모드
     try {
+      if (this.bmWant(meta)) {
+        info = await API.get('/api/bmeta?id=' + meta.id);
+        info.title = info.title || meta.title; info.duration = meta.duration || 0;
+      } else
       info = await API.get('/api/play?id=' + meta.id);
     } catch (e) {
       clearTimeout(slowTip);
@@ -161,7 +172,8 @@ class Player {
     this.$('.liveBadge').style.display = info.live ? '' : 'none';
     if (this.mode === 'main') this.recUI();
     this.$('.time').style.display = info.live ? 'none' : '';
-    if (this.mode === 'main') this.$('.b-cc').style.display = (info.captions || []).length ? '' : 'none';
+    if (this.mode === 'main') this.$('.b-cc').style.display = (info.captions || []).length || info.browser ? '' : 'none';
+    this.el.classList.toggle('bmode', !!info.browser);
     await this.startEngine(opt.start || 0, opt.quality);
     if (seq !== this.loadSeq) return;
     this.updVol();
@@ -200,7 +212,7 @@ class Player {
   }
 
   async startEngine(start, quality) {
-    const info = this.info, v = this.v;
+    const info = this.info, v = this.vr;
     if (this._td) this._td(); // 앞 영상 정리가 남아 있으면 먼저
     if (this.eng) { this.eng.destroy(); this.eng = null; }
     this.cur = null; this.curAud = null;
@@ -209,6 +221,16 @@ class Player {
     const pref = quality || (tile ? 'auto' : S.quality);
     this.prefQ = pref;
     try {
+      // 브라우저 모드: 유튜브 공식 플레이어 (Brave 광고 차단)
+      if (info.browser) {
+        const fr = new YtFrame.Frame(this, info.id, start, (why) => this.bmFail(why));
+        fr.vol = this.vr.volume; fr.mute = this.vr.muted;
+        this.eng = fr; this.cur = { label: '유튜브 플레이어', compat: true };
+        try { await fr.start(); }
+        catch (e) { if (this.eng === fr) { fr.destroy(); this.eng = null; } this.bmFail(e.message || '유튜브 플레이어 오류'); return; }
+        setTimeout(() => { if (this.eng === fr && fr.isLive() && !this.info.live) { this.info.live = true; this.el.classList.add('isLive'); this.$('.liveBadge').style.display = ''; this.$('.time').style.display = 'none'; } }, 1500);
+        return this.updQualityBadge();
+      }
       // 오프라인 보관본이 있으면 그것으로 (인터넷 없이도 재생)
       if (info.offline && !this.forceOnline && /\.m3u8$/.test(info.offline)) {
         // 안드로이드 오프라인 저장본 (HLS 조각)
@@ -315,6 +337,39 @@ class Player {
   }
 
   isHls() { return this.eng && this.eng.isHls; }
+  // ---- 브라우저 모드 (유튜브 공식 플레이어) ----
+  get fr() { return (typeof YtFrame !== 'undefined' && this.eng instanceof YtFrame.Frame) ? this.eng : null; }
+  // 이 영상을 공식 플레이어로 열지: 브라우저 모드 · 유튜브 영상 · 이 영상을 기존 방식으로 바꾸지 않음 · 보관본·소리만 듣기가 아님
+  bmWant(meta) {
+    if (!(typeof bmActive === 'function' && bmActive()) || typeof YtFrame === 'undefined' || !meta || !/^[\w-]{11}$/.test(meta.id || '')) return false;
+    if (this.forceDirect && this._fdId === meta.id) return false;
+    if (S.audioOnly && this.mode === 'main') return false;
+    if (typeof Offline !== 'undefined' && Offline.items && Offline.items[meta.id] && Offline.items[meta.id].status === 'done') return false;
+    return true;
+  }
+  // 그 영상만 기존 방식으로 다시 열고 then() 을 함 (녹화·소리만 듣기·구간 분석 같은 기능)
+  async toDirect(then, why) {
+    if (!this.meta) return;
+    const t = this.v.currentTime || 0, playing = !this.v.paused;
+    this.forceDirect = true; this._fdId = this.meta.id;
+    this.toastIn(why || '이 영상을 기존 방식으로 다시 여는 중…', 3000);
+    await this.load(this.meta, { start: t, autoplay: playing });
+    if (then && this.info && !this.info.browser) try { await then(); } catch (e) { }
+  }
+  // 다시 공식 플레이어로
+  async toBrowser() {
+    if (!this.meta) return;
+    const t = this.v.currentTime || 0, playing = !this.v.paused;
+    this.forceDirect = false; this._fdId = null;
+    await this.load(this.meta, { start: t, autoplay: playing });
+  }
+  // 공식 플레이어로 못 틀 때: 저절로 기존 방식으로
+  bmFail(why) {
+    if (!this.meta || this.forceDirect) return;
+    console.warn('ytframe', why);
+    API.send('/api/log', '브라우저 모드 → 기존 방식: ' + this.meta.id + ' ' + why).catch(() => { });
+    this.toDirect(null, why + ' · 기존 방식으로 열어요');
+  }
   // ---- 여러 언어 소리(원래 언어·더빙) ----
   // 고르는 순서: 이 영상에서 메뉴로 고른 언어 → 설정 '소리 언어'(기본 한국어) → 원래 언어
   static langOf(l) { return String(l || '').toLowerCase().split(/[-_.]/)[0]; }
@@ -675,6 +730,7 @@ class Player {
     if (!v._capGuard) { v._capGuard = true; v.textTracks.addEventListener('addtrack', (e) => { const cur = v.querySelector('track'); if (e.track && (!cur || e.track !== cur.track)) e.track.mode = 'disabled'; }); }
   }
   toggleCaptions() {
+    if (this.fr) { this._frCC = !this._frCC; this.fr.captions(this._frCC); this.toastIn(this._frCC ? '자막 켬 (유튜브 플레이어)' : '자막 끔'); return; }
     const caps = (this.info && this.info.captions) || [];
     if (!caps.length) { this.toastIn('자막이 없는 영상입니다'); return; }
     if (this.capCur) { this.setupCaptions(null); S.captions = false; if (this.info && this.info.local) this.localCapOff = true; this.toastIn('자막 끔'); }
@@ -981,23 +1037,12 @@ class Player {
       const b = document.createElement('button'); b.className = 'btn sm'; b.innerHTML = ic('refresh') + '다시 시도';
       b.onclick = (ev) => { ev.stopPropagation(); this.load(this.meta, { start: this.v.currentTime || 0 }); };
       a.appendChild(b);
-      if (/봇|로그인으로 확인/.test(msg || '') && /^[\w-]{11}$/.test(this.meta.id || '')) {   // 봇 확인: 이번만 로그인 계정으로
-        const lb = document.createElement('button'); lb.className = 'btn sm'; lb.innerHTML = ic('lock') + '로그인 계정으로 다시 불러오기';
-        lb.onclick = (ev) => { ev.stopPropagation(); this.loginReload(); };
+      if (/로그인 정보 함께 보내기/.test(msg || '')) {   // 꺼 두었을 때: 켜고 바로 다시
+        const lb = document.createElement('button'); lb.className = 'btn sm'; lb.innerHTML = ic('lock') + '로그인 정보 함께 보내기 켜고 다시';
+        lb.onclick = async (ev) => { ev.stopPropagation(); await saveSettings({ loginSend: true }); this.load(this.meta, { start: this.v.currentTime || 0 }); };
         a.appendChild(lb);
       }
     }
-  }
-  // 이번 한 번만 로그인한 구글 계정으로 영상 정보를 다시 받아 처음부터 불러오기 (설정과 상관없이)
-  async loginReload() {
-    if (!this.meta) return;
-    const t = (this.v && this.v.currentTime) || 0;
-    this.toastIn('로그인 계정으로 다시 불러오는 중…', 4000);
-    try { await API.get('/api/play?login=1&id=' + encodeURIComponent(this.meta.id)); }
-    catch (e) { this.showErr(e.message); return; }
-    Player.botFirst = { on: true, until: Date.now() + 24 * 3600e3 };
-    toast('24시간 동안 이 기기는 처음부터 로그인 계정으로 요청해요 (⚙ 에서 끌 수 있어요)');
-    this.load(this.meta, { start: t });   // 방금 받은 정보(로그인으로 받은 것)를 그대로 씀
   }
   // 채널 회원 전용 영상: 유튜브처럼 안내 + 유튜브에서 가입·보기 (결제는 유튜브에서만)
   showMembers(m, id) {
@@ -1068,6 +1113,7 @@ class Player {
     } catch (e) { return false; }
   }
   async togglePiP() {
+    if (this.fr) { this.toDirect(null, '작은 창(PIP)은 기존 방식에서 돼요 · 다시 여는 중…').then(() => this.toastIn('PIP 단추를 한 번 더 누르세요', 3000)); return; }
     try {
       if (document.pictureInPictureElement) await document.exitPictureInPicture();
       else await this.v.requestPictureInPicture();
@@ -1256,6 +1302,7 @@ class Player {
     return r ? { secs: r.secs || 0, live: true, r } : null;
   }
   recToggle() {
+    if (this.fr) { this.toDirect(() => this.recToggle(), '녹화는 기존 방식에서 돼요 · 다시 여는 중…'); return; }
     if (!this.recOK()) return;
     if (this.info.live) { const c = Rec.liveOf(this.info.id); if (c) Rec.stop(c.rid); else this.recLive(0); return; }
     if (this.recMark) {
@@ -1294,6 +1341,7 @@ class Player {
   }
   // ---- 장면 저장 (사진\TubeDeck 폴더) ----
   async snapshot() {
+    if (this.fr) { this.toDirect(() => this.snapshot(), '장면 저장은 기존 방식에서 돼요 · 다시 여는 중…'); return; }
     const v = this.v;
     if (!v.videoWidth) { this.toastIn('저장할 장면이 없습니다'); return; }
     try {
@@ -1309,6 +1357,7 @@ class Player {
   }
   // ---- 소리만 듣기 ----
   async toggleAudioOnly() {
+    if (this.fr) { S.audioOnly = true; saveSettings({ audioOnly: true }); return this.toDirect(null, '소리만 듣기는 기존 방식에서 돼요 · 다시 여는 중…'); }
     S.audioOnly = !S.audioOnly; saveSettings({ audioOnly: S.audioOnly });
     const t = this.v.currentTime, playing = !this.v.paused;
     this.el.classList.add('loading');
@@ -1321,7 +1370,7 @@ class Player {
   // 소리 싱크(특히 블루투스) 때문에 영상 소리는 Web Audio를 거치지 않고 브라우저가 바로 내보냄
   // → 평준화는 영상 볼륨을 곱해서 줄이는 쪽만 (키우는 건 안 함). 화면의 볼륨 값은 사용자가 정한 값 그대로 보임
   applyGain() {
-    if (this.mode !== 'main') return;
+    if (this.mode !== 'main' || this.fr) return; // 공식 플레이어는 유튜브가 소리 크기를 맞춤
     const L = this.info && this.info.loudness;
     const db = S.normalize && typeof L === 'number' ? Math.max(-12, Math.min(6, -14 - L)) : 0;
     this.gainDb = db;
@@ -1483,12 +1532,42 @@ class Player {
   // ---------- 설정 메뉴 ----------
   openMenu(page) {
     this.closeMenu();
-    if (page === 'root' && !this._bfAsk) { this._bfAsk = true; API.get('/api/botfirst').then(r => { Player.botFirst = { on: r.on, until: Date.now() + r.left * 1000 }; }).catch(() => { }).finally(() => { this._bfAsk = false; }); }
     const m = document.createElement('div'); m.className = 'menu';
     const v = this.v;
     const add = (html, fn, cls) => { const d = document.createElement('div'); d.className = 'mi' + (cls ? ' ' + cls : ''); d.innerHTML = html; d.onclick = (e) => { e.stopPropagation(); fn(); }; m.appendChild(d); return d; };
     const head = (t) => { const d = document.createElement('div'); d.className = 'mh'; d.innerHTML = ic('chevL', 'sm') + t; d.onclick = (e) => { e.stopPropagation(); this.openMenu('root'); }; m.appendChild(d); };
-    if (page === 'root') {
+    const sec = (t, sub) => { const d = document.createElement('div'); d.className = 'msec'; d.innerHTML = `<b>${t}</b>${sub ? `<span>${sub}</span>` : ''}`; d.onclick = (e) => e.stopPropagation(); m.appendChild(d); };
+    if (page === 'root' && this.fr) {
+      // 브라우저 모드 (유튜브 공식 플레이어): ① 그대로 되는 것 ② 영상을 따로 받아 쓰는 것 ③ 기존 방식으로 바꿔 여는 것
+      add(`${ic('speed')}재생 속도<span class="k">${v.playbackRate === 1 ? '보통' : v.playbackRate + 'x'}</span>`, () => this.openMenu('speed'));
+      if (this.mode === 'main') add(`${ic('cc')}자막<span class="k">${this._frCC ? '켜짐 (유튜브)' : '꺼짐'}</span>`, () => { this.toggleCaptions(); this.openMenu('root'); });
+      if (this.mode === 'main' && typeof Watch !== 'undefined' && Watch.player === this && Watch.deckIt && this.info && Watch.deckIt.id === this.info.id)
+        add(`${ic('deck')}멀티뷰에 추가<span class="k">${Deck.count()}/${Deck.max}</span>`, () => { this.closeMenu(); Watch.addToDeck(); });
+      if (this.mode === 'main' && this.info && !this.info.live) {
+        add(`${ic('loop')}반복 재생<span class="k">${v.loop ? '켜짐' : '꺼짐'}</span>`, () => { v.loop = !v.loop; this.openMenu('root'); });
+        if (this.sponsor.length) add(`${ic('skip')}협찬 구간<span class="k">${this.sponsor.length}곳 건너뜀</span>`, () => { });
+        const abK = !this.ab ? '꺼짐' : this.ab.b === undefined ? 'A ' + fmtTime(this.ab.a) + ' → B?' : fmtTime(this.ab.a) + ' ~ ' + fmtTime(this.ab.b);
+        add(`${ic('loop')}구간 반복<span class="k">${abK} · R</span>`, () => { this.closeMenu(); this.abStep(); });
+      }
+      add(`${ic('chart')}재생 정보`, () => { this.toggleStats(); this.closeMenu(); });
+      if (this.mode === 'main' && this.mmOK()) {
+        sec('영상을 따로 받아 쓰는 기능', '유튜브 플레이어와 따로 받아요 · 막히면 로그인 정보로');
+        add(`${ic('headphones')}MineMusic으로 듣기<span class="k">${S.mmPlay === false ? '넣기만' : '바로 재생'}</span>`, () => { this.closeMenu(); this.toMineMusic(); }, 'dl');
+        if (this.segBase && this.segBase()) add(`${ic('mix')}구간 분석 · AI 곡 이름 찾기<span class="k">기존 방식 메뉴에서</span>`, () => { this.closeMenu(); this.toDirect(() => this.openMenu('root')); }, 'dl');
+      }
+      if (this.mode === 'main') {
+        sec('기존 방식으로 바꿔 여는 기능', '누르면 이 영상만 기존 방식(직접 재생)으로 다시 열어요');
+        const sw = (icon, label, fn, k) => add(`${ic(icon)}${label}<span class="k">${k || '기존 방식'}</span>`, () => { this.closeMenu(); this.toDirect(fn); }, 'direct');
+        sw('hd', '화질 고르기', () => this.openMenu('quality'), '유튜브가 정함');
+        sw('headphones', '소리만 듣기', () => { if (!S.audioOnly) return this.toggleAudioOnly(); });
+        if (this.recOK && typeof Rec !== 'undefined' && Rec.can()) sw('rec', '녹화', () => this.recToggle(), 'Shift+R');
+        sw('camera', '장면 저장', () => this.snapshot(), 'S');
+        sw('pip', '작은 창 (PIP)', () => this.toastIn('PIP 단추를 한 번 더 누르세요', 3000));
+        sw('open', '이 영상 기존 방식으로 보기', null, '');
+      }
+    } else if (page === 'root') {
+      if (bmActive() && this.forceDirect && this.mode === 'main' && this.meta && /^[\w-]{11}$/.test(this.meta.id || ''))
+        add(`${ic('back')}유튜브 플레이어로 돌아가기<span class="k">브라우저 모드</span>`, () => { this.closeMenu(); this.toBrowser(); }, 'direct');
       const ql = this.prefQ === 'auto' || !this.prefQ ? '자동 (' + this.qLabel() + ')' : this.qLabel();
       add(`${ic('hd')}화질<span class="k">${ql}</span>`, () => this.openMenu('quality'));
       add(`${ic('speed')}재생 속도<span class="k">${v.playbackRate === 1 ? '보통' : v.playbackRate + 'x'}</span>`, () => this.openMenu('speed'));
@@ -1565,13 +1644,6 @@ class Player {
         add(`${ic('volHigh')}소리가 안 나와요<span class="k">${window.TDAndroid ? (this.noTvn ? '기본 재생기로 되돌리기' : '다른 재생기로 재생') : this.isHls() ? '다른 방식으로 재생' : '기본 방식으로 되돌리기'}</span>`, () => { this.closeMenu(); this.switchWay(); });
       if (this.mode === 'main' && !(this.cur && this.cur.audio))
         add(`${ic('camera')}장면 저장<span class="k">S</span>`, () => { this.closeMenu(); this.snapshot(); });
-      if (this.mode === 'main' && this.meta && /^[\w-]{11}$/.test(this.meta.id || '')) {   // 12-23·24 사용자: 봇 확인으로 막히면 로그인으로 다시 → 24시간 '로그인 먼저'
-        const bf = Player.botFirst;
-        if (bf && bf.on && bf.until > Date.now())
-          add(`${ic('lock')}로그인 먼저 켜짐<span class="k">${Math.max(1, Math.round((bf.until - Date.now()) / 3600e3))}시간 남음 · 누르면 끄기</span>`, async () => { this.closeMenu(); try { await API.send('/api/botfirst'); Player.botFirst = { on: false }; toast('로그인 먼저를 껐어요 · 다음 영상부터 로그인 없이 요청해요'); } catch (e) { toast(e.message, { err: true }); } });
-        else
-          add(`${ic('lock')}로그인 계정으로 다시 불러오기<span class="k">봇 확인으로 막혔을 때 · 24시간 동안 로그인 먼저</span>`, () => { this.closeMenu(); this.loginReload(); });
-      }
       add(`${ic('chart')}재생 정보`, () => { this.toggleStats(); this.closeMenu(); });
     } else if (page === 'quality') {
       head('화질');
@@ -1669,6 +1741,10 @@ class Player {
   // 재생 정보 줄들 (웹 유튜브의 '전문가용 통계'처럼)
   // 재생 정보: 지금 실제로 쓰고 있는 것만, 영어 이름으로 (고를 수 있는 목록·설정 설명은 빼고)
   statsLines() {
+    if (this.fr) {
+      const f = this.fr, t = this.v.currentTime || 0;
+      return ['재생 방식      유튜브 공식 플레이어 (브라우저 모드 · Brave)', '화질           ' + (f.quality() || '?') + ' (유튜브가 정함)', '위치           ' + fmtTime(t) + ' / ' + fmtTime(this.duration() || 0), '받아 둔 앞부분 ' + f.bufferedAhead().toFixed(1) + '초', '광고           Brave 광고 차단'];
+    }
     const v = this.v, q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
     const c = this.cur || {}, e = this.eng, i = this.info || {};
     const dpr = window.devicePixelRatio || 1, r = this.el.getBoundingClientRect();
