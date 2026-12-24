@@ -1910,3 +1910,5 @@ html.tdios .wPlayerSlot > .pl.tdbOn:not(.fakeFs) .crow :is(.b-pip,.b-fs){display
 .tdBar .bmb:not(.mdBtn),.pl .bmBar .bmb:not(.mdBtn){width:36px;height:36px;padding:0!important;justify-content:center;background:transparent;color:#ddd}
 .tdBar .bmb svg{width:22px;height:22px;fill:currentColor}
 .pl .bmBar .bmb:not(.mdBtn) svg{width:22px;height:22px}
+/* 아이폰 전체보기: 돌리기(⟳) 단추는 빼고 ✕ 만 (12-25 사용자) */
+html.tdios .fakeFsR{display:none!important}
