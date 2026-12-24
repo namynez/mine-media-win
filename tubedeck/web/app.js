@@ -57,6 +57,13 @@ function bmFilter(items) {
   while (out.length && out[out.length - 1] === '-') out.pop();
   return out;
 }
+// 아이폰 유튜브 화면(퍼가기 막힌 영상) 위의 단추 → 앱 → 여기
+window.__ywCmd = (c) => {
+  const p = typeof Watch !== 'undefined' && Watch.player; if (!p) return;
+  if (c === 'fs') p.toggleFS();
+  else if (c === 'x') { if (typeof IosFS !== 'undefined' && IosFS.el) IosFS.set(null); }
+  else if (c === 'rot') { try { webkit.messageHandlers.td.postMessage({ m: 'rotate', a: [] }); } catch (e) { } setTimeout(() => dispatchEvent(new Event('resize')), 400); }
+};
 function bmSync() { document.documentElement.classList.toggle('bm', bmActive()); }
 // 앱 전체 재생 모드 바꾸기: 보던 영상은 그 자리에서 새 모드로 다시
 async function setPlayMode(browser, quiet) { // quiet: 설정 화면의 스위치 (화면을 다시 그리지 않음)

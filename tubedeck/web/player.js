@@ -1209,7 +1209,7 @@ class Player {
     this.el.classList.add('loading');
     try { await this.startEngine(t); this.applyGain(); if (playing) this.play(); } catch (e) { }
   }
-  fsCb(fs) { this.fsOn = fs; this.el.classList.toggle('fs', fs); this.setIcon('.b-fs', fs ? 'fullscreenExit' : 'fullscreen'); if (fs) this.ui(); if (window.TVNV && TVNV.mode() === 'fs') this.tvnSwitch(); }
+  fsCb(fs) { if (this.yw && this.yw.ios) YtFrame.ywPost('full', [!!fs]); this.fsOn = fs; this.el.classList.toggle('fs', fs); this.setIcon('.b-fs', fs ? 'fullscreenExit' : 'fullscreen'); if (fs) this.ui(); if (window.TVNV && TVNV.mode() === 'fs') this.tvnSwitch(); }
   toggleFS() {
     // 아이폰: 앱이 가로로 돌려 꽉 채움 (시스템 영상 전체 화면은 TubeDeck 버튼이 안 보여서 쓰지 않음)
     // 아이폰·안드로이드(TV·폰): 앱 화면 안에서 꽉 채움. 안드로이드 재생기는 앱 화면 뒤에 있어서 웹 전체 화면을 쓸 수 없음
