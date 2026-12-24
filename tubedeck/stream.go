@@ -149,6 +149,9 @@ func runResolve(id string) (*resolved, error) {
 	if r, ok := testResolve(id); ok {
 		return r, nil
 	}
+	if onAndroid { // 폰에는 yt-dlp 가 없음: 안드로이드 VR 길
+		return vrResolve(id)
+	}
 	if !toolsReady() {
 		// 도구 준비를 최대 3분 기다림
 		for i := 0; i < 360 && !toolsReady(); i++ {
@@ -207,7 +210,14 @@ func runResolve(id string) (*resolved, error) {
 	if err := json.Unmarshal(out, &info); err != nil {
 		return nil, err
 	}
-	r := &resolved{info: &info, at: time.Now(), byID: map[string]*ytFormat{}}
+	r := newResolved(&info)
+	logf("resolve %s ok in %.1fs (%d formats, live=%v)", id, time.Since(t0).Seconds(), len(info.Formats), info.IsLive)
+	return r, nil
+}
+
+// yt-dlp·VR 결과 → 캐시용 (화질별 찾기·주소가 열리는 시각·만료)
+func newResolved(info *ytInfo) *resolved {
+	r := &resolved{info: info, at: time.Now(), byID: map[string]*ytFormat{}}
 	exp := time.Now().Add(5 * time.Hour)
 	for i := range info.Formats {
 		f := &info.Formats[i]
@@ -230,8 +240,7 @@ func runResolve(id string) (*resolved, error) {
 		exp = time.Now().Add(50 * time.Minute)
 	}
 	r.expires = exp
-	logf("resolve %s ok in %.1fs (%d formats, live=%v)", id, time.Since(t0).Seconds(), len(info.Formats), info.IsLive)
-	return r, nil
+	return r
 }
 
 func lastErrLine(s string) string {
@@ -616,11 +625,7 @@ func registerStreamHandlers(mux *http.ServeMux) {
 			} else {
 				logf("fast play %s: %v → yt-dlp", id, err)
 			}
-			if onAndroid && me == nil { // 안드로이드에는 yt-dlp가 없음: 유튜브가 알려 준 이유를 그대로
-				msg := strings.TrimSpace(strings.TrimPrefix(err.Error(), "빠른 경로 불가:"))
-				writeErr(w, 502, errors.New(friendlyYTError(msg)))
-				return
-			}
+			// 폰: yt-dlp 대신 안드로이드 VR 길로 이어서 (getResolved → runResolve → vrResolve, 12-24)
 		}
 		res, err := getResolved(ctx, id, r.URL.Query().Get("fresh") == "1")
 		if err != nil {

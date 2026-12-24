@@ -49,7 +49,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
 - PC로 넣기(연결됐을 때): zip → device_commit_files → `C:\Work\Mine-Media\src\_update.zip`, PC에서 python zipfile 로 풀고 md5 확인.
 
 ## 지금 버전 (2026-12-20)
-- PC 묶음 2.1.145 (TubeDeck 죽은 HLS 바로 넘기기) · 트레이 1.9.0 (PC 제어 pc_* · 관리자 pc_admin · 플러그인 · 음성 PC 명령) ← 2.1.125 · 트레이 1.5.2 (편집 창 ▶ 시험 고침) ← 2.1.124 · 트레이 1.5.1 (마이크 소리 막대) ← 트레이 1.5.0 (마이크 같이 쓰기 스위치·Claude 1년 토큰·트레이 두 줄) (음성 명령: 이름 불러 깨우기 "마인아" · 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.37(151)·MM 1.0.76(77) · 아이폰 TD 1.0.53(55)·MM 1.0.54(56) · PC 리모컨 1.2.4
+- PC 묶음 2.1.146 (TubeDeck 폰 두 번째 길: 안드로이드 VR) · 트레이 1.9.0 (PC 제어 pc_* · 관리자 pc_admin · 플러그인 · 음성 PC 명령) ← 2.1.125 · 트레이 1.5.2 (편집 창 ▶ 시험 고침) ← 2.1.124 · 트레이 1.5.1 (마이크 소리 막대) ← 트레이 1.5.0 (마이크 같이 쓰기 스위치·Claude 1년 토큰·트레이 두 줄) (음성 명령: 이름 불러 깨우기 "마인아" · 내 명령 편집 창 · 모르는 말은 Claude Code) · 안드로이드 TD 1.5.38(152)·MM 1.0.76(77) · 아이폰 TD 1.0.54(56)·MM 1.0.54(56) · PC 리모컨 1.2.4
 - TubeDeck 안드로이드 1.5.28 (142) · MineMusic 안드로이드 1.0.74 (75) · Mine 리모컨 1.1.4 (7)
 - 아이폰 TubeDeck 1.0.44 (46) · MineMusic 1.0.52 (54)
 
@@ -113,6 +113,7 @@ PC 연결은 실기기 확인(로그·scrcpy)과 MCP 시험 때만 필요.
   · 로컬 AI 만 지우기: 트레이 AI 칸 맨 아래 '로컬 AI 지우기'(묻고) → MineMediaMCP --ai-remove(도우미 끄기·ai 폴더 지움·%LOCALAPPDATA%\MineMedia\ai-off.json). ai-off 면 MCP 가 저절로 받지 않고(aiAutoPrepare·ensureAIServer → errAIOff), 트레이는 AI 칸 대신 'Claude 작업 중 표시' 한 줄만, 음성 명령 단축키·이름 듣기 쉼(voiceActive). 다시 받기: 설치 파일 새 항목 '로컬 AI'(SecAI, ai-off 면 꺼져 있음; 끄면 ai-off 쓰고 받은 것 지울지 물음) · Claude ai_setup · --ai-prepare 가 ai-off 를 지움.
   · 시험: makensis 빌드 통과(가짜 파일), pwsh 7 로 uninstall-clean.ps1 문법·가짜 폴더 실행. 실제 Windows 제거는 확인 필요.
 - 12-24 PC 2.1.145 · 아이폰 TD 1.0.53(55) · 안드로이드 TD 1.5.37(151) — 사용자: esc9c_5dqx0 가 다른 브라우저는 바로 되는데 TubeDeck 은 한참 돌기만. PC 에서 같은 요청으로 확인: VISIONOS player OK(0.3s, 저장한 visitor 로; visitor 없으면 봇 확인 → 12-24 되돌림이 맞았음), HLS 목록 200 인데 화질별 목록이 모두 404 (다른 영상 3개는 200). yt-dlp 는 4.9s 에 됨. 고침: fastPlayer 가 넘기기 전에 hlsAlive(첫 화질 목록 GET, 6초) → 죽었으면 fastBad 로 바로 yt-dlp(폰은 오류 안내). 12-23 JR_x 의 audioTrackLoadError 404 도 같은 종류.
+- 12-24 PC 2.1.146 · 아이폰 TD 1.0.54(56) · 안드로이드 TD 1.5.38(152) — 사용자 "폰에서도 오류 안내가 아니라 재생돼야" → 폰(yt-dlp 없음)의 두 번째 길 tubedeck/vrplay.go: ANDROID_VR(1.65.10, MineMusic ytx 와 같은 이름) player → formats·adaptiveFormats(서명 없는 url 만) 을 yt-dlp 와 같은 ytInfo/resolved 로(newResolved 로 공통화) → PC yt-dlp 길과 같은 /v/ 중계 + MSE(아이폰 ManagedMediaSource). runResolve 가 onAndroid 면 vrResolve. 봇 확인이면 로그인 재시도·로그인 먼저도 따름. PC 에서 esc9c_5dqx0·JR_xV6t_97Y 로 VR 주소(720p 영상·소리·360p) 200 확인. PC 는 그대로 yt-dlp.
 - 주의: 처음 시험 한 번이 진짜 GitHub 에 시험 플러그인 echo 를 올렸다 뺌 (커밋 299cc82·da9cdb6 "MineMedia (vm)", plugins/ 에는 남은 것 없음). 그 뒤 테스트는 저장소를 바꿔 GitHub 에 가지 않음.
 - 시험: pc_test.go TestPluginGitSync (로컬 bare 저장소로 두 PC: A 저장·올림 → B setup 으로 받음 → A 빼기 → B pull 로 빠짐, other.txt 는 안 받음). 다른 테스트는 저장소를 없는 경로로 바꿔 GitHub 에 가지 않게.
 
