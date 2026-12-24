@@ -124,6 +124,7 @@ const Watch = {
     const slot = this.slot = v.querySelector('.wPlayerSlot');
     this.undock();
     YtFrame.move(slot, p.el); // 공식 플레이어(브라우저 모드)가 처음부터 다시 불리지 않게
+    if (p.tdBar) slot.appendChild(p.tdBar); // TubeDeck 모드의 [브라우저 모드] 줄 (영상 칸 밖 아래)
     p.el.focus({ preventScroll: true });
     const same = this.cur === id && p.info && !p.$('.err').classList.contains('on');
     if (this.cur !== id) { this.mbr = null; this.joinShown = null; }

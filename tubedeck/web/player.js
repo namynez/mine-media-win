@@ -103,7 +103,6 @@ class Player {
           <div class="chapName"></div>
           <div class="cflex"></div>
           ${this.mode === 'main' ? `<button class="cb small b-cc" title="자막 (c)">${ic('cc')}</button>` : ''}
-          <button class="cb small b-bm" style="display:none" title="앱 전체를 브라우저 모드(유튜브 플레이어)로">브라우저 모드</button>
           <button class="cb small b-set" title="설정">${ic('settings')}<span class="q" style="display:none"></span></button>
           ${this.mode === 'main' ? `<button class="cb small b-deck" title="멀티뷰에 추가">${ic('deck')}</button>` : ''}
           ${this.mode === 'main' ? `<button class="cb small b-pip" title="PIP 작은 창">${ic('pip')}</button><button class="cb small b-theater" title="극장 모드 (t)">${ic('theater')}</button>` : ''}
@@ -112,19 +111,16 @@ class Player {
       </div>
       <div class="ywHost"><div class="ywMsg"></div></div>
       <div class="bmBar">
-        ${this.mode === 'main' && opts.onPrev ? `<button class="bmb bm-prev" title="이전 영상">${ic('prev')}</button>` : ''}
-        ${this.mode === 'main' ? `<button class="bmb bm-next" title="다음 영상">${ic('next')}</button>` : ''}
         <button class="bmb bm-pp" title="재생/멈춤">${ic('play')}</button>
         <span class="bm-tm"></span>
         <input type="range" class="bm-sk" min="0" max="1000" step="1" value="0">
         <span class="bmT"></span>
         <div class="cflex"></div>
         ${this.mode === 'main' ? `<button class="bmb bm-yw" title="유튜브 창을 앞으로">${ic('open')}<span>유튜브 창</span></button>` : ''}
-        <button class="bmb bm-menu" title="TubeDeck 메뉴">${ic('settings')}</button>
         <button class="bmb bm-fs" title="전체보기 (가로로)">${ic('fullscreen')}</button>
         <button class="bmb bm-rot" title="가로·세로 바꾸기">${ic('rotate')}</button>
         <button class="bmb bm-x" title="전체보기 끝내기">${ic('close')}</button>
-        <button class="bmb bm-td" title="앱 전체를 TubeDeck 모드로 (멀티뷰·화질·소리만 듣기·오프라인 저장 등)">TubeDeck 모드</button>
+        <button class="bmb mdBtn bm-td" title="앱 전체를 TubeDeck 모드로 (멀티뷰·화질·소리만 듣기·오프라인 저장 등)">${ic('swap')}<span>TubeDeck</span></button>
       </div>`;
     const $ = (s) => this.el.querySelector(s);
     // this.v: 보통은 <video> 그대로, 브라우저 모드(유튜브 공식 플레이어)일 때는 재생 상태를 그 플레이어로 돌리는 겉
@@ -165,7 +161,7 @@ class Player {
     const slowTip = setTimeout(() => { if (seq === this.loadSeq && !this.info) this.toastIn('영상 주소를 확인하는 중…', 4000); }, 1800);
     let info;
     // TubeDeck 모드 조작 줄의 [브라우저 모드] 단추 (브라우저 모드를 쓸 수 있는 곳에서 유튜브 영상일 때, 불러오기가 실패해도 보이게)
-    { const bb = this.$('.b-bm'); if (bb) bb.style.display = this.mode === 'main' && typeof bmCapable === 'function' && bmCapable() && !bmActive() && /^[\w-]{11}$/.test(meta.id || '') ? '' : 'none'; }
+    this.el.classList.toggle('tdbOn', this.mode === 'main' && typeof bmCapable === 'function' && bmCapable() && !bmActive() && /^[\w-]{11}$/.test(meta.id || ''));
     try {
       if (this.bmWant(meta)) {
         info = await API.get('/api/bmeta?id=' + meta.id);
@@ -984,7 +980,12 @@ class Player {
     });
     const tb = $('.b-theater'); if (tb) tb.onclick = () => this.o.onTheater && this.o.onTheater();
     const cb = $('.b-cc'); if (cb) cb.onclick = () => this.toggleCaptions();
-    const bmb = $('.b-bm'); if (bmb) bmb.onclick = (e) => { e.stopPropagation(); setPlayMode(true); };
+    // TubeDeck 모드: 영상 칸 밖(아래) 줄에 [브라우저 모드] 단추 (watch.js 가 칸 옆에 붙임)
+    if (this.mode === 'main') {
+      const tb = this.tdBar = document.createElement('div'); tb.className = 'tdBar';
+      tb.innerHTML = `<span class="tdT">TubeDeck 모드</span><div class="cflex"></div><button class="bmb mdBtn md-bm" title="앱 전체를 브라우저 모드(유튜브 플레이어, 광고 차단)로">${ic('swap')}<span>브라우저</span></button>`;
+      tb.querySelector('.md-bm').onclick = (e) => { e.stopPropagation(); setPlayMode(true); };
+    }
     $('.b-set').onclick = (e) => { e.stopPropagation(); if (this.menuOpen) this.closeMenu(); else this.openMenu('root'); };   // 한 번 더 누르면 닫힘
     // 브라우저 모드: 유튜브 플레이어와 겹치지 않는 TubeDeck 줄 (누른 것이 재생 칸의 클릭·두 번 클릭으로 넘어가지 않게)
     {

@@ -1897,3 +1897,14 @@ html.tdios .pl.fakeFs.ywMode .bmBar :is(.bm-x,.bm-rot){display:flex}
 html.tdios .pl.fakeFs.ywMode .bmBar :is(.bm-fs,.bm-prev,.bm-next){display:none}
 html.tdios .pl.fakeFs.ywMode > :is(.fakeFsX,.fakeFsR){display:none!important}
 html.tdios .pl.ywMode .bmBar :is(.bm-prev,.bm-next){display:none}
+
+/* 모드 바꾸기 단추 (12-25 사용자: 영상 밖 줄에 아이콘 단추, 이전/다음·톱니바퀴는 두지 않음) */
+.pl .bmBar .mdBtn,.tdBar .mdBtn{background:rgba(159,232,112,.14)!important;color:#9fe870!important;border:1px solid rgba(159,232,112,.35)!important;border-radius:999px!important;font-weight:600;padding:0 12px 0 9px!important;height:30px}
+.pl .bmBar .mdBtn svg,.tdBar .mdBtn svg{width:17px;height:17px}
+.tdBar{display:none}
+.wPlayerSlot:has(> .pl.tdbOn:not(.fakeFs)){aspect-ratio:auto!important;height:auto!important;max-height:none!important;overflow:visible}
+.wPlayerSlot > .pl.tdbOn:not(.fakeFs){aspect-ratio:16/9;height:auto;max-height:calc(100vh - var(--top) - 190px)}
+.wPlayerSlot > .pl.tdbOn:not(.fakeFs) ~ .tdBar{display:flex;align-items:center;gap:6px;height:40px;padding:0 6px 0 10px;background:#0d0d0d;border-top:1px solid rgba(255,255,255,.09);color:#ddd}
+.tdBar .tdT{font-size:12px;opacity:.6}
+.tdBar .cflex{flex:1}
+.tdBar .bmb{display:flex;align-items:center;gap:5px;border:0;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
