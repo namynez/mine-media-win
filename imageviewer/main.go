@@ -28,7 +28,7 @@ var webFS embed.FS
 
 const (
 	appPort    = 37871
-	appVersion = "2.1.140"
+	appVersion = "2.1.141"
 	appName    = "MineImageViewer"
 	trayKey    = "viewer" // 공용 트레이에서 이 프로그램을 가리키는 이름
 )

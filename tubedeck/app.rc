@@ -1,7 +1,7 @@
 1 ICON "app.ico"
 1 VERSIONINFO
-FILEVERSION 2,1,140,0
-PRODUCTVERSION 2,1,140,0
+FILEVERSION 2,1,141,0
+PRODUCTVERSION 2,1,141,0
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
@@ -10,8 +10,8 @@ BEGIN
       VALUE "CompanyName", "octopusy"
       VALUE "FileDescription", "TubeDeck - 광고 없는 영상 플레이어"
       VALUE "ProductName", "TubeDeck"
-      VALUE "FileVersion", "2.1.140"
-      VALUE "ProductVersion", "2.1.140"
+      VALUE "FileVersion", "2.1.141"
+      VALUE "ProductVersion", "2.1.141"
       VALUE "OriginalFilename", "MineTubeDeck.exe"
       VALUE "InternalName", "TubeDeck"
       VALUE "LegalCopyright", "© octopusy"
