@@ -113,7 +113,7 @@ const RC = {
       if (a && a.kind === 'mini') {
         const x = this.mini, id = String(x.id || '');
         const hs = id.startsWith('tv:') ? '#/tv/' + id.slice(3) : id.startsWith('lv:') ? '#/lv/' + id.slice(3) : '#/watch/' + id;
-        await fetch('/api/remote/state', { method: 'POST', body: JSON.stringify({ type: 'state', dcount: Deck.count(), hash: hs, kind: 'mini', id, title: x.title || '', channel: '작은 창에서 재생 중', thumb: x.thumb || '', t: x.t || 0, d: x.d || 0, playing: !!x.playing, vol: x.vol ?? 1, muted: !!x.muted, live: !!x.live, fill: false, docked: false }) });
+        await fetch('/api/remote/state', { method: 'POST', body: JSON.stringify({ type: 'state', dcount: Deck.count(), hash: hs, kind: 'mini', id, bm: bmActive(), title: x.title || '', channel: '작은 창에서 재생 중', thumb: x.thumb || '', t: x.t || 0, d: x.d || 0, playing: !!x.playing, vol: x.vol ?? 1, muted: !!x.muted, live: !!x.live, fill: false, docked: false }) });
         this.busy = false; return;
       }
       if (a && a.kind === 'tv' && TV.byId) { const c = TV.byId(TV.cur); if (c) { m.title = m.title || c.name; m.channel = '실시간 TV'; } }
@@ -125,7 +125,7 @@ const RC = {
           playing: !!(tv && !tv.paused && !tv.ended), muted: !!(tv && tv.muted), big: Deck.spot === i };
       }) : null;
       await fetch('/api/remote/state', { method: 'POST', body: JSON.stringify({
-        type: 'state', hash: location.hash, kind: a ? a.kind : null, id,
+        type: 'state', hash: location.hash, kind: a ? a.kind : null, id, bm: bmActive(), // 이 기기가 지금 브라우저 모드인지 (리모컨이 메뉴를 맞춤)
         title: a && a.kind === 'deck' ? '멀티뷰' : (m.title || ''), channel: m.channel || '',
         thumb: m.thumb || (id && !String(id).includes(':') ? 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg' : (LV.isLV(id) ? LV.thumb(id) : '')),
         t: v ? v.currentTime : 0, d: p ? (p.duration() || 0) : 0, playing: !!(v && !v.paused && !v.ended),
@@ -221,6 +221,8 @@ if (REMOTE) {
     } catch (e) { toast('PC와 연결이 끊겼어요'); }
   };
   R.sv = { v: 0.5, muted: false }; R.sysOK = null;
+  // 브라우저 모드는 조작하는 기기(PC·TV·폰)가 지금 실제로 쓰는지에 따라 → TubeDeck 모드 전용 기능(멀티뷰·녹화 등)을 리모컨에서도 숨김
+  bmActive = () => !!(R.st && R.st.bm);
   // 볼륨 막대가 바꿀 대상: 'pc' = PC 전체(Windows) 볼륨, 'app' = 영상(TubeDeck) 볼륨 (폰에 기억)
   try { R.vt = localStorage.getItem('rcVolTarget') || 'pc'; } catch (e) { R.vt = 'pc'; }
   R.usePC = () => !window.__HOSTTV && (R.vt === 'pc' || R.panelName === 'deck') && R.sysOK !== false; // 멀티뷰는 PC 볼륨만 · TV에서 띄운 리모컨은 영상 볼륨만
@@ -471,10 +473,11 @@ if (REMOTE) {
         // PC에서 다른 영상으로 넘어가면(다음 영상·채널) 폰 리모컨도 따라감
         const prev = R.st;
         R.st = d; R.at = performance.now(); R.lost = 0; R.syncCount(d);
+        if (!!d.bm !== !!(prev && prev.bm)) { bmSync(); viewCache.clear(); renderSide(); } // 모드가 바뀜: 메뉴·왼쪽 목록 다시
         if (R.panelEl && R.panelEl.isConnected && d.kind && d.hash && prev && prev.hash !== d.hash && prev.hash && prev.hash.slice(1) === curHash) { R.sent = d.hash.slice(1); history.replaceState(null, '', d.hash); route(); return; }
         R.paint();
       } else if (d.type === 'hello' && !d.pc) toast('PC의 TubeDeck 창이 닫혀 있어요(리모컨 대기). 영상을 누르면 PC에서 열려요.');
-      else if (d.type === 'pcgone') { R.st = null; R.sent = ''; R.paint(); toast('PC의 TubeDeck 창이 닫혔어요(리모컨 대기). 영상을 누르면 다시 열려요.'); }
+      else if (d.type === 'pcgone') { const wasBm = !!(R.st && R.st.bm); R.st = null; R.sent = ''; if (wasBm) { bmSync(); viewCache.clear(); renderSide(); } R.paint(); toast('PC의 TubeDeck 창이 닫혔어요(리모컨 대기). 영상을 누르면 다시 열려요.'); }
     };
     es.onerror = () => {
       if (++R.lost >= 2) toast('PC와 연결이 끊겼어요 — 다시 연결하는 중…');
