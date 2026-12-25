@@ -20,7 +20,7 @@ ${StrStr}
 
 !define APPNAME "MineMedia"
 !define APPTITLE "MineMedia (TubeDeck + MineMusicPlayer + MineImageViewer + PC 리모컨)"
-!define VERSION "2.1.162"
+!define VERSION "2.1.163"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MineMedia"
 
 Name "${APPTITLE}"
@@ -30,7 +30,7 @@ InstallDirRegKey HKLM "Software\MineMedia" "InstallDir"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 BrandingText "MineMedia ${VERSION} · © octopusy"
-VIProductVersion "2.1.162.0"
+VIProductVersion "2.1.163.0"
 VIAddVersionKey /LANG=1042 "ProductName" "${APPTITLE}"
 VIAddVersionKey /LANG=1042 "FileDescription" "TubeDeck · MineMusicPlayer · MineImageViewer · PC 리모컨 설치"
 VIAddVersionKey /LANG=1042 "FileVersion" "${VERSION}"
@@ -318,8 +318,40 @@ Section "TubeDeck (유튜브 · 멀티뷰)" SecTube
   !insertmacro FwAllow "MineMedia Remote - TubeDeck" "${TD_EXE}" 37862
   ; 이름 주소(mine-PC이름.local): 같은 네트워크의 폰이 PC를 이름으로 찾을 수 있게
   !insertmacro FwAllowMdns "MineMedia Remote mDNS - TubeDeck" "${TD_EXE}"
+  Call TdWebView2
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd
+
+; TubeDeck 창은 WebView2 로 띄움 (12-25). 윈도우 11·대부분의 10 에는 이미 있음 — 없으면 마이크로소프트 설치 도우미로 깔기
+; (설치 도우미는 빌드할 때 마이크로소프트에서 받아 넣음. 인터넷이 없거나 실패해도 TubeDeck 은 Edge 창으로 열림)
+!define WV2_KEY "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+Function TdWebView2
+  ${If} ${RunningX64}
+    SetRegView 64
+    ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\${WV2_KEY}" "pv"
+    SetRegView default
+  ${Else}
+    ReadRegStr $0 HKLM "SOFTWARE\${WV2_KEY}" "pv"
+  ${EndIf}
+  ${If} $0 == ""
+  ${OrIf} $0 == "0.0.0.0"
+    ReadRegStr $0 HKCU "Software\${WV2_KEY}" "pv"
+  ${EndIf}
+  ${If} $0 != ""
+  ${AndIf} $0 != "0.0.0.0"
+    DetailPrint "WebView2 $0 (이미 있음)"
+    Return
+  ${EndIf}
+!if /FileExists "files\MicrosoftEdgeWebview2Setup.exe"
+  DetailPrint "WebView2 설치 중 (TubeDeck 창에 필요, 인터넷으로 받음)…"
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" "files\MicrosoftEdgeWebview2Setup.exe"
+  ExecWait '"$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" /silent /install' $1
+  DetailPrint "WebView2 설치 끝 ($1)"
+!else
+  DetailPrint "WebView2 가 없음 — TubeDeck 은 Edge 창으로 열림"
+!endif
+FunctionEnd
 
 Section "MineMusicPlayer (차트 음악)" SecMusic
   SetOutPath "$INSTDIR\MineMusicPlayer"

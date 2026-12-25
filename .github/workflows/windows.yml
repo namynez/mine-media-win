@@ -38,6 +38,8 @@ jobs:
           (cd mcp && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/installer/files/MineMediaMCP.exe" .)
           # 함께 쓰는 플러그인 (저장소 plugins/ → 설치 폴더 plugins)
           rm -rf installer/files/plugins && mkdir -p installer/files/plugins && cp -r plugins/. installer/files/plugins/
+          # WebView2 설치 도우미 (TubeDeck 창, 없는 PC 에서만 설치 파일이 깜): 마이크로소프트 공식 주소. 못 받아도 빌드는 계속
+          curl -fsSL --retry 3 -o installer/files/MicrosoftEdgeWebview2Setup.exe "https://go.microsoft.com/fwlink/p/?LinkId=2124703" || echo "WebView2 설치 도우미를 받지 못함"
           ls -la installer/files installer/files/plugins
 
       - name: 설치 파일 (NSIS)
