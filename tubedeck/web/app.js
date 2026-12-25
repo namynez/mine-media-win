@@ -48,7 +48,7 @@ let TOOLS = { ready: false };
 //   TubeDeck 모드: TubeDeck 이 직접 재생 (화질·소리만·녹화·장면·PIP·멀티뷰·오프라인 저장·구간 분석)
 function bmCapable() { return !!(S._bmCap && (navigator.brave || window.TDiOS) && !window.__REMOTE); }
 function bmActive() { return !!(S._bm && bmCapable()); }
-const TD_ONLY_SIDE = ['deck', 'offline'];
+const TD_ONLY_SIDE = ['deck']; // 오프라인 보관함은 브라우저 모드에서도 (12-25 사용자)
 // 메뉴 항목 중 TubeDeck 모드 전용(td: 1)은 브라우저 모드에서 뺌
 function bmFilter(items) {
   if (!bmActive()) return items;
@@ -73,9 +73,9 @@ async function setPlayMode(browser, quiet) { // quiet: 설정 화면의 스위�
   if (!quiet) saveSettings({ browserMode: !!browser });
   bmSync(); viewCache.clear(); renderSide();
   if (quiet) return;
-  toast(browser ? '브라우저 모드: 유튜브 플레이어로 봐요' : 'TubeDeck 모드: 멀티뷰·화질·소리만 듣기·오프라인 저장 등을 쓸 수 있어요', { ms: 3500 });
+  toast(browser ? '브라우저 모드: 유튜브 플레이어로 봐요' : 'TubeDeck 모드: 멀티뷰·화질·소리만 듣기 등을 쓸 수 있어요', { ms: 3500 });
   const p = typeof Watch !== 'undefined' && Watch.player;
-  if (/^#\/(deck|offline)/.test(location.hash) && browser) { go('#/home'); return; }
+  if (/^#\/deck/.test(location.hash) && browser) { go('#/home'); return; }
   if (p && p.meta && location.hash.startsWith('#/watch')) {
     const t = (p.v && p.v.currentTime) || 0, playing = !!(p.v && !p.v.paused);
     await p.load(p.meta, { start: t, autoplay: playing || !!p.yw });
@@ -721,7 +721,7 @@ async function route(force) {
       case 'playlists': await Views.playlists(v, q); break;
       case 'mylist': v.dataset.cache = '0'; await Views.mylist(v, parts[1]); break;
       case 'queue': v.dataset.cache = '0'; await Views.queue(v); break;
-      case 'offline': v.dataset.cache = '0'; if (bmActive()) { tdOnlyPage(v, '오프라인 보관함'); break; } await Views.offline(v); break;
+      case 'offline': v.dataset.cache = '0'; await Views.offline(v); break;
       case 'find': v.dataset.cache = '0'; await Views.find(v, q); break;
       case 'local': v.dataset.cache = '0'; await LV.home(v); break;
       case 'lv': v.dataset.cache = '0'; await LV.show(v, parts[1], q); break;
@@ -1298,7 +1298,7 @@ const Views = {
       ${window.__REMOTE || window.TDAndroid ? '' : `<div class="setRow xferRow"><div class="sl"><b>안드로이드 앱으로 로그인 보내기</b><span>${THIS_DEV}에 로그인한 YouTube 계정과 방송사(MBC·SBS) 로그인을 같은 Wi-Fi의 TubeDeck 안드로이드 앱으로 넘깁니다. 폰 카메라로 QR을 찍으면 돼요.</span></div><button class="btn xferBtn">${ic('phone', 'sm')}QR 보기</button></div>`}
     </div>
     <div class="setCard"><h2>재생</h2>
-      ${window.__REMOTE || (window.TDAndroid && !window.TDiOS) ? '' : window.TDiOS ? `<div class="setRow"><div class="sl"><b>브라우저 모드 (유튜브 플레이어)</b><span>켜면 영상을 유튜브 공식 플레이어로 보고, 광고는 앱이 막아요. 봇 확인에 거의 걸리지 않아요. 멀티뷰·오프라인 저장·소리만 듣기·화질 고르기·작은 창(PIP)·구간 분석 같은 TubeDeck 모드 기능은 끄면(TubeDeck 모드) 보여요.</span></div>${sw('browserMode')}</div>` : `<div class="setRow"><div class="sl"><b>브라우저 모드 (Brave)</b><span>${S._brave ? '켜면 TubeDeck 창을 평소 쓰는 Brave 로 열고, 영상은 유튜브 공식 플레이어로 봐요. 광고는 Brave 가 막고 봇 확인에 거의 걸리지 않아요. 멀티뷰·녹화·장면 저장·소리만 듣기·화질 고르기·오프라인 저장 같은 TubeDeck 모드 기능은 끄면(TubeDeck 모드) 보여요.' + (S.browserMode && !navigator.brave ? ' <b style="color:#ffb648">지금 창은 Brave 가 아니에요 → [창 다시 열기]</b>' : '') : 'Brave 브라우저가 깔려 있으면 쓸 수 있어요 (brave.com). 지금은 TubeDeck 모드로 재생해요.'}</span></div>${S._brave ? sw('browserMode') + (S.browserMode && !navigator.brave ? '<button class="btn sm bmReopen">창 다시 열기</button>' : '') : ''}</div>`}
+      ${window.__REMOTE || (window.TDAndroid && !window.TDiOS) ? '' : window.TDiOS ? `<div class="setRow"><div class="sl"><b>브라우저 모드 (유튜브 플레이어)</b><span>켜면 영상을 유튜브 공식 플레이어로 보고, 광고는 앱이 막아요. 봇 확인에 거의 걸리지 않아요. 멀티뷰·소리만 듣기·화질 고르기·구간 분석 같은 TubeDeck 모드 기능은 끄면(TubeDeck 모드) 보여요.</span></div>${sw('browserMode')}</div>` : `<div class="setRow"><div class="sl"><b>브라우저 모드 (Brave)</b><span>${S._brave ? '켜면 TubeDeck 창을 평소 쓰는 Brave 로 열고, 영상은 유튜브 공식 플레이어로 봐요. 광고는 Brave 가 막고 봇 확인에 거의 걸리지 않아요. 멀티뷰·녹화·장면 저장·소리만 듣기·화질 고르기 같은 TubeDeck 모드 기능은 끄면(TubeDeck 모드) 보여요.' + (S.browserMode && !navigator.brave ? ' <b style="color:#ffb648">지금 창은 Brave 가 아니에요 → [창 다시 열기]</b>' : '') : 'Brave 브라우저가 깔려 있으면 쓸 수 있어요 (brave.com). 지금은 TubeDeck 모드로 재생해요.'}</span></div>${S._brave ? sw('browserMode') + (S.browserMode && !navigator.brave ? '<button class="btn sm bmReopen">창 다시 열기</button>' : '') : ''}</div>`}
       <div class="setRow${bo}"><div class="sl"><b>기본 화질</b><span>자동은 창 크기와 화면 배율에 맞춰 고릅니다. 끊기면 자동으로 낮춥니다.</span></div>${sel('quality', qOpts)}</div>
       <div class="setRow${bo}"><div class="sl"><b>코덱 우선순위</b><span>H.264는 가장 가볍고 호환성이 좋습니다. AV1은 같은 화질에서 데이터를 덜 씁니다.</span></div>${sel('codec', [['auto', '자동'], ['avc1', 'H.264 우선 (가벼움)'], ['av01', 'AV1 우선 (고효율)']])}</div>
       <div class="setRow"><div class="sl"><b>다음 영상 자동 재생</b><span>영상이 끝나면 5초 뒤 다음 추천 영상(또는 재생목록 다음 영상)을 재생합니다.</span></div>${sw('autoplay')}</div>
@@ -1744,7 +1744,7 @@ const SIDE_ITEMS = [
   ['subch', '', 'subs', '구독 채널 목록'],
 ];
 function sideHidden(k) {
-  if (bmActive() && TD_ONLY_SIDE.includes(k)) return true; // 브라우저 모드: TubeDeck 모드 기능(멀티뷰·오프라인 보관함)은 메뉴에 안 보임
+  if (bmActive() && TD_ONLY_SIDE.includes(k)) return true; // 브라우저 모드: TubeDeck 모드 기능(멀티뷰)은 메뉴에 안 보임
   if (k === 'tv' && S.showTV === false) return true;
   return (S.sideHide || []).includes(k);
 }

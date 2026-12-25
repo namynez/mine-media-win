@@ -121,7 +121,7 @@ class Player {
         <button class="bmb bm-fs" title="전체보기 (가로로)">${ic('fullscreen')}</button>
         <button class="bmb bm-rot" title="가로·세로 바꾸기">${ic('rotate')}</button>
         <button class="bmb bm-x" title="전체보기 끝내기">${ic('close')}</button>
-        <button class="bmb mdBtn bm-td" title="앱 전체를 TubeDeck 모드로 (멀티뷰·화질·소리만 듣기·오프라인 저장 등)">${ic('swap')}<span>TubeDeck</span></button>
+        <button class="bmb mdBtn bm-td" title="앱 전체를 TubeDeck 모드로 (멀티뷰·화질·소리만 듣기 등)">${ic('swap')}<span>TubeDeck</span></button>
       </div>`;
     const $ = (s) => this.el.querySelector(s);
     // this.v: 보통은 <video> 그대로, 브라우저 모드(유튜브 공식 플레이어)일 때는 재생 상태를 그 플레이어로 돌리는 겉
@@ -363,6 +363,7 @@ class Player {
   get vx() { const e = this.eng; return e && (this.fr === e || e.yw) ? e : null; }
   // 이 영상을 공식 플레이어로 열지: 브라우저 모드이고 유튜브 영상이면 늘 (모드를 섞지 않음, 12-24 사용자)
   bmWant(meta) {
+    if (typeof Offline !== 'undefined' && Offline.st && meta && Offline.st[meta.id] === 'done') return false; // 오프라인 저장한 영상은 저장본으로 (인터넷 없이도)
     return !!(typeof bmActive === 'function' && bmActive() && typeof YtFrame !== 'undefined' && meta && /^[\w-]{11}$/.test(meta.id || ''));
   }
   // 퍼가기가 막힌 영상 기억 (채널 설정이라 잘 안 바뀜)
