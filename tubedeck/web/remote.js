@@ -33,7 +33,7 @@ const RC = {
       clearTimeout(this.rsT);
       this.rsT = setTimeout(() => {
         // 사용자가 F11로 직접 전체 화면을 끈 경우
-        if (this.fsOn && !matchMedia('(display-mode: fullscreen)').matches && innerHeight < screen.height - 40) this.fsOn = false;
+        if (this.fsOn && !matchMedia('(display-mode: fullscreen)').matches && !window.__tdWinFs && innerHeight < screen.height - 40) this.fsOn = false;
         this.push(true);
       }, 600);
     });
@@ -59,7 +59,7 @@ const RC = {
     setTimeout(() => fetch('/api/remote/minimize', { method: 'POST' }).catch(() => { }), 900);
   },
   // PC 창이 전체 화면(F11)인지
-  isFs() { if (window.TDAndroid) return !!this.fsOn; return matchMedia('(display-mode: fullscreen)').matches || !!this.fsOn; },
+  isFs() { if (window.TDAndroid) return !!this.fsOn; if (window.TDPC) return !!window.__tdWinFs; return matchMedia('(display-mode: fullscreen)').matches || !!this.fsOn; }, // PC 창(WebView2)은 창이 알려 줌
   // 보기 방식: '' 보통 · 'theater' 극장(영상이 창 가득) · 'fs' 전체 화면(창도 화면 가득)
   view(mode) {
     if (window.TDAndroid) { // TV·폰: 앱 창이 이미 화면 가득 → 전체 화면 = 영상이 화면 가득 (극장 모드 없음)

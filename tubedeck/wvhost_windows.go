@@ -751,6 +751,8 @@ func (w *wvWin) applyFs() {
 	w.isFs = want
 	if w.ready() {
 		w.c.Resize()
+		// 화면(폰 리모컨의 '전체 화면' 표시)이 알 수 있게 — Edge 창의 display-mode: fullscreen 대신
+		w.c.Eval("window.__tdWinFs=" + strconv.FormatBool(want) + ";setTimeout(function(){dispatchEvent(new Event('resize'))},50)")
 	}
 }
 
