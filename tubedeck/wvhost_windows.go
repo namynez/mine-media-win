@@ -172,6 +172,28 @@ func wvAvailable() bool {
 			logf("PC 창: TD_EDGE=1 → Edge 앱 창")
 			return
 		}
+		// 지난번에 창을 만들다 끝나지 못했으면(죽거나 멈춤) 하루 동안은 Edge 창으로 (12-26: 윈도우 10 PC 에서 실행이 안 됨)
+		st, fl := filepath.Join(appDir, "webview-starting"), filepath.Join(appDir, "webview-failed")
+		if _, err := os.Stat(st); err == nil {
+			os.Rename(st, fl)
+			logf("PC 창: 지난번 WebView2 창을 만들다 끝나지 못함 → 하루 동안 Edge 앱 창")
+		}
+		// 방금(10분 안) 창 코드에서 죽었으면 마찬가지 (crash.txt 끝부분)
+		if fi, err := os.Stat(filepath.Join(appDir, "crash.txt")); err == nil && time.Since(fi.ModTime()) < 10*time.Minute {
+			if b, err := os.ReadFile(filepath.Join(appDir, "crash.txt")); err == nil {
+				if len(b) > 64<<10 {
+					b = b[len(b)-64<<10:]
+				}
+				if t := string(b); strings.Contains(t, "wvhost") || strings.Contains(t, "go-webview2") {
+					os.WriteFile(fl, []byte("crash"), 0644)
+					logf("PC 창: 방금 TubeDeck 창 코드에서 멈춤(crash.txt) → 하루 동안 Edge 앱 창")
+				}
+			}
+		}
+		if fi, err := os.Stat(fl); err == nil && time.Since(fi.ModTime()) < 24*time.Hour {
+			logf("PC 창: WebView2 창을 쓰지 않음 (%s 기록, %s 지우면 다시 씀)", fi.ModTime().Format("01-02 15:04"), fl)
+			return
+		}
 		v, err := webviewloader.GetAvailableCoreWebView2BrowserVersionString("")
 		if err != nil || v == "" {
 			logf("PC 창: WebView2 를 찾지 못함 (%v) → Edge 앱 창", err)
@@ -510,7 +532,11 @@ func wvCreate(url, kind string) *wvWin {
 		win.applyFs()
 	}
 	c.AcceleratorKeyCallback = func(vk uint) bool { return win.key(vk) }
-	if !c.Embed(hwnd) {
+	mark := filepath.Join(appDir, "webview-starting")
+	os.WriteFile(mark, []byte(time.Now().Format(time.RFC3339)), 0644)
+	ok := c.Embed(hwnd)
+	os.Remove(mark)
+	if !ok {
 		logf("PC 창: WebView2 를 붙이지 못함")
 		win.c = nil
 		wDestroyWindow.Call(hwnd)
@@ -1031,8 +1057,9 @@ func wvOpen(url, kind string) bool {
 	select {
 	case ok := <-done:
 		return ok
-	case <-time.After(25 * time.Second): // 아직 만드는 중
-		return true
+	case <-time.After(20 * time.Second): // 20초 안에 못 만들면: 이번엔 Edge 창으로 (다음 실행은 webview-starting 기록으로 Edge)
+		logf("PC 창: WebView2 창이 20초 안에 뜨지 않음 → Edge 앱 창")
+		return false
 	}
 }
 
