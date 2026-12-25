@@ -14,18 +14,21 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.SecureRandom;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * TubeDeck 에 로그인돼 있고 '로그인 정보 함께 보내기'(기본 켬)가 켜져 있으면 앱 화면의 유튜브(브라우저 모드 공식 플레이어·퍼가기 막힌 영상의 유튜브 화면)도
- * 같은 계정으로 (12-25 사용자). 엔진 /api/applogin 은 이 앱이 만든 열쇠(TD_APPKEY)를 아는 쪽만 받음 — 같은 폰의 다른 앱은 못 받음.
- * 로그아웃·계정 바꾸기·설정 끄기도 따라감 (앱이 앞에 있을 때 20초마다 비교만).
+ * TubeDeck 로그인과 앱 화면의 유튜브(브라우저 모드 공식 플레이어·퍼가기 막힌 영상의 유튜브 화면) 로그인을 맞춤 (12-25 사용자).
+ * 20초마다 화면의 유튜브 쿠키를 엔진 /api/applogin 에 보내고, 엔진(appLoginSync)이 정함:
+ *  같은 계정이면 화면에서 바뀐 값(구글이 돌린 것)을 TubeDeck 으로 · TubeDeck 이 로그인 안 됐는데 화면에서 스스로 로그인했으면 그것을 TubeDeck 로그인으로 ·
+ *  그 밖(TubeDeck 에서 로그인·로그아웃·계정 바꿈)은 TubeDeck 것을 화면으로. '로그인 정보 함께 보내기'를 따름.
+ * /api/applogin 은 이 앱이 만든 열쇠(TD_APPKEY)를 아는 쪽만 받음 — 같은 폰의 다른 앱은 못 받음.
  */
 final class LoginSync {
     private static final Handler ui = new Handler(Looper.getMainLooper());
     private static String key;
-    private static String sig; // 화면에 넣은 로그인 (null: 아직 안 맞춤)
     private static boolean running;
 
     static synchronized String key(Context ctx) {
@@ -58,12 +61,41 @@ final class LoginSync {
         ui.postDelayed(tick, 1500);
     }
 
+    private static boolean jsCookie(String n) { return n.contains("APISID") || n.equals("PREF"); }
+
     private static void check(Context ctx) {
         try {
+            SharedPreferences p = ctx.getSharedPreferences("td_login", Context.MODE_PRIVATE);
+            String applied = p.getString("applied", "");
+            Map<String, String[]> known = new HashMap<>(); // 이름 → 넣을 때의 domain·path
+            for (String e : p.getStringSet("set", new HashSet<>())) {
+                String[] f = e.split("\t", 3);
+                if (f.length == 3) known.put(f[0], new String[]{f[1], f[2]});
+            }
+            JSONArray win = new JSONArray();
+            String raw = CookieManager.getInstance().getCookie("https://www.youtube.com/");
+            if (raw != null) for (String part : raw.split(";")) {
+                int i = part.indexOf('=');
+                if (i <= 0) continue;
+                String name = part.substring(0, i).trim(), val = part.substring(i + 1).trim();
+                if (name.isEmpty()) continue;
+                String[] k = known.get(name);
+                JSONObject o = new JSONObject();
+                o.put("name", name).put("value", val)
+                        .put("domain", k != null ? k[0] : (name.startsWith("__Host-") ? "www.youtube.com" : ".youtube.com"))
+                        .put("path", k != null ? k[1] : "/")
+                        .put("secure", true).put("httpOnly", !jsCookie(name)); // 안드로이드는 이름·값만 읽힘 (만료일은 엔진이 원래 것을 씀)
+                win.put(o);
+            }
+            JSONObject req = new JSONObject().put("applied", applied).put("cookies", win);
             HttpURLConnection c = (HttpURLConnection) new URL(MainActivity.BASE + "api/applogin").openConnection();
             c.setConnectTimeout(3000);
             c.setReadTimeout(5000);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
             c.setRequestProperty("X-TD-App", key(ctx));
+            try (java.io.OutputStream out = c.getOutputStream()) { out.write(req.toString().getBytes("UTF-8")); }
             if (c.getResponseCode() != 200) { c.disconnect(); return; }
             String body;
             try (InputStream in = c.getInputStream()) {
@@ -75,23 +107,26 @@ final class LoginSync {
             } finally { c.disconnect(); }
             JSONObject o = new JSONObject(body);
             String s = o.optString("sig", "");
-            if (s.equals(sig)) return;
+            if (!o.optBoolean("apply")) {
+                if (!s.equals(applied)) p.edit().putString("applied", s).apply();
+                return;
+            }
             JSONArray arr = o.optJSONArray("cookies");
-            ui.post(() -> apply(ctx, s, arr));
+            ui.post(() -> apply(ctx, s, arr, win));
         } catch (Exception ignored) { }
     }
 
     private static String host(String domain) { return domain.startsWith(".") ? domain.substring(1) : domain; }
 
-    private static void apply(Context ctx, String s, JSONArray arr) {
+    private static void apply(Context ctx, String s, JSONArray arr, JSONArray win) {
         CookieManager cm = CookieManager.getInstance();
         SharedPreferences p = ctx.getSharedPreferences("td_login", Context.MODE_PRIVATE);
-        // 예전에 넣은 것 지우기 (로그아웃·계정 바꾸기·처음 켤 때 — 앱이 꺼져 있는 동안 로그아웃했을 수 있음)
-        for (String e : p.getStringSet("set", new HashSet<>())) {
-            String[] f = e.split("\t", 3);
-            if (f.length < 3) continue;
-            String d = f[1];
-            cm.setCookie("https://" + host(d) + f[2], f[0] + "=; Max-Age=0; Path=" + f[2] + (d.startsWith(".") ? "; Domain=" + d : ""));
+        // 화면의 지금 유튜브 로그인 지우기 (로그아웃·계정 바꾸기)
+        for (int i = 0; win != null && i < win.length(); i++) {
+            JSONObject k = win.optJSONObject(i);
+            if (k == null) continue;
+            String d = k.optString("domain"), path = k.optString("path", "/"), name = k.optString("name");
+            cm.setCookie("https://" + host(d) + path, name + "=; Max-Age=0; Path=" + path + (d.startsWith(".") && !name.startsWith("__Host-") ? "; Domain=" + d : ""));
         }
         Set<String> now = new HashSet<>();
         long t = System.currentTimeMillis() / 1000;
@@ -110,7 +145,6 @@ final class LoginSync {
             now.add(name + "\t" + d + "\t" + path);
         }
         cm.flush();
-        p.edit().putStringSet("set", now).apply();
-        sig = s;
+        p.edit().putStringSet("set", now).putString("applied", s).apply();
     }
 }

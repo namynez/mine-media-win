@@ -520,7 +520,7 @@ func wvCreate(url, kind string) *wvWin {
 	win.setup(false)
 	c.Init(wvBridgeJS)
 	c.Init(wvAdblockJS())
-	wvApplyCookies(c)
+	wvLoginSync(win)
 	wvCookieWatchOnce.Do(func() { go wvCookieWatch() })
 	c.Resize()
 	c.Navigate(url)
@@ -1069,71 +1069,154 @@ func wvIsWnd(h uintptr) bool {
 
 func wvAlive(h uintptr) bool { r, _, _ := wIsWindow.Call(h); return r != 0 }
 
-// ---- 로그인 정보 (12-25 사용자: "넣을 수 있는데 왜 안 했어") ----
-// TubeDeck 에 로그인돼 있고 설정 '로그인 정보 함께 보내기'(기본 켬)가 켜져 있으면 이 창의 유튜브(공식 플레이어·겹친 유튜브 화면)도 같은 계정으로.
-// 이 PC 안에서만 (엔진 → 같은 프로그램 안의 창). 로그아웃·끄기·계정 바꾸기도 따라감.
+// ---- 로그인 정보 (12-25 사용자: "넣을 수 있는데 왜 안 했어" → "응": 양쪽을 맞춤) ----
+// TubeDeck 로그인과 이 창(공식 플레이어·겹친 유튜브 화면)의 유튜브 로그인을 맞춤 (규칙은 applogin.go appLoginSync).
+// 15초마다 창 쿠키를 읽어(WebView2 GetCookies, 비동기) 엔진과 비교. 이 PC 안에서만 (엔진 ↔ 같은 프로그램 안의 창).
 
 var (
 	wvCookieWatchOnce sync.Once
-	wvCookieSig       string // 창에 넣은 로그인 (창 스레드에서만)
-	wvCookieDone      bool
+	wvApplied         string // 창에 마지막으로 넣었거나 받아들인 계정 표시 (창 스레드에서만, 파일에도)
+	wvAppliedLoaded   bool
+	wvCookieBusy      bool
+	wvCookieBusyAt    time.Time
+	wvCookiesHandler  = &wvCookiesH{}
+	wvCookiesCOM      = wv2.NewICoreWebView2GetCookiesCompletedHandler(wvCookiesHandler)
 )
 
-// 창 스레드에서만. 창들은 같은 자료 폴더라 쿠키를 함께 씀 → 한 창에만 넣으면 됨
-func wvApplyCookies(c *edge.Chromium) {
-	defer wvRecover("로그인 정보")
-	sig, list := appLoginCookies()
-	if wvCookieDone && sig == wvCookieSig {
+type wvCookiesH struct {
+	wvCom
+	cb func(*wv2.ICoreWebView2CookieList)
+}
+
+func (h *wvCookiesH) GetCookiesCompleted(code uintptr, res *wv2.ICoreWebView2CookieList) uintptr {
+	defer wvRecover("로그인 정보 읽기")
+	cb := h.cb
+	h.cb = nil
+	wvCookieBusy = false
+	if cb != nil && res != nil && int32(code) >= 0 {
+		cb(res)
+	}
+	return 0
+}
+
+// COM 개체 놓기 (이 바인딩에는 Release 가 없는 것들이 있음): vtbl 의 세 번째 = IUnknown::Release
+func wvRel(p unsafe.Pointer) {
+	if p == nil {
 		return
 	}
-	cm, err := c.GetCookieManager()
+	vt := *(**[3]uintptr)(p)
+	syscall.SyscallN(vt[2], uintptr(p))
+}
+
+func wvAppliedFile() string { return filepath.Join(appDir, "webview-login.txt") }
+
+func wvSetApplied(s string) {
+	if s == wvApplied {
+		return
+	}
+	wvApplied = s
+	os.WriteFile(wvAppliedFile(), []byte(s), 0600)
+}
+
+// 창 스레드에서만. 창들은 같은 자료 폴더라 쿠키를 함께 씀 → 한 창으로 하면 됨
+func wvLoginSync(w *wvWin) {
+	defer wvRecover("로그인 정보")
+	if (wvCookieBusy && time.Since(wvCookieBusyAt) < time.Minute) || !w.ready() { // 답이 안 오면 1분 뒤 다시
+		return
+	}
+	if !wvAppliedLoaded {
+		b, _ := os.ReadFile(wvAppliedFile())
+		wvApplied, wvAppliedLoaded = strings.TrimSpace(string(b)), true
+	}
+	w2 := w.web.GetICoreWebView2_2()
+	if w2 == nil {
+		return
+	}
+	cm, err := w2.GetCookieManager()
+	wvRel(unsafe.Pointer(w2))
 	if err != nil || cm == nil {
 		return
 	}
-	if wvCookieSig != "" || sig == "" || !wvCookieDone { // 로그아웃·계정 바꿈·처음: 예전 것을 지우고
-		for _, d := range []string{".youtube.com", "youtube.com", "www.youtube.com", "m.youtube.com", ".google.com", "google.com", "accounts.google.com"} {
-			cm.DeleteCookiesWithDomainAndPath(d, "/")
+	wvCookieBusy, wvCookieBusyAt = true, time.Now()
+	wvCookiesHandler.cb = func(res *wv2.ICoreWebView2CookieList) {
+		defer wvRel(unsafe.Pointer(cm))
+		var have []*wv2.ICoreWebView2Cookie
+		var win []appCookie
+		n, _ := res.GetCount()
+		for i := uint32(0); i < n; i++ {
+			c, err := res.GetValueAtIndex(i)
+			if err != nil || c == nil {
+				continue
+			}
+			d, _ := c.GetDomain()
+			if !ytCookieDomain(d) {
+				wvRel(unsafe.Pointer(c))
+				continue
+			}
+			name, _ := c.GetName()
+			val, _ := c.GetValue()
+			pth, _ := c.GetPath()
+			exp, _ := c.GetExpires()
+			sec, _ := c.GetIsSecure()
+			ho, _ := c.GetIsHttpOnly()
+			if sess, _ := c.GetIsSession(); sess {
+				exp = 0
+			}
+			have = append(have, c)
+			win = append(win, appCookie{Name: name, Value: val, Domain: d, Path: pth, Expires: exp, Secure: sec, HttpOnly: ho})
 		}
+		defer func() {
+			for _, c := range have {
+				wvRel(unsafe.Pointer(c))
+			}
+		}()
+		sig, apply, list := appLoginSync(win, wvApplied)
+		if apply {
+			for _, c := range have { // 창의 예전 유튜브 로그인 지우고
+				cm.DeleteCookie(c)
+			}
+			k := 0
+			for _, x := range list {
+				ck, err := cm.CreateCookie(x.Name, x.Value, x.Domain, x.Path)
+				if err != nil || ck == nil {
+					continue
+				}
+				ck.PutIsSecure(x.Secure)
+				if x.Secure {
+					ck.PutSameSite(wv2.COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE) // 공식 플레이어는 TubeDeck 화면 안의 다른 곳(iframe)
+				}
+				ck.PutIsHttpOnly(x.HttpOnly)
+				if x.Expires > 0 {
+					ck.PutExpires(x.Expires)
+				}
+				if cm.AddOrUpdateCookie(ck) == nil {
+					k++
+				}
+				wvRel(unsafe.Pointer(ck))
+			}
+			if sig == "" {
+				logf("PC 창: 유튜브 로그인 지움 (TubeDeck 로그아웃 또는 '로그인 정보 함께 보내기' 꺼짐)")
+			} else {
+				logf("PC 창: TubeDeck 유튜브 로그인 %d개를 창에 넣음", k)
+			}
+		}
+		wvSetApplied(sig)
 	}
-	n := 0
-	for _, k := range list {
-		ck, err := cm.CreateCookie(k.Name, k.Value, k.Domain, k.Path)
-		if err != nil || ck == nil {
-			continue
-		}
-		ck.PutIsSecure(k.Secure)
-		if k.Secure {
-			ck.PutSameSite(0) // SameSite=None: 공식 플레이어는 TubeDeck 화면 안의 다른 곳(iframe)
-		}
-		ck.PutIsHttpOnly(k.HttpOnly)
-		if k.Expires > 0 {
-			ck.PutExpires(k.Expires)
-		}
-		if cm.AddOrUpdateCookie(ck) == nil {
-			n++
-		}
-		ck.Release()
+	if err := cm.GetCookies("https://www.youtube.com/", wvCookiesCOM); err != nil {
+		wvCookieBusy = false
+		wvCookiesHandler.cb = nil
+		wvRel(unsafe.Pointer(cm))
 	}
-	if sig == "" {
-		logf("PC 창: 유튜브 로그인 정보 없음 (TubeDeck 로그인 안 됨 또는 '로그인 정보 함께 보내기' 꺼짐)")
-	} else {
-		logf("PC 창: 유튜브 로그인 정보 %d개를 창에 넣음", n)
-	}
-	wvCookieSig, wvCookieDone = sig, true
 }
 
-// 로그인·로그아웃·계정 바꾸기·설정 바꾸기를 따라감 (15초마다 비교만, 바뀌었을 때만 넣음)
+// 15초마다 (창이 하나라도 있으면)
 func wvCookieWatch() {
 	for {
 		time.Sleep(15 * time.Second)
-		sig, _ := appLoginCookies()
 		wvCall(func() {
-			if sig == wvCookieSig {
-				return
-			}
 			for _, w := range wvWins {
 				if w.kind != "ov" && w.ready() {
-					wvApplyCookies(w.c)
+					wvLoginSync(w)
 					return
 				}
 			}
