@@ -197,6 +197,43 @@
     tapT = setTimeout(function () { lastTap = null; if (ui.classList.contains('on')) hide(); else show(); }, 280); // 한 번 누르기: 조작 보이기/숨기기 (영상은 그대로)
   }, { capture: true, passive: false });
   window.addEventListener('touchcancel', function (e) { if (!mine(e)) return; stop(e); if (touch) clearTimeout(touch.hold); touch = null; drag = null; if (held != null) { setRate(held); held = null; } }, { capture: true });
+  // PC 창(마우스): 단추·진행 막대는 터치와 같게, 영상을 한 번 누르면 재생/멈춤 · 두 번이면 전체보기, 움직이면 조작 보이기
+  var mDrag = false, mClickT = null, mLast = null;
+  window.addEventListener('pointerdown', function (e) {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || !mine(e)) return;
+    var el = e.target.closest('[data-a]');
+    if (el && el.dataset.a === 'rail' && ui.classList.contains('on')) { mDrag = true; drag = railAt(e.clientX); paint(); show(true); try { ui.setPointerCapture(e.pointerId); } catch (x) { } }
+  }, { capture: true });
+  window.addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse' || !ui) return;
+    if (mDrag) { drag = railAt(e.clientX); paint(); return; }
+    show();
+  }, { capture: true });
+  window.addEventListener('pointerup', function (e) {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (mDrag) { mDrag = false; if (drag != null) doSeek(dur() * drag); drag = null; show(); return; }
+    if (!mine(e)) return;
+    var el = e.target.closest('[data-a], .menu div'), on = ui.classList.contains('on');
+    if (el && el.closest('.menu') && !el.dataset.a) { menuPick(el); return; }
+    if (el && el.dataset.a && el.dataset.a !== 'rail') { act(el.dataset.a); return; }
+    if (menuOpen()) { q('.menu').classList.remove('on'); show(); return; }
+    clearTimeout(mClickT);
+    var now = Date.now();
+    if (mLast && now - mLast.at < 320 && Math.abs(e.clientX - mLast.x) < 30 && Math.abs(e.clientY - mLast.y) < 30) { mLast = null; post({ cmd: 'fs' }); return; } // 두 번 누르기
+    mLast = { at: now, x: e.clientX, y: e.clientY };
+    mClickT = setTimeout(function () { mLast = null; if (paused()) { if (ended() || endSent) { doSeek(0); endSent = false; } doPlay(); } else doPause(); paint(); show(); }, 300);
+  }, { capture: true });
+  window.addEventListener('wheel', function (e) { if (mine(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, passive: false });
+  // 키보드 (PC): 스페이스·K 재생/멈춤 · ←/→ 10초 · M 소리 · F 전체보기 · Esc 끝내기
+  window.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    var k = e.key, m = { ' ': 'pp', k: 'pp', K: 'pp', ArrowLeft: 'b10', ArrowRight: 'f10', m: 'snd', M: 'snd' };
+    if (k === 'f' || k === 'F') post({ cmd: 'fs' });
+    else if (k === 'Escape') post({ cmd: 'x' });
+    else if (m[k]) act(m[k]);
+    else return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  }, { capture: true });
   ['click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'contextmenu'].forEach(function (t) {
     window.addEventListener(t, function (e) { if (mine(e)) stop(e); }, { capture: true });
   });

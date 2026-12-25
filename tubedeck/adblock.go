@@ -141,9 +141,9 @@ func abRefresh() {
 	logf("광고 차단 규칙 업데이트: 스크립트 %d · 숨김 %d · 주소 %d · 봇 확인 관련 뺌 %d (AdGuard 목록, 스크립트 모음 %s)", r.Stats["scriptlet"], r.Stats["css"], r.Stats["net"], r.Stats["blockedTopic"], r.Version)
 }
 
-// 폰에서만: 켜고 30초 뒤, 그 뒤로 하루마다 (마지막으로 받은 지 20시간이 지났을 때)
+// 폰·PC 창(WebView2): 켜고 30초 뒤, 그 뒤로 하루마다 (마지막으로 받은 지 20시간이 지났을 때)
 func startAdblockUpdater() {
-	if !onAndroid {
+	if !onAndroid && !wvAvailable() {
 		return
 	}
 	go func() {

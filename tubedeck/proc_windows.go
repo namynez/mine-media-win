@@ -110,7 +110,7 @@ func findAppBrowser() string {
 }
 
 func openUI(url string) {
-	if browserModeOn() && launchBraveWindow(url, mainWindowArgs(1440, 900)...) {
+	if wvOpen(url, "main") { // TubeDeck 창 (WebView2)
 		return
 	}
 	if launchAppWindow(url, mainWindowArgs(1440, 900)...) {
@@ -144,28 +144,6 @@ func launchAppWindow(url string, extra ...string) bool {
 		return false
 	}
 	go cmd.Wait()
-	return true
-}
-
-// 브라우저 모드: 평소 쓰는 Brave 프로필로 앱 창 (사용자 결정 12-24).
-// Brave 가 이미 켜져 있으면 그 Brave 에 창만 하나 더 생김 → TubeDeck 이 끝나도 사용자의 Brave 가 같이 꺼지지 않게 Job 밖으로
-func launchBraveWindow(url string, extra ...string) bool {
-	b := braveExe()
-	if b == "" {
-		return false
-	}
-	args := append([]string{"--app=" + url, "--no-first-run", "--no-default-browser-check"}, extra...)
-	cmd := exec.Command(b, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createBreakawayFromJob}
-	if err := cmd.Start(); err != nil {
-		cmd = exec.Command(b, args...)
-		if err := cmd.Start(); err != nil {
-			logf("Brave 창을 띄우지 못함: %v", err)
-			return false
-		}
-	}
-	go cmd.Wait()
-	logf("브라우저 모드: Brave 창 (%s)", b)
 	return true
 }
 
@@ -464,6 +442,9 @@ func findExplorerWindow(name string) uintptr {
 
 // 항상 위 미니 창: 같은 프로필로 작은 앱 창을 하나 더 띄움
 func openMiniWindow(url string) bool {
+	if wvOpen(url, "mini") {
+		return true
+	}
 	return launchAppWindow(url, "--window-size=520,330", "--window-position=1300,640")
 }
 
@@ -475,7 +456,7 @@ var (
 		}
 		cls := make([]uint16, 64)
 		pGetClass.Call(hwnd, uintptr(unsafe.Pointer(&cls[0])), 64)
-		if syscall.UTF16ToString(cls) != "Chrome_WidgetWin_1" {
+		if c := syscall.UTF16ToString(cls); c != "Chrome_WidgetWin_1" && !wvIsOurs(c) {
 			return 1
 		}
 		txt := make([]uint16, 256)
@@ -721,7 +702,7 @@ var (
 		}
 		cls := make([]uint16, 64)
 		pGetClass.Call(hwnd, uintptr(unsafe.Pointer(&cls[0])), 64)
-		if syscall.UTF16ToString(cls) != "Chrome_WidgetWin_1" {
+		if c := syscall.UTF16ToString(cls); c != "Chrome_WidgetWin_1" && !wvIsOurs(c) {
 			return 1
 		}
 		txt := make([]uint16, 512)
@@ -762,6 +743,10 @@ func toggleMainFullscreen() {
 	h := mainWin
 	mainMu.Unlock()
 	if h == 0 {
+		return
+	}
+	if wvIsWnd(h) && wvToggleFull(h) { // TubeDeck 창: 창이 직접
+		bringWindowFront(h)
 		return
 	}
 	bringWindowFront(h)
@@ -923,7 +908,7 @@ func mainWindowExists() bool {
 func askOfflineClose(msg string) string {
 	const title = "TubeDeck - 오프라인 저장"
 	ch := offCloseWait()
-	if launchAppWindow(appURL+"offclose.html", mainWindowArgs(440, 330)...) {
+	if wvOpen(appURL+"offclose.html", "small") || launchAppWindow(appURL+"offclose.html", mainWindowArgs(440, 330)...) {
 		var h uintptr
 		for i := 0; i < 100 && h == 0; i++ { // 10초 안에 창이 뜨는지
 			time.Sleep(100 * time.Millisecond)

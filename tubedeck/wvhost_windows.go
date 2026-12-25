@@ -1,0 +1,1066 @@
+//go:build windows
+
+package main
+
+// PC TubeDeck 창 (12-25 사용자: "브레이브를 포기하고 다른 OS 버전과 비슷한 방식으로", 창 전부·Brave 코드 지움)
+// Edge --app 창 대신 TubeDeck 이 직접 띄우는 창(WebView2). 폰 앱과 같은 일을 함:
+//  · 브라우저 모드 광고 차단: 유튜브 화면(공식 플레이어 iframe 포함 모든 프레임)에 시작 스크립트(web/adblock-base.js + 엔진이 매일 받는 AdGuard 규칙),
+//    광고 주소는 요청을 가로채 빈 응답
+//  · 퍼가기 막힌 영상: 같은 창 안 영상 칸 자리에 m.youtube.com 화면을 겹침 (조작은 폰과 같은 web/ywpage.js)
+//  · 화면 ↔ 창: window.TDPC (yw·full) / chrome.webview.postMessage
+// WebView2 가 없으면(아주 오래된 윈도우) 예전처럼 Edge 앱 창.
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"github.com/wailsapp/go-webview2/pkg/edge"
+	wv2 "github.com/wailsapp/go-webview2/pkg/webview2"
+	"github.com/wailsapp/go-webview2/webviewloader"
+)
+
+const wvClassName = "TubeDeckWnd"
+
+var (
+	wvU32  = syscall.NewLazyDLL("user32.dll")
+	wvK32  = syscall.NewLazyDLL("kernel32.dll")
+	wvOle  = syscall.NewLazyDLL("ole32.dll")
+	wvGdi  = syscall.NewLazyDLL("gdi32.dll")
+	wvProc = func(n string) *syscall.LazyProc { return wvU32.NewProc(n) }
+
+	wRegisterClassEx  = wvProc("RegisterClassExW")
+	wCreateWindowEx   = wvProc("CreateWindowExW")
+	wDefWindowProc    = wvProc("DefWindowProcW")
+	wDestroyWindow    = wvProc("DestroyWindow")
+	wShowWindow       = wvProc("ShowWindow")
+	wUpdateWindow     = wvProc("UpdateWindow")
+	wGetMessage       = wvProc("GetMessageW")
+	wTranslateMessage = wvProc("TranslateMessage")
+	wDispatchMessage  = wvProc("DispatchMessageW")
+	wPostMessage      = wvProc("PostMessageW")
+	wSetWindowPos     = wvProc("SetWindowPos")
+	wGetClientRect    = wvProc("GetClientRect")
+	wSetWindowText    = wvProc("SetWindowTextW")
+	wGetWindowLongPtr = wvProc("GetWindowLongPtrW")
+	wSetWindowLongPtr = wvProc("SetWindowLongPtrW")
+	wGetWindowPlace   = wvProc("GetWindowPlacement")
+	wSetWindowPlace   = wvProc("SetWindowPlacement")
+	wMonitorFromWin   = wvProc("MonitorFromWindow")
+	wGetMonitorInfo   = wvProc("GetMonitorInfoW")
+	wSetForeground    = wvProc("SetForegroundWindow")
+	wLoadIcon         = wvProc("LoadIconW")
+	wLoadCursor       = wvProc("LoadCursorW")
+	wGetDpiForWindow  = wvProc("GetDpiForWindow")
+	wGetDpiForSystem  = wvProc("GetDpiForSystem")
+	wSetThreadDpi     = wvProc("SetThreadDpiAwarenessContext")
+	wSysParamInfo     = wvProc("SystemParametersInfoW")
+	wIsWindow         = wvProc("IsWindow")
+	wIsIconic         = wvProc("IsIconic")
+	wGetModuleHandle  = wvK32.NewProc("GetModuleHandleW")
+	wCoInitializeEx   = wvOle.NewProc("CoInitializeEx")
+	wCreateSolidBrush = wvGdi.NewProc("CreateSolidBrush")
+)
+
+const (
+	wmDestroy       = 0x0002
+	wmMove          = 0x0003
+	wmSize          = 0x0005
+	wmSetFocus      = 0x0007
+	wmClose         = 0x0010
+	wmGetMinMaxInfo = 0x0024
+	wmDpiChanged    = 0x02E0
+	wmCall          = 0x8000 + 77 // WM_APP: 다른 고루틴이 맡긴 일
+
+	wsOverlappedWin = 0x00CF0000
+	wsChild         = 0x40000000
+	wsClipSiblings  = 0x04000000
+	wsClipChildren  = 0x02000000
+
+	swpNoSize       = 0x0001
+	swpNoMove       = 0x0002
+	swpNoZOrder     = 0x0004
+	swpNoActivate   = 0x0010
+	swpFrameChanged = 0x0020
+	swpShowWindow   = 0x0040
+	swpNoOwnerZ     = 0x0200
+)
+
+type wvWndClass struct {
+	Size       uint32
+	Style      uint32
+	WndProc    uintptr
+	ClsExtra   int32
+	WndExtra   int32
+	Instance   uintptr
+	Icon       uintptr
+	Cursor     uintptr
+	Background uintptr
+	MenuName   *uint16
+	ClassName  *uint16
+	IconSm     uintptr
+}
+
+type wvMsg struct {
+	Hwnd    uintptr
+	Message uint32
+	WParam  uintptr
+	LParam  uintptr
+	Time    uint32
+	Pt      struct{ X, Y int32 }
+	Private uint32
+}
+
+type wvRect struct{ L, T, R, B int32 }
+
+type wvPlacement struct {
+	Length  uint32
+	Flags   uint32
+	ShowCmd uint32
+	MinPos  struct{ X, Y int32 }
+	MaxPos  struct{ X, Y int32 }
+	Normal  wvRect
+}
+
+type wvWin struct {
+	hwnd  uintptr
+	kind  string // main · mini · small · aux · ov(겹친 유튜브 화면)
+	c     *edge.Chromium
+	web   *wv2.ICoreWebView2
+	owner *wvWin     // ov: 붙어 있는 창
+	ov    *wvOverlay // 이 창에 겹친 유튜브 화면
+	// 전체 화면: 영상 요소(fullscreen API) · F11 · 화면의 꽉 채우기(퍼가기 막힌 영상)
+	fsElem, fsApp, fsFake, isFs bool
+	fsStyle                     uintptr
+	fsPlace                     wvPlacement
+	hTitle                      *wv2.ICoreWebView2DocumentTitleChangedEventHandler
+	hNew                        *wv2.ICoreWebView2NewWindowRequestedEventHandler
+	hClose                      *wv2.ICoreWebView2WindowCloseRequestedEventHandler
+}
+
+var (
+	wvVerOnce sync.Once
+	wvVer     string
+
+	wvStartOnce sync.Once
+	wvStartOK   bool
+	wvReady     = make(chan struct{})
+	wvMu        sync.Mutex
+	wvQ         []func()
+	wvBusy      bool
+	wvMsgWnd    uintptr
+	wvInst      uintptr
+	wvCls       *uint16
+	wvWins      = map[uintptr]*wvWin{} // 창 스레드에서만
+	wvProcCB    = syscall.NewCallback(wvWndProc)
+)
+
+// WebView2 를 쓸 수 있는가 (윈도우 10·11 에는 기본으로 깔려 있음). TD_EDGE=1 이면 예전 Edge 창으로
+func wvAvailable() bool {
+	wvVerOnce.Do(func() {
+		if os.Getenv("TD_EDGE") == "1" {
+			logf("PC 창: TD_EDGE=1 → Edge 앱 창")
+			return
+		}
+		v, err := webviewloader.GetAvailableCoreWebView2BrowserVersionString("")
+		if err != nil || v == "" {
+			logf("PC 창: WebView2 를 찾지 못함 (%v) → Edge 앱 창", err)
+			return
+		}
+		wvVer = v
+		logf("PC 창: WebView2 %s", v)
+	})
+	return wvVer != ""
+}
+
+// 창 스레드에 일 맡기기 (스레드가 없으면 만들고)
+func wvCall(f func()) bool {
+	wvStartOnce.Do(func() {
+		go wvThread()
+		<-wvReady
+	})
+	if !wvStartOK {
+		return false
+	}
+	wvMu.Lock()
+	wvQ = append(wvQ, f)
+	wvMu.Unlock()
+	wPostMessage.Call(wvMsgWnd, wmCall, 0, 0)
+	return true
+}
+
+func wvDrain() {
+	if wvBusy { // 창을 만드는 동안(그 안에서 메시지를 돌림) 들어온 일은 끝난 뒤 이어서
+		return
+	}
+	wvBusy = true
+	defer func() { wvBusy = false }()
+	for {
+		wvMu.Lock()
+		if len(wvQ) == 0 {
+			wvMu.Unlock()
+			return
+		}
+		f := wvQ[0]
+		wvQ = wvQ[1:]
+		wvMu.Unlock()
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					logf("PC 창 오류: %v", r)
+				}
+			}()
+			f()
+		}()
+	}
+}
+
+func wvThread() {
+	runtime.LockOSThread()
+	wCoInitializeEx.Call(0, 2) // COINIT_APARTMENTTHREADED
+	if wSetThreadDpi.Find() == nil {
+		wSetThreadDpi.Call(^uintptr(3)) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4): 흐리지 않게
+	}
+	wvInst, _, _ = wGetModuleHandle.Call(0)
+	wvCls, _ = syscall.UTF16PtrFromString(wvClassName)
+	icon, _, _ := wLoadIcon.Call(wvInst, 1) // app.rc 의 1번 아이콘
+	cur, _, _ := wLoadCursor.Call(0, 32512) // IDC_ARROW
+	bg, _, _ := wCreateSolidBrush.Call(0x0f0f0f)
+	wc := wvWndClass{WndProc: wvProcCB, Instance: wvInst, Icon: icon, IconSm: icon, Cursor: cur, Background: bg, ClassName: wvCls}
+	wc.Size = uint32(unsafe.Sizeof(wc))
+	if r, _, err := wRegisterClassEx.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
+		logf("PC 창: 창 종류 등록 실패 %v", err)
+		close(wvReady)
+		return
+	}
+	empty, _ := syscall.UTF16PtrFromString("")
+	wvMsgWnd, _, _ = wCreateWindowEx.Call(0, uintptr(unsafe.Pointer(wvCls)), uintptr(unsafe.Pointer(empty)), 0, 0, 0, 0, 0, ^uintptr(2) /* HWND_MESSAGE */, 0, wvInst, 0)
+	if wvMsgWnd == 0 {
+		logf("PC 창: 메시지 창을 만들지 못함")
+		close(wvReady)
+		return
+	}
+	wvStartOK = true
+	close(wvReady)
+	var m wvMsg
+	for {
+		r, _, _ := wGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if int32(r) <= 0 {
+			return
+		}
+		wTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
+		wDispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+	}
+}
+
+func wvWndProc(h, msg, wp, lp uintptr) (ret uintptr) {
+	defer func() { // 창 쪽 오류로 엔진까지 끝나지 않게
+		if r := recover(); r != nil {
+			logf("PC 창 오류(%x): %v", msg, r)
+			ret = 0
+		}
+	}()
+	if msg == wmCall && h == wvMsgWnd {
+		wvDrain()
+		return 0
+	}
+	w := wvWins[h]
+	if w != nil {
+		switch msg {
+		case wmSize:
+			if w.kind != "ov" && w.ready() {
+				w.c.Resize()
+			}
+		case wmMove:
+			if w.ready() {
+				w.c.NotifyParentWindowPositionChanged()
+			}
+			if ov := w.ovWin(); ov != nil && ov.ready() {
+				ov.c.NotifyParentWindowPositionChanged()
+			}
+		case wmSetFocus:
+			if w.ready() {
+				w.c.Focus()
+			}
+		case wmGetMinMaxInfo:
+			if w.kind != "ov" {
+				mm := (*[10]int32)(unsafe.Pointer(lp)) // ptReserved, ptMaxSize, ptMaxPosition, ptMinTrackSize, ptMaxTrackSize
+				s := wvScale(h)
+				mm[6], mm[7] = int32(320*s), int32(200*s)
+			}
+		case wmDpiChanged:
+			r := (*wvRect)(unsafe.Pointer(lp))
+			wSetWindowPos.Call(h, 0, uintptr(r.L), uintptr(r.T), uintptr(r.R-r.L), uintptr(r.B-r.T), swpNoZOrder|swpNoActivate)
+			w.dpiChanged()
+			return 0
+		case wmClose:
+			if w.kind == "main" {
+				wvSavePlace(h)
+			}
+			wDestroyWindow.Call(h)
+			return 0
+		case wmDestroy:
+			w.destroy()
+			delete(wvWins, h)
+		}
+	}
+	r, _, _ := wDefWindowProc.Call(h, msg, wp, lp)
+	return r
+}
+
+func wvRecover(what string) {
+	if r := recover(); r != nil {
+		logf("PC 창 오류(%s): %v", what, r)
+	}
+}
+
+func wvScale(h uintptr) float64 {
+	if wGetDpiForWindow.Find() == nil {
+		if d, _, _ := wGetDpiForWindow.Call(h); d >= 96 {
+			return float64(d) / 96
+		}
+	}
+	return 1
+}
+
+// WebView2 가 다 붙었는가 (만드는 중에도 창 메시지가 옴)
+func (w *wvWin) ready() bool { return w != nil && w.c != nil && w.c.GetController() != nil && w.web != nil }
+
+func (w *wvWin) dpiChanged() {
+	for _, x := range []*wvWin{w, w.ovWin()} {
+		if !x.ready() {
+			continue
+		}
+		if c3 := x.c.GetController().GetICoreWebView2Controller3(); c3 != nil {
+			c3.PutRasterizationScale(wvScale(w.hwnd))
+		}
+	}
+	if w.ready() {
+		w.c.Resize()
+	}
+}
+
+func (w *wvWin) ovWin() *wvWin {
+	if w.ov == nil {
+		return nil
+	}
+	return w.ov.win
+}
+
+func (w *wvWin) destroy() {
+	if w.ov != nil {
+		w.ov.close()
+		w.ov = nil
+	}
+	if w.c != nil {
+		w.web = nil
+		if ctl := w.c.GetController(); ctl != nil {
+			(*wv2.ICoreWebView2Controller)(unsafe.Pointer(ctl)).Close()
+		}
+		w.c.ShuttingDown()
+		w.c = nil
+	}
+}
+
+// ---- 창 크기·자리 ----
+
+func wvWorkArea() wvRect {
+	var wa wvRect
+	wSysParamInfo.Call(0x0030, 0, uintptr(unsafe.Pointer(&wa)), 0) // SPI_GETWORKAREA (창 스레드는 DPI 를 알아서 실제 픽셀)
+	return wa
+}
+
+func wvSysScale() float64 {
+	if wGetDpiForSystem.Find() == nil {
+		if d, _, _ := wGetDpiForSystem.Call(); d >= 96 {
+			return float64(d) / 96
+		}
+	}
+	return 1
+}
+
+// kind 별 처음 자리 (픽셀)
+func wvStartRect(kind string) (x, y, w, h int32) {
+	wa, s := wvWorkArea(), wvSysScale()
+	W, H := wa.R-wa.L, wa.B-wa.T
+	sz := func(mw, mh int) (int32, int32) {
+		a, b := int32(float64(mw)*s), int32(float64(mh)*s)
+		return min(a, W*92/100), min(b, H*92/100)
+	}
+	switch kind {
+	case "mini": // 예전 --window-size=520,330 --window-position=1300,640 (화면 밖이면 오른쪽 아래)
+		w, h = sz(520, 330)
+		x, y = wa.L+int32(1300*s), wa.T+int32(640*s)
+		if x+w > wa.R || y+h > wa.B {
+			x, y = wa.R-w-16, wa.B-h-16
+		}
+		return
+	case "small":
+		w, h = sz(440, 330)
+	default:
+		w, h = sz(1440, 900)
+		if kind == "main" {
+			if r, ok := wvLoadPlace(); ok {
+				return r.L, r.T, r.R - r.L, r.B - r.T
+			}
+		}
+	}
+	x, y = wa.L+(W-w)/2, wa.T+(H-h)/2
+	return
+}
+
+func wvPlaceFile() string { return filepath.Join(appDir, "window-place.json") }
+
+func wvSavePlace(h uintptr) {
+	if r, _, _ := wIsIconic.Call(h); r != 0 {
+		return
+	}
+	w := wvWins[h]
+	if w != nil && w.isFs {
+		return
+	}
+	var p wvPlacement
+	p.Length = uint32(unsafe.Sizeof(p))
+	if r, _, _ := wGetWindowPlace.Call(h, uintptr(unsafe.Pointer(&p))); r == 0 {
+		return
+	}
+	b, _ := json.Marshal(map[string]any{"r": []int32{p.Normal.L, p.Normal.T, p.Normal.R, p.Normal.B}, "max": p.ShowCmd == 3})
+	os.WriteFile(wvPlaceFile(), b, 0644)
+}
+
+func wvLoadPlace() (wvRect, bool) {
+	var a struct {
+		R   []int32 `json:"r"`
+		Max bool    `json:"max"`
+	}
+	b, err := os.ReadFile(wvPlaceFile())
+	if err != nil || json.Unmarshal(b, &a) != nil || len(a.R) != 4 {
+		return wvRect{}, false
+	}
+	r := wvRect{a.R[0], a.R[1], a.R[2], a.R[3]}
+	wa := wvWorkArea()
+	// 지금 화면 안에 충분히 보일 때만 (모니터를 뺐으면 가운데로)
+	if r.R-r.L < 320 || r.B-r.T < 200 || r.L > wa.R-80 || r.T > wa.B-80 || r.R < wa.L+80 || r.T < wa.T-20 {
+		return wvRect{}, false
+	}
+	return r, true
+}
+
+func wvLoadMax() bool {
+	b, err := os.ReadFile(wvPlaceFile())
+	return err == nil && strings.Contains(string(b), `"max":true`)
+}
+
+// ---- 창 만들기 ----
+
+var wvArgs = []string{
+	"--autoplay-policy=no-user-gesture-required",
+	"--disk-cache-size=104857600", // 창 캐시는 100MB까지만
+	"--disable-features=Translate,msSmartScreenProtection",
+}
+
+func wvChromium() *edge.Chromium {
+	c := edge.NewChromium()
+	c.DataPath = filepath.Join(appDir, "webview")
+	c.AdditionalBrowserArgs = wvArgs // 모든 창이 같아야 함 (다르면 같은 자료 폴더를 못 씀)
+	c.SetErrorCallback(func(err error) { logf("PC 창(WebView2) 오류: %v", err) })
+	return c
+}
+
+// 창 스레드에서만
+func wvCreate(url, kind string) *wvWin {
+	x, y, w, h := wvStartRect(kind)
+	title := "TubeDeck"
+	if kind == "mini" {
+		title = "TubeDeck 미니"
+	}
+	t, _ := syscall.UTF16PtrFromString(title)
+	hwnd, _, err := wCreateWindowEx.Call(0, uintptr(unsafe.Pointer(wvCls)), uintptr(unsafe.Pointer(t)), wsOverlappedWin|wsClipChildren,
+		uintptr(x), uintptr(y), uintptr(w), uintptr(h), 0, 0, wvInst, 0)
+	if hwnd == 0 {
+		logf("PC 창: 창을 만들지 못함 %v", err)
+		return nil
+	}
+	win := &wvWin{hwnd: hwnd, kind: kind}
+	wvWins[hwnd] = win
+	show := uintptr(1) // SW_SHOWNORMAL
+	if kind == "main" && wvLoadMax() {
+		show = 3 // SW_MAXIMIZE
+	}
+	wShowWindow.Call(hwnd, show)
+	wUpdateWindow.Call(hwnd)
+	c := wvChromium()
+	win.c = c
+	c.MessageCallback = func(m string, _ *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageReceivedEventArgs) { win.onMessage(m) }
+	c.WebResourceRequestedCallback = func(r *edge.ICoreWebView2WebResourceRequest, a *edge.ICoreWebView2WebResourceRequestedEventArgs) { wvBlock(c, r, a) }
+	c.ContainsFullScreenElementChangedCallback = func(s *edge.ICoreWebView2, _ *edge.ICoreWebView2ContainsFullScreenElementChangedEventArgs) {
+		defer wvRecover("전체 화면")
+		on, _ := s.GetContainsFullScreenElement()
+		win.fsElem = on
+		win.applyFs()
+	}
+	c.AcceleratorKeyCallback = func(vk uint) bool { return win.key(vk) }
+	if !c.Embed(hwnd) {
+		logf("PC 창: WebView2 를 붙이지 못함")
+		win.c = nil
+		wDestroyWindow.Call(hwnd)
+		return nil
+	}
+	c.SetBackgroundColour(15, 15, 15, 255)
+	win.setup(false)
+	c.Init(wvBridgeJS)
+	c.Init(wvAdblockJS())
+	c.Resize()
+	c.Navigate(url)
+	wSetForeground.Call(hwnd)
+	c.Focus()
+	logf("PC 창: %s %s", kind, url)
+	return win
+}
+
+// 설정 · 제목 · 새 창 · 닫기 요청
+func (w *wvWin) setup(ov bool) {
+	c := w.c
+	if s, err := c.GetSettings(); err == nil && s != nil {
+		s.PutIsStatusBarEnabled(false)
+		s.PutAreDevToolsEnabled(os.Getenv("TD_DEVTOOLS") == "1")
+		if ov {
+			s.PutAreDefaultContextMenusEnabled(false)
+			s.PutIsZoomControlEnabled(false)
+			if s2 := s.GetICoreWebView2Settings2(); s2 != nil {
+				major := strings.SplitN(wvVer, ".", 2)[0]
+				if _, err := strconv.Atoi(major); err != nil {
+					major = "131"
+				}
+				s2.PutUserAgent("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + major + ".0.0.0 Mobile Safari/537.36")
+			}
+		}
+	}
+	if c3 := c.GetController().GetICoreWebView2Controller3(); c3 != nil {
+		c3.PutRasterizationScale(wvScale(w.topHwnd()))
+	}
+	for _, f := range wvBlockFilters {
+		c.AddWebResourceRequestedFilter(f, edge.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
+	}
+	web, err := c.GetController().GetCoreWebView2()
+	if err != nil || web == nil {
+		return
+	}
+	w.web = (*wv2.ICoreWebView2)(unsafe.Pointer(web))
+	if !ov {
+		w.hTitle = wv2.NewICoreWebView2DocumentTitleChangedEventHandler(&wvTitleH{w: w})
+		w.web.AddDocumentTitleChanged(w.hTitle)
+		w.hClose = wv2.NewICoreWebView2WindowCloseRequestedEventHandler(&wvCloseH{w: w})
+		w.web.AddWindowCloseRequested(w.hClose)
+	}
+	w.hNew = wv2.NewICoreWebView2NewWindowRequestedEventHandler(&wvNewH{w: w})
+	w.web.AddNewWindowRequested(w.hNew)
+}
+
+func (w *wvWin) topHwnd() uintptr {
+	if w.owner != nil {
+		return w.owner.hwnd
+	}
+	return w.hwnd
+}
+
+type wvCom struct{}
+
+func (wvCom) QueryInterface(_, _ uintptr) uintptr { return 0 }
+func (wvCom) AddRef() uintptr                     { return 1 }
+func (wvCom) Release() uintptr                    { return 1 }
+
+type wvTitleH struct {
+	wvCom
+	w *wvWin
+}
+
+func (h *wvTitleH) DocumentTitleChanged(s *wv2.ICoreWebView2, _ *wv2.IUnknown) uintptr {
+	defer wvRecover("알림")
+	if t, err := s.GetDocumentTitle(); err == nil {
+		t = strings.TrimSpace(t)
+		if t == "" || strings.HasPrefix(t, "127.0.0.1") || strings.HasPrefix(t, "http") {
+			t = "TubeDeck"
+		}
+		p, _ := syscall.UTF16PtrFromString(t)
+		wSetWindowText.Call(h.w.hwnd, uintptr(unsafe.Pointer(p)))
+	}
+	return 0
+}
+
+type wvCloseH struct {
+	wvCom
+	w *wvWin
+}
+
+func (h *wvCloseH) WindowCloseRequested(_ *wv2.ICoreWebView2, _ *wv2.IUnknown) uintptr {
+	wPostMessage.Call(h.w.hwnd, wmClose, 0, 0)
+	return 0
+}
+
+type wvNewH struct {
+	wvCom
+	w *wvWin
+}
+
+// 새 창(target=_blank·window.open): TubeDeck 화면이면 TubeDeck 창으로, 다른 곳은 기본 브라우저로
+func (h *wvNewH) NewWindowRequested(_ *wv2.ICoreWebView2, a *wv2.ICoreWebView2NewWindowRequestedEventArgs) uintptr {
+	defer wvRecover("알림")
+	u, _ := a.GetUri()
+	a.PutHandled(true)
+	if u == "" || u == "about:blank" {
+		return 0
+	}
+	if strings.HasPrefix(u, appURL) && h.w.kind != "ov" {
+		go wvCall(func() { wvCreate(u, "aux") })
+		return 0
+	}
+	if strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
+		go openDefaultBrowser(u)
+	}
+	return 0
+}
+
+func openDefaultBrowser(u string) {
+	cmd := exec.Command("rundll32", "url.dll,FileProtocolHandler", u)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createBreakawayFromJob}
+	if cmd.Start() != nil {
+		exec.Command("rundll32", "url.dll,FileProtocolHandler", u).Start()
+	}
+}
+
+// ---- 화면이 보낸 것 ----
+
+// WebView2 알림 안에서 바로 창을 만들거나(안에서 메시지를 돌림) 하지 않게 창 스레드 줄에 맡김
+func (w *wvWin) onMessage(m string) { wvCall(func() { w.onMessageQ(m) }) }
+
+func (w *wvWin) onMessageQ(m string) {
+	if !w.ready() {
+		return
+	}
+	if w.kind == "ov" {
+		if w.owner != nil && w.owner.ov != nil {
+			w.owner.ov.state(m)
+		}
+		return
+	}
+	var a struct {
+		M string `json:"m"`
+		A []any  `json:"a"`
+	}
+	if json.Unmarshal([]byte(m), &a) != nil {
+		return
+	}
+	switch a.M {
+	case "yw":
+		if w.ov == nil {
+			w.ov = &wvOverlay{owner: w}
+		}
+		w.ov.handle(a.A)
+	case "full":
+		on := len(a.A) > 0 && a.A[0] == true
+		w.fsFake = on
+		w.applyFs()
+	}
+}
+
+// ---- 키: F11 = 창 전체 화면, Esc = 끝내기 ----
+
+func (w *wvWin) key(vk uint) bool {
+	defer wvRecover("키")
+	top := w
+	if w.owner != nil {
+		top = w.owner
+	}
+	switch vk {
+	case 0x7A: // F11
+		if top.isFs {
+			top.exitAllFs()
+		} else {
+			top.fsApp = true
+			top.applyFs()
+		}
+		return true
+	case 0x1B: // Esc
+		if !top.isFs {
+			return false
+		}
+		if top.fsFake || top.fsApp {
+			top.exitAllFs()
+			return true
+		}
+		if top.fsElem && top.ready() {
+			top.c.Eval("document.fullscreenElement&&document.exitFullscreen().catch(function(){})")
+		}
+	}
+	return false
+}
+
+func (w *wvWin) exitAllFs() {
+	w.fsApp = false
+	if w.ready() {
+		if w.fsFake {
+			w.c.Eval("try{if(typeof IosFS!=='undefined'&&IosFS.el)IosFS.set(null)}catch(e){}")
+		}
+		if w.fsElem {
+			w.c.Eval("document.fullscreenElement&&document.exitFullscreen().catch(function(){})")
+		}
+	}
+	w.fsFake, w.fsElem = false, false
+	w.applyFs()
+}
+
+// 창을 테두리 없이 모니터에 꽉 채우기 / 되돌리기
+func (w *wvWin) applyFs() {
+	want := w.fsElem || w.fsApp || w.fsFake
+	if want == w.isFs || w.kind == "ov" {
+		return
+	}
+	h := w.hwnd
+	if want {
+		st, _, _ := wGetWindowLongPtr.Call(h, ^uintptr(15)) // GWL_STYLE (-16)
+		w.fsStyle = st
+		w.fsPlace.Length = uint32(unsafe.Sizeof(w.fsPlace))
+		wGetWindowPlace.Call(h, uintptr(unsafe.Pointer(&w.fsPlace)))
+		var mi struct {
+			Size          uint32
+			Monitor, Work wvRect
+			Flags         uint32
+		}
+		mi.Size = uint32(unsafe.Sizeof(mi))
+		mon, _, _ := wMonitorFromWin.Call(h, 2) // MONITOR_DEFAULTTONEAREST
+		wGetMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&mi)))
+		wSetWindowLongPtr.Call(h, ^uintptr(15), st&^wsOverlappedWin)
+		r := mi.Monitor
+		wSetWindowPos.Call(h, 0, uintptr(r.L), uintptr(r.T), uintptr(r.R-r.L), uintptr(r.B-r.T), swpNoOwnerZ|swpFrameChanged)
+	} else {
+		wSetWindowLongPtr.Call(h, ^uintptr(15), w.fsStyle)
+		wSetWindowPlace.Call(h, uintptr(unsafe.Pointer(&w.fsPlace)))
+		wSetWindowPos.Call(h, 0, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoZOrder|swpNoOwnerZ|swpFrameChanged)
+	}
+	w.isFs = want
+	if w.ready() {
+		w.c.Resize()
+	}
+}
+
+// ---- 광고 차단 ----
+
+var wvBlockFilters = []string{"*doubleclick.net*", "*googlesyndication.com*", "*googleadservices.com*", "*google.com/pagead*", "*youtube.com*", "*youtube-nocookie.com*", "*googlevideo.com*"}
+
+var (
+	wvBlockMu  sync.Mutex
+	wvBlockAt  int64 = -1
+	wvBlockRes []*regexp.Regexp
+)
+
+func wvBlockList() []*regexp.Regexp {
+	r := abLoad()
+	at := int64(0)
+	if r != nil {
+		at = r.At
+	}
+	wvBlockMu.Lock()
+	defer wvBlockMu.Unlock()
+	if at == wvBlockAt && wvBlockRes != nil {
+		return wvBlockRes
+	}
+	pats := append([]string{}, abBaseBlock...)
+	if r != nil {
+		pats = append(pats, r.Block...)
+	}
+	var out []*regexp.Regexp
+	for _, p := range pats {
+		if re, err := regexp.Compile(p); err == nil {
+			out = append(out, re)
+		}
+	}
+	wvBlockRes, wvBlockAt = out, at
+	return out
+}
+
+func wvBlock(c *edge.Chromium, r *edge.ICoreWebView2WebResourceRequest, a *edge.ICoreWebView2WebResourceRequestedEventArgs) {
+	defer wvRecover("광고 차단")
+	u, err := r.GetUri()
+	if err != nil || !(strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://")) {
+		return
+	}
+	for _, m := range wvBlockList() {
+		if m.MatchString(u) {
+			if env := c.Environment(); env != nil {
+				if resp, err := env.CreateWebResourceResponse(nil, 204, "No Content", ""); err == nil {
+					a.PutResponse(resp)
+					resp.Release()
+				}
+			}
+			return
+		}
+	}
+}
+
+// 유튜브 화면(모든 프레임)에 넣는 시작 스크립트: 앱 안 기본 + 엔진이 받아 바꿔 둔 규칙
+func wvAdblockJS() string {
+	base, _ := webFS.ReadFile("web/adblock-base.js")
+	s := string(base)
+	if r := abLoad(); r != nil && r.Script != "" {
+		s += "\n;(function(){if(!/(^|\\.)youtube(-nocookie)?\\.com$/.test(location.hostname))return;\n" + r.Script + "\n})();"
+	}
+	return s
+}
+
+// TubeDeck 화면(이 창의 맨 위 문서)에만: 창과 주고받는 길
+const wvBridgeJS = `(function(){try{if(window.top!==window)return;var h=location.hostname;if(h!=='127.0.0.1'&&h!=='localhost')return;
+var post=function(m,a){try{window.chrome.webview.postMessage(JSON.stringify({m:m,a:a||[]}))}catch(e){}};
+window.TDPC={v:1,yw:function(j){try{post('yw',JSON.parse(j))}catch(e){}},full:function(on){post('full',[!!on])}};}catch(e){}})();`
+
+// ---- 퍼가기 막힌 영상: 영상 칸 자리에 겹친 유튜브 화면 (안드로이드 YwOverlay.java 와 같은 일) ----
+
+type wvOverlay struct {
+	owner   *wvWin
+	win     *wvWin
+	id      string
+	ready   bool
+	pending []string
+	shown   bool
+}
+
+func num(a []any, i int) float64 {
+	if i < len(a) {
+		if f, ok := a[i].(float64); ok {
+			return f
+		}
+	}
+	return 0
+}
+
+func (o *wvOverlay) handle(a []any) {
+	if len(a) == 0 {
+		return
+	}
+	cmd, _ := a[0].(string)
+	switch cmd {
+	case "open":
+		id, _ := a[1].(string)
+		o.open(id, int(num(a, 2)))
+	case "close":
+		o.close()
+	case "pos":
+		o.place(a)
+	case "play", "pause":
+		o.run(cmd, "")
+	case "seek", "rate":
+		o.run(cmd, strconv.FormatFloat(num(a, 1), 'f', -1, 64))
+	case "vol":
+		m := len(a) > 2 && a[2] == true
+		o.run("vol", fmt.Sprintf("[%s,%v]", strconv.FormatFloat(num(a, 1), 'f', -1, 64), m))
+	case "full":
+		o.run("full", strconv.FormatBool(len(a) > 1 && a[1] == true))
+	}
+}
+
+func (o *wvOverlay) open(id string, t int) {
+	if !reVideoID.MatchString(id) {
+		return
+	}
+	if o.win == nil && !o.make() {
+		return
+	}
+	if !o.win.ready() {
+		return
+	}
+	if id == o.id {
+		return
+	}
+	o.id, o.ready, o.pending = id, false, nil
+	u := "https://m.youtube.com/watch?v=" + id
+	if t > 3 {
+		u += "&t=" + strconv.Itoa(t) + "s"
+	}
+	o.win.c.Navigate(u)
+}
+
+func (o *wvOverlay) make() bool {
+	p := o.owner
+	empty, _ := syscall.UTF16PtrFromString("")
+	h, _, _ := wCreateWindowEx.Call(0, uintptr(unsafe.Pointer(wvCls)), uintptr(unsafe.Pointer(empty)), wsChild|wsClipSiblings|wsClipChildren,
+		0, 0, 1, 1, p.hwnd, 0, wvInst, 0)
+	if h == 0 {
+		return false
+	}
+	w := &wvWin{hwnd: h, kind: "ov", owner: p}
+	wvWins[h] = w
+	c := wvChromium()
+	w.c = c
+	c.MessageCallback = func(m string, _ *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageReceivedEventArgs) { w.onMessage(m) }
+	c.WebResourceRequestedCallback = func(r *edge.ICoreWebView2WebResourceRequest, a *edge.ICoreWebView2WebResourceRequestedEventArgs) { wvBlock(c, r, a) }
+	c.AcceleratorKeyCallback = func(vk uint) bool { return w.key(vk) }
+	if !c.Embed(h) {
+		w.c = nil
+		wDestroyWindow.Call(h)
+		return false
+	}
+	c.SetBackgroundColour(0, 0, 0, 255)
+	w.setup(true)
+	page, _ := webFS.ReadFile("web/ywpage.js")
+	// 유튜브 화면이 앱에 알리는 길: 아이폰과 같은 이름(webkit.messageHandlers.yw)으로
+	shim := `if(!window.webkit||!window.webkit.messageHandlers||!window.webkit.messageHandlers.yw){window.webkit={messageHandlers:{yw:{postMessage:function(o){try{window.chrome.webview.postMessage(JSON.stringify(o))}catch(e){}}}}};}`
+	c.Init("(function(){if(window.top!==window||!/(^|\\.)youtube\\.com$/.test(location.hostname))return;" + shim + "\n" + string(page) + "\n})();")
+	c.Init(wvAdblockJS())
+	o.win = w
+	return true
+}
+
+func (o *wvOverlay) close() {
+	o.id, o.ready, o.pending, o.shown = "", false, nil, false
+	if o.win == nil {
+		return
+	}
+	w := o.win
+	o.win = nil
+	wShowWindow.Call(w.hwnd, 0)
+	wDestroyWindow.Call(w.hwnd) // 소리가 남지 않게 버림 (다음에 새로)
+}
+
+// 화면의 CSS 자리 → 창 픽셀. 위쪽 고정 막대 밑으로 잘라 냄 (안드로이드와 같은 계산)
+func (o *wvOverlay) place(a []any) {
+	if !o.win.ready() {
+		return
+	}
+	x, y, w, h := num(a, 1), num(a, 2), num(a, 3), num(a, 4)
+	vis := len(a) > 5 && a[5] == true
+	top, vh, vw := num(a, 6), num(a, 7), num(a, 8)
+	var cr wvRect
+	wGetClientRect.Call(o.owner.hwnd, uintptr(unsafe.Pointer(&cr)))
+	cw, ch := float64(cr.R-cr.L), float64(cr.B-cr.T)
+	if vw <= 0 {
+		vw = cw / wvScale(o.owner.hwnd)
+	}
+	sc := cw / max(1, vw)
+	if vh <= 0 {
+		vh = ch / sc
+	}
+	y0, y1 := max(y, top), min(y+h, vh)
+	if !vis || y1-y0 < 20 || w < 20 {
+		if o.shown {
+			wShowWindow.Call(o.win.hwnd, 0)
+			o.shown = false
+		}
+		return
+	}
+	L, T := int32(x*sc+0.5), int32(y0*sc+0.5)
+	W, H := max(1, int32(w*sc+0.5)), max(1, int32((y1-y0)*sc+0.5))
+	off, full := int32((y-y0)*sc-0.5), int32(h*sc+0.5)
+	wSetWindowPos.Call(o.win.hwnd, 0 /* HWND_TOP */, uintptr(L), uintptr(T), uintptr(W), uintptr(H), swpNoActivate|swpShowWindow)
+	o.win.c.ResizeWithBounds(&edge.Rect{Left: 0, Top: off, Right: W, Bottom: off + full})
+	o.shown = true
+}
+
+func (o *wvOverlay) run(c, arg string) {
+	js := "window.__yw&&__yw.cmd('" + c + "'"
+	if arg != "" {
+		js += "," + arg
+	}
+	js += ")"
+	if !o.win.ready() || !o.ready {
+		o.pending = append(o.pending, js)
+		return
+	}
+	o.win.c.Eval(js)
+}
+
+// 유튜브 화면이 알린 상태·명령
+func (o *wvOverlay) state(m string) {
+	var v map[string]any
+	if json.Unmarshal([]byte(m), &v) != nil || !o.win.ready() {
+		return
+	}
+	var main *edge.Chromium
+	if o.owner.ready() {
+		main = o.owner.c
+	}
+	if c, _ := v["cmd"].(string); c != "" {
+		switch c {
+		case "kick":
+			o.win.c.Eval("window.__yw&&__yw.cmd('kick')")
+		case "fs", "x", "rot":
+			if main != nil {
+				main.Eval("window.__ywCmd&&window.__ywCmd('" + c + "')")
+			}
+		}
+		return
+	}
+	if v["ok"] == true && !o.ready {
+		o.ready = true
+		for _, p := range o.pending {
+			o.win.c.Eval(p)
+		}
+		o.pending = nil
+	}
+	// 유튜브 화면이 보낸 글은 다시 만든 JSON 으로만 넘김 (그대로 넣으면 TubeDeck 화면에서 코드가 될 수 있음)
+	b, _ := json.Marshal(v)
+	if main != nil {
+		main.Eval("window.__ywState&&window.__ywState(" + string(b) + ")")
+	}
+}
+
+// ---- 엔진이 부르는 것 (아무 고루틴) ----
+
+// TubeDeck 창 열기. 만들지 못하면 false (그러면 Edge 앱 창으로)
+func wvOpen(url, kind string) bool {
+	if !wvAvailable() {
+		return false
+	}
+	done := make(chan bool, 1)
+	if !wvCall(func() { done <- wvCreate(url, kind) != nil }) {
+		return false
+	}
+	select {
+	case ok := <-done:
+		return ok
+	case <-time.After(25 * time.Second): // 아직 만드는 중
+		return true
+	}
+}
+
+// 창 전체 화면 켜기/끄기 (예전 Edge 창의 F11)
+func wvToggleFull(h uintptr) bool {
+	ok := make(chan bool, 1)
+	if !wvCall(func() {
+		w := wvWins[h]
+		if w == nil {
+			ok <- false
+			return
+		}
+		w.key(0x7A)
+		ok <- true
+	}) {
+		return false
+	}
+	select {
+	case r := <-ok:
+		return r
+	case <-time.After(3 * time.Second):
+		return false
+	}
+}
+
+func wvIsOurs(cls string) bool { return cls == wvClassName }
+
+// 이 창이 TubeDeck 창(WebView2)인가
+func wvIsWnd(h uintptr) bool {
+	cls := make([]uint16, 64)
+	wvProc("GetClassNameW").Call(h, uintptr(unsafe.Pointer(&cls[0])), 64)
+	return syscall.UTF16ToString(cls) == wvClassName
+}
+
+func wvAlive(h uintptr) bool { r, _, _ := wIsWindow.Call(h); return r != 0 }

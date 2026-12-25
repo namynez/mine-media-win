@@ -192,7 +192,7 @@ func registerLibraryHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/lib", func(w http.ResponseWriter, r *http.Request) {
 		libMu.Lock()
 		defer libMu.Unlock()
-		cp := lib // 설정에는 브라우저 모드 정보(_brave·_bm)를 붙여 보냄 (저장하지 않음)
+		cp := lib // 설정에는 브라우저 모드 정보(_bmCap·_bm)를 붙여 보냄 (저장하지 않음)
 		cp.Settings = browserModeInfoLocked(lib.Settings)
 		writeJSON(w, &cp)
 	})

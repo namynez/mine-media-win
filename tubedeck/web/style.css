@@ -1870,7 +1870,7 @@ html.bm :is([data-a="deck"],.iosDeck,.deckAll,.dk,.pvDeck,.pvBtn,.b-deck,.bm-dec
 .pl.tile.ytMode .bmBar,.shorts .pl .bmBar{display:none!important}
 .pl.tile.ytMode .ytHost{bottom:0}
 /* 아이폰: 유튜브 화면은 늘 그 자리에 있어서 [유튜브 창] 단추가 필요 없음 */
-html.android .pl .bmBar .bm-yw{display:none!important}
+html.android .pl .bmBar .bm-yw,.pl .bmBar .bm-yw{display:none!important}
 
 /* 영상 보기 화면: TubeDeck 줄은 영상 칸 밖(아래)에 — 영상이 줄어들지 않게 (12-25 사용자) */
 .wPlayerSlot:has(> .pl.ytMode),.wPlayerSlot:has(> .pl.ywMode){aspect-ratio:auto!important;height:auto!important;max-height:none!important;overflow:visible}
@@ -1882,11 +1882,13 @@ html.android .pl .bmBar .bm-yw{display:none!important}
 .pl.fakeFs.ytMode .bmBar,.pl.fakeFs.ywMode .bmBar{display:none!important}
 .pl.fakeFs.ytMode > .fakeFsR,.pl.fakeFs.ywMode > .fakeFsR,.pl.fakeFs.ytMode > .fakeFsX,.pl.fakeFs.ywMode > .fakeFsX{opacity:.55!important;pointer-events:auto!important;width:34px;height:34px}
 .pl .bmBar .bm-fs{display:none}
-html.android .pl .bmBar .bm-fs{display:flex}
+html.android .pl .bmBar .bm-fs,html.tdpc .pl .bmBar .bm-fs{display:flex}
+/* PC 창: 유튜브 플레이어는 작은 창(PIP)을 막아 둠 → 단추 숨김 (TubeDeck 모드에서 됨) */
+html.tdpc:not(.android) .pl .bmBar .bm-pip{display:none!important}
 
 /* 아이폰 유튜브 화면(퍼가기 막힌 영상): 재생·진행 막대·전체보기·돌리기·끝내기는 유튜브 화면 위에 겹쳐서 (앱이 그림, 누르면 3초) */
 .pl .bmBar :is(.bm-pp,.bm-tm,.bm-sk,.bm-x,.bm-rot){display:none!important}
-html.android .pl.fakeFs.ywMode > :is(.fakeFsX,.fakeFsR){display:none!important}
+:is(html.android,html.tdpc) .pl.fakeFs.ywMode > :is(.fakeFsX,.fakeFsR){display:none!important}
 /* 모드 바꾸기 단추 (12-25 사용자: 영상 밖 줄에 아이콘 단추, 이전/다음·톱니바퀴는 두지 않음) */
 .pl .bmBar .mdBtn,.tdBar .mdBtn{background:rgba(159,232,112,.14)!important;color:#9fe870!important;border:1px solid rgba(159,232,112,.35)!important;border-radius:999px!important;font-weight:600;padding:0 12px 0 9px!important;height:30px}
 .pl .bmBar .mdBtn svg,.tdBar .mdBtn svg{width:17px;height:17px}

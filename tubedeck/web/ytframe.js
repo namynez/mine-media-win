@@ -147,7 +147,7 @@ const YtFrame = (() => {
   // 앱이 그 화면의 재생 상태를 window.__ywState({ok,t,d,p,e,r}) 로 알려 주면 <video> 처럼 이벤트를 냄 → 이어 보기·다음 영상·구간 반복이 그대로
   function ywPost(cmd, args) {
     const a = [cmd].concat(args || []);
-    try { if (window.TDiOS) webkit.messageHandlers.td.postMessage({ m: 'yw', a }); else if (window.TDAndroid && TDAndroid.yw) TDAndroid.yw(JSON.stringify(a)); } catch (e) { }
+    try { if (window.TDiOS) webkit.messageHandlers.td.postMessage({ m: 'yw', a }); else if (window.TDAndroid && TDAndroid.yw) TDAndroid.yw(JSON.stringify(a)); else if (window.TDPC) TDPC.yw(JSON.stringify(a)); } catch (e) { }
   }
   let ywCur = null;
   window.__ywState = (o) => { if (ywCur) ywCur.update(o || {}); };

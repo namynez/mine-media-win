@@ -42,13 +42,16 @@ let GSUBS = [];             // 계정 구독 채널 (로그인 시)
 let ACCT = { loggedIn: false };
 let TOOLS = { ready: false };
 
-// 브라우저 모드가 지금 실제로 쓰이는가: 설정이 켜져 있고(서버가 _bm 으로 알려 줌) 이 창이 Brave 임
+// 브라우저 모드가 지금 실제로 쓰이는가: 설정이 켜져 있고(서버가 _bm 으로 알려 줌) 이 창이 광고를 막는 창(PC TubeDeck 창·폰 앱)임
 // 재생 모드 (12-24 사용자: 두 모드를 섞지 않음 · 앱 전체가 한 모드)
-//   브라우저 모드: 유튜브 공식 플레이어 (PC 는 Brave 창, 아이폰은 앱의 광고 차단 규칙). TubeDeck 모드에서만 되는 기능은 모두 안 보임 (멀티뷰 포함)
+//   브라우저 모드: 유튜브 공식 플레이어 (PC 는 TubeDeck 창, 폰은 앱이 광고를 막음). TubeDeck 모드에서만 되는 기능은 모두 안 보임 (멀티뷰 포함)
 //   TubeDeck 모드: TubeDeck 이 직접 재생 (화질·소리만·녹화·장면·PIP·멀티뷰·오프라인 저장·구간 분석)
 // 폰 앱: 아이폰 · 안드로이드(새 앱만, TV 는 아님 — TDAndroid.bmOK)
 function phoneBM() { return !!(window.TDiOS || (window.TDAndroid && TDAndroid.bmOK && TDAndroid.bmOK())); }
-function bmCapable() { return !!(S._bmCap && (navigator.brave || phoneBM()) && !window.__REMOTE); }
+// PC: TubeDeck 창(WebView2)이 광고를 막고 유튜브 화면을 겹침 (window.TDPC). Edge 앱 창으로 열렸으면 브라우저 모드 없음
+function appBM() { return phoneBM() || !!window.TDPC; }
+if (window.TDPC) document.documentElement.classList.add('tdpc');
+function bmCapable() { return !!(S._bmCap && appBM() && !window.__REMOTE); }
 function bmActive() { return !!(S._bm && bmCapable()); }
 const TD_ONLY_SIDE = ['deck']; // 오프라인 보관함은 브라우저 모드에서도 (12-25 사용자)
 // 메뉴 항목 중 TubeDeck 모드 전용(td: 1)은 브라우저 모드에서 뺌
@@ -238,6 +241,7 @@ const IosFS = {
       el._fsCb = cb || null; if (cb) cb(true);
     }
     try { webkit.messageHandlers.td.postMessage({ m: 'full', a: [!!el] }); } catch (e) { }
+    try { if (window.TDPC) TDPC.full(!!el); } catch (e) { } // PC 창: 창을 꽉 채움
     // 안드로이드 폰·태블릿: 가로로 돌리고 상태 표시줄 숨김 (세로 영상은 세로 그대로). TV는 그대로
     try {
       if (window.TDAndroid && TDAndroid.fakeFull && !(window.TVNav && TVNav.on)) {
@@ -1300,7 +1304,7 @@ const Views = {
       ${window.__REMOTE || window.TDAndroid ? '' : `<div class="setRow xferRow"><div class="sl"><b>안드로이드 앱으로 로그인 보내기</b><span>${THIS_DEV}에 로그인한 YouTube 계정과 방송사(MBC·SBS) 로그인을 같은 Wi-Fi의 TubeDeck 안드로이드 앱으로 넘깁니다. 폰 카메라로 QR을 찍으면 돼요.</span></div><button class="btn xferBtn">${ic('phone', 'sm')}QR 보기</button></div>`}
     </div>
     <div class="setCard"><h2>재생</h2>
-      ${window.__REMOTE || (window.TDAndroid && !phoneBM()) ? '' : phoneBM() ? `<div class="setRow"><div class="sl"><b>브라우저 모드 (유튜브 플레이어)</b><span>켜면 영상을 유튜브 공식 플레이어로 보고, 광고는 앱이 막아요. 봇 확인에 거의 걸리지 않아요. 멀티뷰·소리만 듣기·화질 고르기·구간 분석 같은 TubeDeck 모드 기능은 끄면(TubeDeck 모드) 보여요.</span></div>${sw('browserMode')}</div>` : `<div class="setRow"><div class="sl"><b>브라우저 모드 (Brave)</b><span>${S._brave ? '켜면 TubeDeck 창을 평소 쓰는 Brave 로 열고, 영상은 유튜브 공식 플레이어로 봐요. 광고는 Brave 가 막고 봇 확인에 거의 걸리지 않아요. 멀티뷰·녹화·장면 저장·소리만 듣기·화질 고르기 같은 TubeDeck 모드 기능은 끄면(TubeDeck 모드) 보여요.' + (S.browserMode && !navigator.brave ? ' <b style="color:#ffb648">지금 창은 Brave 가 아니에요 → [창 다시 열기]</b>' : '') : 'Brave 브라우저가 깔려 있으면 쓸 수 있어요 (brave.com). 지금은 TubeDeck 모드로 재생해요.'}</span></div>${S._brave ? sw('browserMode') + (S.browserMode && !navigator.brave ? '<button class="btn sm bmReopen">창 다시 열기</button>' : '') : ''}</div>`}
+      ${window.__REMOTE || !appBM() ? '' : `<div class="setRow"><div class="sl"><b>브라우저 모드 (유튜브 플레이어)</b><span>켜면 영상을 유튜브 공식 플레이어로 보고, 광고는 앱이 막아요. 봇 확인에 거의 걸리지 않아요. 멀티뷰·소리만 듣기·화질 고르기·구간 분석 같은 TubeDeck 모드 기능은 끄면(TubeDeck 모드) 보여요.</span></div>${sw('browserMode')}</div>`}
       <div class="setRow${bo}"><div class="sl"><b>기본 화질</b><span>자동은 창 크기와 화면 배율에 맞춰 고릅니다. 끊기면 자동으로 낮춥니다.</span></div>${sel('quality', qOpts)}</div>
       <div class="setRow${bo}"><div class="sl"><b>코덱 우선순위</b><span>H.264는 가장 가볍고 호환성이 좋습니다. AV1은 같은 화질에서 데이터를 덜 씁니다.</span></div>${sel('codec', [['auto', '자동'], ['avc1', 'H.264 우선 (가벼움)'], ['av01', 'AV1 우선 (고효율)']])}</div>
       <div class="setRow"><div class="sl"><b>다음 영상 자동 재생</b><span>영상이 끝나면 5초 뒤 다음 추천 영상(또는 재생목록 다음 영상)을 재생합니다.</span></div>${sw('autoplay')}</div>
@@ -1369,7 +1373,6 @@ const Views = {
     }
     const xb = v.querySelector('.xferBtn'); if (xb) xb.onclick = () => Xfer.open();
     const xps = v.querySelector('.xpSend'); if (xps) xps.onclick = () => XPin.send();
-    const bmr = v.querySelector('.bmReopen'); if (bmr) bmr.onclick = async () => { try { await API.send('/api/reopen', {}); setTimeout(() => window.close(), 1500); } catch (e) { toast(e.message, { err: true }); } };
     const xpr = v.querySelector('.xpRecv'); if (xpr) xpr.onclick = () => XPin.recv();
     $$('select[data-k]', v).forEach(s => s.onchange = () => saveSettings({ [s.dataset.k]: s.value }));
     $$('[data-hs]', v).forEach(t => t.onclick = () => {
@@ -1380,11 +1383,10 @@ const Views = {
       if (k === 'personalHome') viewCache.clear();
       if (k === 'autoPip') try { TDAndroid.setAutoPip(val); } catch (e) { }
       if (k === 'normalize' && Watch.player) Watch.player.applyGain();
-      if (k === 'browserMode') { // 창(Brave·Edge)과 재생 방식이 바뀜 → 설정 화면을 새로 그리고, 창이 맞지 않으면 다시 열기를 권함
+      if (k === 'browserMode') { // 재생 방식이 바뀜
         // 저장(saveSettings)이 끝나기 전에 설정을 다시 읽으면 예전 값으로 돌아가 두 번 눌러야 했음 → 다시 읽지 않고, 화면도 다시 그리지 않음 (번쩍·맨 위로 가던 것)
         setPlayMode(val, true);
         $$('.setRow.bmDep', v).forEach(r => r.classList.toggle('bmOff', val && bmCapable()));
-        if (!window.TDAndroid && val !== !!navigator.brave) confirmBox(val ? 'Brave 창으로 다시 열까요?' : '기본 창(Edge)으로 다시 열까요?', val ? '브라우저 모드는 Brave 창에서 써요. 지금 창을 닫고 Brave 로 다시 열어요.' : '브라우저 모드를 껐어요. 지금 창을 닫고 기본 창으로 다시 열어요.', '다시 열기', async () => { await API.send('/api/reopen', {}); setTimeout(() => window.close(), 1500); });
       }
       if (k === 'notify' && val && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
     });
@@ -1950,9 +1952,7 @@ async function boot() {
   if (ACCT.loggedIn) loadGuide();
   Watch.init();
   if (!mini) { Notify.init(); remoteLoop(); }
-  // 브라우저 모드(Brave 창)는 TubeDeck 이 끝나도 창이 남음 → 두 번 연속 닿지 않으면 창을 닫음
-  let pingMiss = 0;
-  setInterval(() => { fetch('/api/ping').then(() => { pingMiss = 0; }).catch(() => { if (navigator.brave && !window.__REMOTE && ++pingMiss >= 2) window.close(); }); }, 20000);
+  setInterval(() => { fetch('/api/ping').catch(() => { }); }, 20000);
   const poll = async () => { await refreshState(); setTimeout(poll, TOOLS.ready ? 30000 : 2000); }; setTimeout(poll, 2000);
   window.addEventListener('beforeunload', () => navigator.sendBeacon('/api/bye'));
   window.addEventListener('focus', () => refreshState());

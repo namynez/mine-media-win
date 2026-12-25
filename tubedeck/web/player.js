@@ -116,7 +116,6 @@ class Player {
         <input type="range" class="bm-sk" min="0" max="1000" step="1" value="0">
         <span class="bmT"></span>
         <div class="cflex"></div>
-        ${this.mode === 'main' ? `<button class="bmb bm-yw" title="유튜브 창을 앞으로">${ic('open')}<span>유튜브 창</span></button>` : ''}
         <button class="bmb bm-pip" title="작은 창 (PIP)">${ic('pip')}</button>
         <button class="bmb bm-fs" title="전체보기 (가로로)">${ic('fullscreen')}</button>
         <button class="bmb bm-rot" title="가로·세로 바꾸기">${ic('rotate')}</button>
@@ -239,7 +238,7 @@ class Player {
     const pref = quality || (tile ? 'auto' : S.quality);
     this.prefQ = pref;
     try {
-      // 브라우저 모드: 유튜브 공식 플레이어 (Brave 광고 차단)
+      // 브라우저 모드: 유튜브 공식 플레이어 (광고는 창·앱이 막음)
       if (info.browser && info.ywin) { this.startYwin(start); return this.updQualityBadge(); }
       if (info.browser) {
         this.bmText('브라우저 모드 · 유튜브 플레이어');
@@ -396,21 +395,18 @@ class Player {
     API.send('/api/log', '브라우저 모드 재생 실패: ' + this.meta.id + ' ' + why).catch(() => { });
     this.showErr(why + (blocked ? ' (이 칸에서는 볼 수 없어요)' : ''), false, true);
   }
-  // ---- 따라다니는 유튜브 창 (퍼가기가 막힌 영상) ----
-  // youtube.com 영상 페이지를 Brave 창으로 열어 이 칸 자리에 겹쳐 둠. 칸 자리를 계속 알려 주면 TubeDeck 이 창을 옮김.
-  // PC: 따라다니는 Brave 창 (/api/ywin). 아이폰: 앱이 이 칸 자리에 유튜브 화면을 끼워 넣고 재생 상태를 알려 줌 (YtFrame.Yw)
+  // ---- 퍼가기가 막힌 영상: 앱(폰 앱·PC 창)이 이 칸 자리에 유튜브 화면(m.youtube.com)을 끼워 넣고 재생 상태를 알려 줌 (YtFrame.Yw) ----
   startYwin(start) {
     this.el.classList.add('ywMode', 'bmode');
     this.cur = { label: '유튜브 화면', compat: true };
-    const ios = !!window.TDAndroid; // 폰 앱(아이폰·안드로이드): 앱이 이 칸 자리에 유튜브 화면을 끼워 넣음 (PC 는 따라다니는 Brave 창)
-    this.yw = { open: false, seq: this.loadSeq, start: start || 0, last: '', ios };
+    this.yw = { open: false, seq: this.loadSeq, start: start || 0, last: '', ios: true };
     const y = this.yw;
-    if (ios) { // 재생 상태를 받는 엔진 (이어 보기·다음 영상·TubeDeck 줄)
+    { // 재생 상태를 받는 엔진 (이어 보기·다음 영상·TubeDeck 줄)
       const e = new YtFrame.Yw(this, this.meta.id, start || 0);
       this.eng = e; y.eng = e;
     }
-    this.bmText(ios ? '유튜브 화면' : '유튜브 창에서 재생 중');
-    this.ywMsg(ios ? '유튜브 화면을 여는 중…' : '이 영상은 채널이 다른 곳에 넣어 재생하기를 막아 두어<br>유튜브 창으로 열어요…');
+    this.bmText('유튜브 화면');
+    this.ywMsg('유튜브 화면을 여는 중…');
     const send = () => {
       if (this.yw !== y) return;
       const h = this.$('.ywHost'), r = h.getBoundingClientRect();
@@ -419,40 +415,22 @@ class Player {
       const top = this.el.classList.contains('fakeFs') ? 0 : Math.max(0, ...[...document.querySelectorAll('#top, header.top, .topbar')].map(t => t.getBoundingClientRect().bottom).filter(n => n > 0 && n < innerHeight / 2)); // 전체보기는 자르지 않음 (반쯤 가려지던 것)
       const k = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), devicePixelRatio, vis, Math.round(top)].join();
       if (k === y.last) return; y.last = k;
-      if (ios) YtFrame.ywPost('pos', [r.left, r.top, r.width, r.height, vis, top, innerHeight, innerWidth]);
-      else API.send('/api/ywin/pos', { x: r.left, y: r.top, w: r.width, h: r.height, dpr: devicePixelRatio, vis }).catch(() => { });
+      YtFrame.ywPost('pos', [r.left, r.top, r.width, r.height, vis, top, innerHeight, innerWidth]);
     };
     y.send = send;
-    if (ios) { const loop = () => { if (this.yw !== y) return; send(); y.raf = requestAnimationFrame(loop); }; y.raf = requestAnimationFrame(loop); }
-    else y.posT = setInterval(send, 150);
-    if (!ios) y.stT = setInterval(() => {
-      if (this.yw !== y || !y.open) return;
-      API.get('/api/ywin').then(s => {
-        if (this.yw !== y) return;
-        if (!s.open || s.id !== this.meta.id) { y.open = false; this.bmText('유튜브 창을 닫았어요'); this.ywMsg('유튜브 창을 닫았어요<br><small>아래 [유튜브 창] 으로 다시 열 수 있어요</small>'); }
-        else if (s.detached && !y.det) { y.det = true; this.bmText('유튜브 창을 따로 떼어 냈어요'); this.ywMsg('유튜브 창을 따로 떼어 냈어요<br><small>그 창을 닫으면 여기로 돌아와요</small>'); }
-      }).catch(() => { });
-    }, 1000);
+    { const loop = () => { if (this.yw !== y) return; send(); y.raf = requestAnimationFrame(loop); }; y.raf = requestAnimationFrame(loop); }
     this.ywOpen();
   }
   ywOpen() {
     const y = this.yw; if (!y || !this.meta) return;
-    y.det = false;
-    if (y.ios) { YtFrame.ywPost('open', [this.meta.id, Math.floor(y.start || 0)]); y.open = true; y.last = ''; y.send && y.send(); return; } // 화면을 만든 뒤에 자리를 알려야 함 (먼저 보내면 버려짐)
-    y.last = ''; y.send && y.send();
-    API.send('/api/ywin/open', { id: this.meta.id, t: y.start }).then(() => {
-      if (this.yw !== y) return;
-      y.open = true; this.bmText('유튜브 창에서 재생 중');
-      this.ywMsg('유튜브 창에서 재생 중<br><small>채널이 다른 곳에 넣어 재생하기를 막아 둔 영상이에요 · 광고는 Brave 가 막아요</small>');
-    }).catch((e) => { if (this.yw === y) this.ywMsg('유튜브 창을 띄우지 못했어요<br><small>' + esc(e.message || '') + '</small>'); });
+    YtFrame.ywPost('open', [this.meta.id, Math.floor(y.start || 0)]); y.open = true; y.last = ''; y.send && y.send(); // 화면을 만든 뒤에 자리를 알려야 함 (먼저 보내면 버려짐)
   }
   stopYwin() {
     const y = this.yw; if (!y) return;
-    this.yw = null; this.cur = null; clearInterval(y.posT); clearInterval(y.stT); if (y.raf) cancelAnimationFrame(y.raf);
+    this.yw = null; this.cur = null; if (y.raf) cancelAnimationFrame(y.raf);
     if (y.eng && this.eng === y.eng) { y.eng.destroy(); this.eng = null; }
     this.el.classList.remove('ywMode');
-    if (y.ios) YtFrame.ywPost('close', []);
-    else API.send('/api/ywin/close').catch(() => { });
+    YtFrame.ywPost('close', []);
   }
   // 단축키로 브라우저 모드에서 안 되는 기능을 불렀을 때: 바꾸지 않고 알려 줌
   bmOnly(what) { this.toastIn(what + '은(는) TubeDeck 모드에서 돼요 · 아래 [TubeDeck 모드] 로 바꿀 수 있어요', 3000); }
@@ -1018,7 +996,6 @@ class Player {
         pp.innerHTML = ic(this.v.paused ? 'play' : 'pause');
       };
       for (const ev of ['timeupdate', 'play', 'pause', 'durationchange', 'loadedmetadata']) this.vr.addEventListener(ev, upd);
-      on('.bm-yw', () => { if (!this.yw) return; if (this.yw.ios) this.ywOpen(); else if (this.yw.open) API.send('/api/ywin/front').catch(() => { }); else this.ywOpen(); });
     }
     $('.liveBadge').onclick = () => this.liveJump();
     const rb = $('.b-rec'); if (rb) {
@@ -1235,7 +1212,7 @@ class Player {
   toggleFS() {
     // 아이폰: 앱이 가로로 돌려 꽉 채움 (시스템 영상 전체 화면은 TubeDeck 버튼이 안 보여서 쓰지 않음)
     // 아이폰·안드로이드(TV·폰): 앱 화면 안에서 꽉 채움. 안드로이드 재생기는 앱 화면 뒤에 있어서 웹 전체 화면을 쓸 수 없음
-    if (window.TDiOS || (window.TDAndroid && (this.fr || this.yw)) || (window.TVNav && TVNav.on) || (window.TDAndroid && window.TVNV && TVNV.mode() !== 'off' && this.o.tvn)) return IosFS.toggle(this.el, (fs) => this.fsCb(fs), !!(this.fr || this.yw)); // TV: 앱 화면 안에서 꽉 채움 (안드로이드 웹 전체 화면은 TV 배율과 안 맞음)
+    if (window.TDiOS || (window.TDAndroid && (this.fr || this.yw)) || (window.TDPC && this.yw) || (window.TVNav && TVNav.on) || (window.TDAndroid && window.TVNV && TVNV.mode() !== 'off' && this.o.tvn)) return IosFS.toggle(this.el, (fs) => this.fsCb(fs), !!(this.fr || this.yw)); // TV: 앱 화면 안에서 꽉 채움 (안드로이드 웹 전체 화면은 TV 배율과 안 맞음)
     if (document.fullscreenElement) document.exitFullscreen();
     else this.el.requestFullscreen().catch(() => { });
   }
@@ -1692,7 +1669,6 @@ class Player {
       // 브라우저 모드: 화질·자막·속도는 유튜브 플레이어(또는 유튜브 창) 자신의 ⚙ 메뉴로.
       // 여기는 브라우저 모드에서 실제로 되는 TubeDeck 기능만 (12-24 사용자: 모드마다 따로, 안 되는 것은 안 보이게)
       const fr = this.fr;
-      if (this.yw && !this.yw.ios) add(`${ic('open')}유튜브 창 앞으로<span class="k">${this.yw.open ? '열려 있음' : '다시 열기'}</span>`, () => { this.closeMenu(); if (this.yw.open) API.send('/api/ywin/front').catch(() => { }); else this.ywOpen(); });
       // 멀티뷰는 TubeDeck 모드 기능 (12-24 사용자) → 여기 없음
       if ((fr || (this.yw && this.yw.ios)) && this.mode === 'main' && this.info && !this.info.live) {
         add(`${ic('loop')}반복 재생<span class="k">${v.loop ? '켜짐' : '꺼짐'}</span>`, () => { v.loop = !v.loop; this.openMenu('root'); });
@@ -1880,7 +1856,7 @@ class Player {
   statsLines() {
     if (this.fr) {
       const f = this.fr, t = this.v.currentTime || 0;
-      return ['재생 방식      유튜브 공식 플레이어 (브라우저 모드 · Brave)', '화질           ' + (f.quality() || '?') + ' (유튜브가 정함)', '위치           ' + fmtTime(t) + ' / ' + fmtTime(this.duration() || 0), '받아 둔 앞부분 ' + f.bufferedAhead().toFixed(1) + '초', '광고           Brave 광고 차단'];
+      return ['재생 방식      유튜브 공식 플레이어 (브라우저 모드)', '화질           ' + (f.quality() || '?') + ' (유튜브가 정함)', '위치           ' + fmtTime(t) + ' / ' + fmtTime(this.duration() || 0), '받아 둔 앞부분 ' + f.bufferedAhead().toFixed(1) + '초', '광고           Brave 광고 차단'];
     }
     const v = this.v, q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
     const c = this.cur || {}, e = this.eng, i = this.info || {};
