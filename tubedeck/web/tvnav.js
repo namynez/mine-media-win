@@ -62,7 +62,7 @@
 
   // ---- 고를 수 있는 것 ----
   const NATIVE = 'a[href],button,input,select,textarea,summary,[tabindex]:not([tabindex="-1"]),[role=button],[onclick],label.sw,label[for]';
-  const EXTRA = '.pl'; // TubeDeck 영상 화면 (확인 = 재생/멈춤)
+  const EXTRA = '.pl,.prog2'; // TubeDeck 영상 화면 (확인 = 재생/멈춤), 진행 막대 (←/→ 위치)
   const WAKE = '.pl,#dock'; // 손을 대야 조작 버튼이 나오는 곳: 숨어 있어도 고를 수 있게 하고, 고르면 보이게
   const TEXT = (el) => el && (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|range|reset|file|color)$/.test(el.type)));
   const vw = () => innerWidth, vh = () => innerHeight;
@@ -342,6 +342,7 @@
   const snapshot = () => new Set(candidates(document.body).map(keyOf));
   function press(el) {
     const before = snapshot();
+    if (el._tvKey) { el._tvKey('ok'); afterAct(el, before); return; }
     if (el.matches('.pl')) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }));
     else if (el.tagName === 'LABEL') { const i = el.querySelector('input') || (el.htmlFor && document.getElementById(el.htmlFor)); clickAt(i || el); }
     else clickAt(el);
@@ -382,6 +383,7 @@
         else if (a.tagName === 'TEXTAREA' && a.value && ((dir === 'up' && a.selectionStart > 0) || (dir === 'down' && a.selectionEnd < a.value.length))) return;
       }
       if (a && a.tagName === 'INPUT' && a.type === 'range' && a === cur && (dir === 'left' || dir === 'right')) return; // 막대: 값 바꾸기
+      if (cur && cur._tvKey && cur.isConnected && (dir === 'left' || dir === 'right')) { e.preventDefault(); e.stopImmediatePropagation(); try { cur._tvKey(dir, e.repeat); } catch (x) { } return; } // 진행 막대: 위치 옮기기
       const fs = fsEl();
       if (fs && cur && fs.contains(cur)) { // 조작 막대가 숨었으면 버튼 고른 것도 풀기 (←/→ 다시 앞뒤 이동)
         const pl = fs.matches('.pl') ? fs : fs.querySelector('.pl');

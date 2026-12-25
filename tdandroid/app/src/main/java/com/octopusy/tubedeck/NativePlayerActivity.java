@@ -136,6 +136,23 @@ public class NativePlayerActivity extends Activity {
                     view.showController(); return true;
             }
         }
+        // 진행 막대를 골랐을 때 ←/→: 직접 앞뒤로 (누르고 있으면 점점 크게)
+        int kc = e.getKeyCode();
+        if (player != null && view.isControllerFullyVisible() && (kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            View f = view.findFocus();
+            if (f != null && f.getId() == androidx.media3.ui.R.id.exo_progress) {
+                if (e.getAction() == KeyEvent.ACTION_DOWN && (!live || player.isCurrentMediaItemSeekable())) {
+                    long d = player.getDuration(), p = player.getCurrentPosition();
+                    int rep = e.getRepeatCount();
+                    long step = Math.max(10000, d > 0 ? d / 200 : 0) * (rep > 20 ? 6 : rep > 8 ? 3 : 1);
+                    long t = p + (kc == KeyEvent.KEYCODE_DPAD_LEFT ? -step : step);
+                    if (d > 0) t = Math.min(t, d - 1000);
+                    player.seekTo(Math.max(0, t));
+                    view.showController();
+                }
+                return true;
+            }
+        }
         if (e.getKeyCode() != KeyEvent.KEYCODE_BACK && view.dispatchKeyEvent(e)) return true; // 조작 막대 안의 이동·재생 키
         return super.dispatchKeyEvent(e);
     }

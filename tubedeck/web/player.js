@@ -1087,6 +1087,22 @@ class Player {
       mv(e);
     });
     pg.addEventListener('click', e => e.stopPropagation());
+    // TV 리모컨: 막대를 고르면 ←/→ 로 위치 옮기기 (누르고 있으면 점점 크게), 손을 떼고 잠시 뒤 또는 확인에 이동
+    let tvT = null, tvAt = null, tvN = 0;
+    const tvGo = () => { clearTimeout(tvT); tvT = null; if (tvAt == null) return; const t = tvAt; tvAt = null; tvN = 0; pg.classList.remove('drag'); this.dragging = false; hideTip(); this.seek(t); };
+    pg._tvKey = (k, rep) => {
+      if (k === 'ok') { if (tvAt != null) tvGo(); else if (this.v.paused) this.v.play(); else this.v.pause(); return; }
+      const L = this.liveSpan(); if (L && !L.dvr) return;
+      const d = this.v.duration; if (!isFinite(d) || d <= 0) return;
+      if (tvAt == null) { tvAt = this.v.currentTime; tvN = 0; }
+      tvN = rep ? tvN + 1 : 0;
+      const step = Math.max(10, d / 200) * (tvN > 20 ? 6 : tvN > 8 ? 3 : 1);
+      tvAt = Math.max(0, Math.min(d - 1, tvAt + (k === 'left' ? -step : step)));
+      this.dragging = true; pg.classList.add('drag'); showTip(this.frac(tvAt)); this.drawPlayed(this.frac(tvAt));
+      this.el.dispatchEvent(new MouseEvent('mousemove', { bubbles: true })); // 조작 막대 숨지 않게
+      clearTimeout(tvT); tvT = setTimeout(tvGo, 700);
+    };
+    pg._tvLeave = () => tvGo();
 
     // 휠로 볼륨 (멀티뷰 칸은 제외)
     if (this.mode === 'main') el.addEventListener('wheel', (e) => {

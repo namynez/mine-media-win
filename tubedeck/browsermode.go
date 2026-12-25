@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sync"
 	"time"
 )
@@ -34,8 +33,9 @@ func braveExe() string {
 	return ""
 }
 
-// 브라우저 모드를 쓸 수 있는 곳: PC 는 Brave 가 깔려 있을 때, 아이폰은 앱이 광고 차단 규칙을 가짐 (안드로이드는 아직)
-func bmCapable() bool { return braveExe() != "" || runtime.GOOS == "ios" }
+// 브라우저 모드를 쓸 수 있는 곳: PC 는 Brave 가 깔려 있을 때, 폰(아이폰·안드로이드)은 앱이 광고를 막음
+// (안드로이드 TV 는 화면 쪽에서 TDAndroid.bmOK() 가 거짓이라 숨김)
+func bmCapable() bool { return braveExe() != "" || onAndroid }
 
 // 지금 브라우저 모드인가 (설정 + Brave 가 있음)
 func browserModeOn() bool {
