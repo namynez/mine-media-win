@@ -1,0 +1,213 @@
+package com.octopusy.tubedeck;
+
+import android.annotation.SuppressLint;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Handler;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 퍼가기가 막힌 영상 (브라우저 모드, 아이폰 YwOverlay 와 같은 일): m.youtube.com 영상 페이지를 TubeDeck 플레이어 자리에 얹고
+ * 영상만 보이게 (web/ywpage.js: 유튜브 조작은 숨기고 TubeDeck 모양 조작, 터치는 이 조작이 다 받음).
+ * 웹 화면 → TDAndroid.yw(['open',id,t] · ['pos',x,y,w,h,vis,top,vh,vw] · ['close'] · ['play'] · ['pause'] · ['seek',t] · ['vol',v,m] · ['rate',r] · ['full',on])
+ * 유튜브 화면 → TDYw.post(상태 JSON 또는 {cmd}) → 웹 화면의 __ywState / __ywCmd
+ */
+final class YwOverlay {
+    private final MainActivity act;
+    private final FrameLayout root;
+    private final WebView host;
+    private final Handler ui;
+    private final FrameLayout clip;
+    private WebView web;
+    private String id = "";
+    private boolean ready;
+    private final List<String> pending = new ArrayList<>();
+    private String pageJS; // web/ywpage.js (엔진에서 한 번)
+
+    YwOverlay(MainActivity act, FrameLayout root, WebView host, Handler ui) {
+        this.act = act; this.root = root; this.host = host; this.ui = ui;
+        clip = new FrameLayout(act);
+        clip.setBackgroundColor(Color.BLACK);
+        clip.setClipChildren(true);
+        clip.setVisibility(View.INVISIBLE);
+        root.addView(clip, new FrameLayout.LayoutParams(1, 1));
+    }
+
+    void handle(String json) {
+        try {
+            JSONArray a = new JSONArray(json);
+            String cmd = a.optString(0);
+            switch (cmd) {
+                case "open": open(a.optString(1), a.optInt(2)); break;
+                case "close": close(); break;
+                case "pos": place(a); break;
+                case "play": run("play", null); break;
+                case "pause": run("pause", null); break;
+                case "seek": run("seek", String.valueOf(a.optDouble(1))); break;
+                case "rate": run("rate", String.valueOf(a.optDouble(1))); break;
+                case "vol": run("vol", "[" + a.optDouble(1) + "," + a.optBoolean(2) + "]"); break;
+                case "full": run("full", a.optBoolean(1) ? "true" : "false"); break;
+            }
+        } catch (Exception ignored) { }
+    }
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    private WebView make() {
+        WebView w = new WebView(act);
+        w.setBackgroundColor(Color.BLACK);
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setSupportZoom(false);
+        w.setVerticalScrollBarEnabled(false);
+        w.setHorizontalScrollBarEnabled(false);
+        w.addJavascriptInterface(new Bridge(), "TDYw");
+        // 유튜브 화면이 앱에 알리는 길: 아이폰과 같은 이름(webkit.messageHandlers.yw)으로
+        String shim = "if(!window.webkit||!window.webkit.messageHandlers||!window.webkit.messageHandlers.yw){window.webkit={messageHandlers:{yw:{postMessage:function(o){try{TDYw.post(JSON.stringify(o))}catch(e){}}}}};}";
+        String js = shim + "\n;\n" + (pageJS == null ? "" : pageJS);
+        if (AdBlock.supported()) AdBlock.attach(w, js);
+        w.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return AdBlock.intercept(r.getUrl().toString()); }
+
+            @Override
+            public void onPageStarted(WebView v, String url, android.graphics.Bitmap f) {
+                if (!AdBlock.supported()) v.evaluateJavascript(js, null); // 시작 스크립트를 못 쓰는 오래된 WebView: 최선으로
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                String h = u.getHost() == null ? "" : u.getHost();
+                if (h.endsWith("youtube.com") || h.endsWith("google.com") || h.endsWith("gstatic.com") || h.endsWith("googlevideo.com")) return false;
+                try { act.startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+                return true;
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+                clip.removeView(v);
+                v.destroy();
+                if (web == v) { web = null; String old = id; id = ""; if (!old.isEmpty()) ui.post(() -> open(old, 0)); }
+                return true;
+            }
+        });
+        clip.addView(w, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return w;
+    }
+
+    private void open(String vid, int t) {
+        if (vid == null || vid.length() != 11) return;
+        if (pageJS == null) { // 처음 한 번: 엔진에서 조작 스크립트·광고 차단 규칙
+            new Thread(() -> {
+                String p = "";
+                try { p = fetch("ywpage.js"); } catch (Exception ignored) { }
+                AdBlock.load();
+                final String pp = p;
+                ui.post(() -> { pageJS = pp; open(vid, t); });
+            }, "yw-open").start();
+            return;
+        }
+        if (web == null) web = make();
+        if (vid.equals(id) && web.getUrl() != null) return;
+        id = vid;
+        ready = false;
+        pending.clear();
+        web.loadUrl("https://m.youtube.com/watch?v=" + vid + (t > 3 ? "&t=" + t + "s" : ""));
+    }
+
+    private static String fetch(String path) throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(MainActivity.BASE + path).openConnection();
+        c.setConnectTimeout(3000);
+        c.setReadTimeout(5000);
+        try (java.io.InputStream in = c.getInputStream()) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[16384];
+            int n;
+            while ((n = in.read(b)) > 0) o.write(b, 0, n);
+            return o.toString("UTF-8");
+        } finally { c.disconnect(); }
+    }
+
+    void close() {
+        id = "";
+        ready = false;
+        pending.clear();
+        clip.setVisibility(View.INVISIBLE);
+        if (web != null) {
+            WebView w = web;
+            web = null;
+            clip.removeView(w);
+            w.stopLoading();
+            w.loadUrl("about:blank");
+            w.destroy(); // 소리가 남지 않게 버림 (다음에 새로)
+        }
+    }
+
+    // 웹 화면의 CSS 자리 → 화면 픽셀 (TvInline 과 같은 계산), 위쪽 고정 막대 밑으로 잘라 냄
+    private void place(JSONArray a) {
+        double x = a.optDouble(1), y = a.optDouble(2), w = a.optDouble(3), h = a.optDouble(4);
+        boolean vis = a.optBoolean(5);
+        double top = a.optDouble(6, 0), vh = a.optDouble(7, 0), vw = a.optDouble(8, 0);
+        if (vw <= 0) vw = host.getWidth() / act.getResources().getDisplayMetrics().density;
+        float sc = host.getWidth() / (float) Math.max(1, vw);
+        double y0 = Math.max(y, top), y1 = Math.min(y + h, vh > 0 ? vh : host.getHeight() / sc);
+        if (!vis || y1 - y0 < 20 || w < 20 || web == null) { clip.setVisibility(View.INVISIBLE); return; }
+        int ox = host.getLeft() - root.getPaddingLeft(), oy = host.getTop() - root.getPaddingTop();
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) clip.getLayoutParams();
+        int L = ox + Math.round((float) x * sc), T = oy + Math.round((float) y0 * sc);
+        int W = Math.max(1, Math.round((float) w * sc)), H = Math.max(1, Math.round((float) (y1 - y0) * sc));
+        if (lp.leftMargin != L || lp.topMargin != T || lp.width != W || lp.height != H) {
+            lp.leftMargin = L; lp.topMargin = T; lp.width = W; lp.height = H;
+            clip.setLayoutParams(lp);
+        }
+        FrameLayout.LayoutParams wl = (FrameLayout.LayoutParams) web.getLayoutParams();
+        int WH = Math.max(1, Math.round((float) h * sc));
+        if (wl.width != W || wl.height != WH) { wl.width = W; wl.height = WH; web.setLayoutParams(wl); }
+        web.setTranslationY(Math.round((float) (y - y0) * sc));
+        clip.setVisibility(View.VISIBLE);
+        clip.bringToFront();
+    }
+
+    private void run(String c, String arg) {
+        String js = "window.__yw&&__yw.cmd('" + c + "'" + (arg == null ? "" : "," + arg) + ")";
+        if (web == null || !ready) { pending.add(js); return; }
+        web.evaluateJavascript(js, null);
+    }
+
+    private void state(String json) {
+        try {
+            JSONObject o = new JSONObject(json);
+            String c = o.optString("cmd", "");
+            if (c.equals("kick")) { if (web != null) web.evaluateJavascript("window.__yw&&__yw.cmd('kick')", null); return; }
+            if (c.equals("fs") || c.equals("x") || c.equals("rot")) { host.evaluateJavascript("window.__ywCmd&&window.__ywCmd('" + c + "')", null); return; }
+            if (o.optBoolean("ok") && !ready && web != null) {
+                ready = true;
+                for (String p : pending) web.evaluateJavascript(p, null);
+                pending.clear();
+            }
+            // 유튜브 화면이 보낸 글은 다시 만든 JSON 으로만 넘김 (그대로 넣으면 웹 화면에서 코드가 될 수 있음)
+            host.evaluateJavascript("window.__ywState&&window.__ywState(" + o.toString() + ")", null);
+        } catch (Exception ignored) { }
+    }
+
+    final class Bridge {
+        @JavascriptInterface public void post(String json) { ui.post(() -> state(json)); }
+    }
+}

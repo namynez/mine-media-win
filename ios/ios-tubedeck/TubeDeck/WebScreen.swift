@@ -10,17 +10,12 @@ struct WebScreen: UIViewRepresentable {
 }
 
 /// 웹 화면과 앱 사이. 웹 화면은 안드로이드 앱과 같은 이름(window.TDAndroid)으로 앱 기능을 부름 → 여기서 iOS 방식으로
-/// 흔들면 기록 보내기
-final class TDWebView: WKWebView {
-    var onShake: (() -> Void)?
-    override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
-        if motion == .motionShake { onShake?() } else { super.motionEnded(motion, with: event) }
-    }
-}
+final class TDWebView: WKWebView {}
 
 final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     let web: TDWebView
     private var navObs: [NSKeyValueObservation] = []
+    private var yw: YwOverlay?   // 퍼가기가 막힌 영상의 유튜브 화면 (브라우저 모드)
 
     // 안드로이드 앱의 TDAndroid 와 같은 모양. 아이폰에서 아직 없는 기능(방송사 로그인·음성 검색·QR)은 넣지 않음 → 화면이 알아서 안내
     private static let bridgeJS = """
@@ -66,9 +61,12 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         if #available(iOS 16.4, *) { cfg.preferences.isElementFullscreenEnabled = true } // 멀티뷰 전체보기 (요소 전체 화면) // 설정·기록은 앱 안에만 (localStorage)
         let ucc = WKUserContentController()
         ucc.addUserScript(WKUserScript(source: WebController.bridgeJS, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        AdBlock.install(ucc) // 브라우저 모드: 공식 플레이어(유튜브 iframe) 광고 막기
         cfg.userContentController = ucc
         web = TDWebView(frame: .zero, configuration: cfg)
         super.init()
+        yw = YwOverlay(host: web)
+        AdBlockUpdate.refreshIfNeeded() // 광고 차단 규칙: 하루에 한 번 공개 목록에서
         // 화면 이동(#/...)은 페이지 로드가 아니라서, 앞뒤 기록이 바뀔 때마다 위쪽 ← → 를 바로 갱신
         navObs = [web.observe(\.canGoBack) { [weak self] _, _ in self?.updateNav() },
                   web.observe(\.canGoForward) { [weak self] _, _ in self?.updateNav() },
@@ -184,38 +182,6 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: want)) { _ in }
     }
 
-    // 아이폰을 흔들면: 엔진 기록(최근 기록 + 기록 파일)을 파일로 만들어 공유 (문제 확인용)
-    private func askShareLog() {
-        guard let t = top, !(t is UIActivityViewController), !(t is UIAlertController) else { return }
-        let a = UIAlertController(title: "기록 보내기", message: "문제 확인용으로 TubeDeck 기록을 파일로 보낼까요?\n(영상 주소·오류 내용이 들어 있어요. 로그인 정보는 없어요)", preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "취소", style: .cancel))
-        a.addAction(UIAlertAction(title: "보내기", style: .default) { [weak self] _ in self?.shareLog() })
-        t.present(a, animated: true)
-    }
-
-    private func shareLog() {
-        let g = DispatchGroup()
-        var parts = ["", "", ""]
-        for (i, path) in ["api/log", "api/logfile", "api/crash"].enumerated() {
-            g.enter()
-            URLSession.shared.dataTask(with: Engine.base.appendingPathComponent(path)) { d, _, _ in
-                parts[i] = d.flatMap { String(data: $0, encoding: .utf8) } ?? "(없음)"
-                g.leave()
-            }.resume()
-        }
-        g.notify(queue: .main) { [weak self] in
-            guard let self, let t = self.top else { return }
-            let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-            let head = "TubeDeck iOS \(v) · \(UIDevice.current.model) iOS \(UIDevice.current.systemVersion) · \(Date())\n"
-            let text = head + "\n== 최근 기록 ==\n" + parts[0] + "\n\n== 기록 파일 ==\n" + parts[1] + "\n\n== 멈춤 기록 ==\n" + parts[2]
-            let f = FileManager.default.temporaryDirectory.appendingPathComponent("TubeDeck-log.txt")
-            try? text.write(to: f, atomically: true, encoding: .utf8)
-            let vc = UIActivityViewController(activityItems: [f], applicationActivities: nil)
-            vc.popoverPresentationController?.sourceView = self.web
-            vc.popoverPresentationController?.sourceRect = CGRect(x: self.web.bounds.midX, y: self.web.bounds.midY, width: 1, height: 1)
-            t.present(vc, animated: true)
-        }
-    }
 
     // window.TDAndroid → 앱
     func userContentController(_ ucc: WKUserContentController, didReceive msg: WKScriptMessage) {
@@ -224,6 +190,8 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         switch m {
         case "playing":
             UIApplication.shared.isIdleTimerDisabled = (a.first as? Bool) ?? false // 재생 중에는 화면이 꺼지지 않게
+        case "yw": // 퍼가기가 막힌 영상: 유튜브 화면 열기·자리·명령
+            yw?.handle(a)
         case "rotate":
             rotateFull()
         case "full":

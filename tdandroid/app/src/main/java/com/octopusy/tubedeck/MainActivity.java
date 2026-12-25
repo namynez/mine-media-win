@@ -65,6 +65,7 @@ public class MainActivity extends Activity {
     static final int REQ_VOICE = 12;
     static final int REQ_NATIVE = 13; // TV 모드 전체 화면 (ExoPlayer)
     private TvInline tvInline; // TV 모드: 영상 칸 안의 재생기
+    private YwOverlay ywo; // 브라우저 모드: 퍼가기 막힌 영상의 유튜브 화면
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private final BroadcastReceiver finisher = new BroadcastReceiver() {
@@ -163,9 +164,14 @@ public class MainActivity extends Activity {
         if (new Bridge().isTV()) { web.setFocusable(true); web.setFocusableInTouchMode(true); web.requestFocus(); } // TV: 리모컨 키가 화면(WebView)으로 오게
         web.setWebViewClient(new WebViewClient() {
             // 화면을 그리는 WebView 부분이 죽으면(작은 창 전환 중 등) 앱 전체가 끝나지 않게, 새로 만들어 이어서
+            // 브라우저 모드 광고 차단: 광고 주소는 빈 응답 (공식 플레이어 iframe 안 요청도 여기로 옴)
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return AdBlock.intercept(r.getUrl().toString()); }
+
             @Override
             public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
                 String last = v.getUrl();
+                if (ywo != null) { ywo.close(); ywo = null; }
                 appLog("WebView 화면 프로세스 종료 (crash=" + d.didCrash() + ") → 다시 띄움");
                 root.removeView(v);
                 v.destroy();
@@ -282,6 +288,7 @@ public class MainActivity extends Activity {
         clearOnLoad = true; // 기록은 앱 화면이 실제로 열린 뒤에 지움 (먼저 지우면 대기 화면이 기록에 남음)
         web.loadUrl(BASE + pendingHash);
         pendingHash = "";
+        AdBlock.refreshAsync(web); // 브라우저 모드 광고 차단 규칙 (엔진이 매일 공개 목록에서)
         if (pendingXfer != null) { Uri u = pendingXfer; pendingXfer = null; ui.postDelayed(() -> doXfer(u), 2500); }
     }
 
@@ -553,6 +560,16 @@ public class MainActivity extends Activity {
 
     /** 화면(JS)에서 부르는 함수: window.TDAndroid.xxx() */
     class Bridge {
+        // ---- 브라우저 모드 (유튜브 공식 플레이어 + 광고 차단): TV 가 아니고 WebView 가 시작 스크립트를 지원할 때 ----
+        @JavascriptInterface public boolean bmOK() { return !isTV() && AdBlock.supported(); }
+        /** 퍼가기 막힌 영상: 유튜브 화면 (YwOverlay) */
+        @JavascriptInterface public void yw(String json) {
+            ui.post(() -> {
+                if (web == null) return;
+                if (ywo == null) ywo = new YwOverlay(MainActivity.this, root, web, ui);
+                ywo.handle(json);
+            });
+        }
         // ---- TV 모드: 영상 칸 안의 안드로이드 기본 영상 재생기 (TvInline.java, web/tvnative.js) ----
         private TvInline tvi() { if (tvInline == null) tvInline = new TvInline(MainActivity.this, root, web, ui); return tvInline; }
         @JavascriptInterface public void nvLoad(String json) { ui.post(() -> tvi().load(json)); }
