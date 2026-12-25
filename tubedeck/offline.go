@@ -173,7 +173,7 @@ func offlineInfo(id string) *OffItem {
 }
 
 var reOffPct = regexp.MustCompile(`([\d.]+)%`)
-var reOffHlsPath = regexp.MustCompile(`^(master|v|a)\.m3u8$|^[va]/(init\d+\.mp4|\d{5}\.seg)$`)
+var reOffHlsPath = regexp.MustCompile(`^(master|v|a)\.m3u8$|^[va]\.mp4$|^[va]/(init\d+\.mp4|\d{5}\.seg)$`) // [va].mp4: VR 길로 받은 것 (바이트 범위로 읽음)
 
 func offWorker() {
 	for {

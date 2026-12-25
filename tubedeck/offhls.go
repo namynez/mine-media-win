@@ -271,12 +271,37 @@ func offFetchSeg(ctx context.Context, s hlsSeg, dst string) (int64, error) {
 	return 0, last
 }
 
-// 안드로이드: HLS 조각을 받아 보관
+// 폰: HLS 조각을 받아 보관. 빠른 길이 막히면(봇 확인·조각을 주지 않음 등) VR 길로 한 번 더 (offvr.go)
 func offDownloadHLS(id string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	offMu.Lock()
 	offCancel = cancel
 	offMu.Unlock()
+	defer cancel()
+	err := offDownloadFast(ctx, id)
+	var oe *offErr
+	if err == nil || errors.Is(err, context.Canceled) || ctx.Err() != nil || !errors.As(err, &oe) || offNoRetry(oe.s) {
+		return err
+	}
+	logf("오프라인 저장 %s: 빠른 길 실패 (%s) → VR 길로", id, oe.s)
+	if verr := offDownloadVR(ctx, id); verr != nil {
+		if errors.Is(verr, context.Canceled) {
+			return verr
+		}
+		logf("오프라인 저장 %s: VR 길도 실패 (%v)", id, verr)
+		return err // 처음 오류를 보여 줌
+	}
+	return nil
+}
+
+// 다른 길로도 안 되는 것 (회원 전용·실시간)
+func offNoRetry(s string) bool {
+	return strings.Contains(s, "회원 전용") || strings.Contains(s, "실시간")
+}
+
+func offDownloadFast(ctx context.Context, id string) error {
+	cancel := func() {}
+	ctx, cancel = context.WithCancel(ctx)
 	defer cancel()
 
 	ictx, icancel := context.WithTimeout(ctx, 30*time.Second)
