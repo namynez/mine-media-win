@@ -67,6 +67,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         super.init()
         yw = YwOverlay(host: web)
         AdBlockUpdate.refreshIfNeeded() // 광고 차단 규칙: 하루에 한 번 공개 목록에서
+        LoginSync.start() // TubeDeck 로그인을 화면의 유튜브(공식 플레이어·유튜브 화면)에도
         // 화면 이동(#/...)은 페이지 로드가 아니라서, 앞뒤 기록이 바뀔 때마다 위쪽 ← → 를 바로 갱신
         navObs = [web.observe(\.canGoBack) { [weak self] _, _ in self?.updateNav() },
                   web.observe(\.canGoForward) { [weak self] _, _ in self?.updateNav() },

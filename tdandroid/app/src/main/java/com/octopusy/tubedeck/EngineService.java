@@ -367,6 +367,7 @@ public class EngineService extends Service {
             ProcessBuilder pb = new ProcessBuilder(exe.getAbsolutePath());
             Map<String, String> env = pb.environment();
             env.put("TD_ANDROID", "1");
+            env.put("TD_APPKEY", LoginSync.key(ctx)); // 앱 화면에 넣을 로그인 정보를 이 앱만 받게
             try { // 다른 기기로 로그인 넘길 때 보일 이 기기 이름 (설정의 '기기 이름', 없으면 모델명)
                 String dn = android.provider.Settings.Global.getString(ctx.getContentResolver(), "device_name");
                 if (dn == null || dn.trim().isEmpty()) dn = android.os.Build.MODEL;

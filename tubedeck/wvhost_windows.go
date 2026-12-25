@@ -520,6 +520,8 @@ func wvCreate(url, kind string) *wvWin {
 	win.setup(false)
 	c.Init(wvBridgeJS)
 	c.Init(wvAdblockJS())
+	wvApplyCookies(c)
+	wvCookieWatchOnce.Do(func() { go wvCookieWatch() })
 	c.Resize()
 	c.Navigate(url)
 	wSetForeground.Call(hwnd)
@@ -1066,3 +1068,75 @@ func wvIsWnd(h uintptr) bool {
 }
 
 func wvAlive(h uintptr) bool { r, _, _ := wIsWindow.Call(h); return r != 0 }
+
+// ---- 로그인 정보 (12-25 사용자: "넣을 수 있는데 왜 안 했어") ----
+// TubeDeck 에 로그인돼 있고 설정 '로그인 정보 함께 보내기'(기본 켬)가 켜져 있으면 이 창의 유튜브(공식 플레이어·겹친 유튜브 화면)도 같은 계정으로.
+// 이 PC 안에서만 (엔진 → 같은 프로그램 안의 창). 로그아웃·끄기·계정 바꾸기도 따라감.
+
+var (
+	wvCookieWatchOnce sync.Once
+	wvCookieSig       string // 창에 넣은 로그인 (창 스레드에서만)
+	wvCookieDone      bool
+)
+
+// 창 스레드에서만. 창들은 같은 자료 폴더라 쿠키를 함께 씀 → 한 창에만 넣으면 됨
+func wvApplyCookies(c *edge.Chromium) {
+	defer wvRecover("로그인 정보")
+	sig, list := appLoginCookies()
+	if wvCookieDone && sig == wvCookieSig {
+		return
+	}
+	cm, err := c.GetCookieManager()
+	if err != nil || cm == nil {
+		return
+	}
+	if wvCookieSig != "" || sig == "" || !wvCookieDone { // 로그아웃·계정 바꿈·처음: 예전 것을 지우고
+		for _, d := range []string{".youtube.com", "youtube.com", "www.youtube.com", "m.youtube.com", ".google.com", "google.com", "accounts.google.com"} {
+			cm.DeleteCookiesWithDomainAndPath(d, "/")
+		}
+	}
+	n := 0
+	for _, k := range list {
+		ck, err := cm.CreateCookie(k.Name, k.Value, k.Domain, k.Path)
+		if err != nil || ck == nil {
+			continue
+		}
+		ck.PutIsSecure(k.Secure)
+		if k.Secure {
+			ck.PutSameSite(0) // SameSite=None: 공식 플레이어는 TubeDeck 화면 안의 다른 곳(iframe)
+		}
+		ck.PutIsHttpOnly(k.HttpOnly)
+		if k.Expires > 0 {
+			ck.PutExpires(k.Expires)
+		}
+		if cm.AddOrUpdateCookie(ck) == nil {
+			n++
+		}
+		ck.Release()
+	}
+	if sig == "" {
+		logf("PC 창: 유튜브 로그인 정보 없음 (TubeDeck 로그인 안 됨 또는 '로그인 정보 함께 보내기' 꺼짐)")
+	} else {
+		logf("PC 창: 유튜브 로그인 정보 %d개를 창에 넣음", n)
+	}
+	wvCookieSig, wvCookieDone = sig, true
+}
+
+// 로그인·로그아웃·계정 바꾸기·설정 바꾸기를 따라감 (15초마다 비교만, 바뀌었을 때만 넣음)
+func wvCookieWatch() {
+	for {
+		time.Sleep(15 * time.Second)
+		sig, _ := appLoginCookies()
+		wvCall(func() {
+			if sig == wvCookieSig {
+				return
+			}
+			for _, w := range wvWins {
+				if w.kind != "ov" && w.ready() {
+					wvApplyCookies(w.c)
+					return
+				}
+			}
+		})
+	}
+}

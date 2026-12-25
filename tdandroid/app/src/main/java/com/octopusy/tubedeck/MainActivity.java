@@ -289,6 +289,7 @@ public class MainActivity extends Activity {
         web.loadUrl(BASE + pendingHash);
         pendingHash = "";
         AdBlock.refreshAsync(web); // 브라우저 모드 광고 차단 규칙 (엔진이 매일 공개 목록에서)
+        LoginSync.start(web); // TubeDeck 로그인을 화면의 유튜브(공식 플레이어·유튜브 화면)에도
         if (pendingXfer != null) { Uri u = pendingXfer; pendingXfer = null; ui.postDelayed(() -> doXfer(u), 2500); }
     }
 

@@ -24,6 +24,7 @@ var appMux *http.ServeMux
 
 // 폰에서 막는 기능
 var remoteDeny = []string{
+	"/api/applogin", // 앱 화면에 넣을 로그인 정보: 이 기기의 앱만 (열쇠도 따로)
 	"/api/mcp/", // Claude 연결(MCP) 통로는 이 PC 안에서만
 	"/api/ai/",  // AI 도우미(통역·해설)도 이 PC 창에서만
 	"/api/aiavail",
