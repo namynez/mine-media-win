@@ -44,7 +44,7 @@ const YtFrame = (() => {
         this.p = new YT.Player(this.inner, {
           videoId: this.id, width: '100%', height: '100%',
           playerVars: { autoplay: this.wantPlay ? 1 : 0, controls: this.pl.mode === 'main' ? 1 : 0, disablekb: this.pl.mode === 'main' ? 0 : 1, // 쇼츠·칸: TubeDeck 조작만 (유튜브 조작 막대와 겹치지 않게)
-            fs: window.TDiOS ? 0 : 1, // 아이폰: 유튜브 전체 화면은 세로로 작게 → 아래 줄 ⛶ (앱이 가로로)
+            fs: window.TDAndroid ? 0 : 1, // 아이폰: 유튜브 전체 화면은 세로로 작게 → 아래 줄 ⛶ (앱이 가로로)
             rel: 0, iv_load_policy: 3, playsinline: 1, modestbranding: 1, cc_load_policy: 0, start: this.start0, origin: location.origin, enablejsapi: 1, hl: 'ko' },
           events: {
             onReady: () => {
@@ -145,7 +145,10 @@ const YtFrame = (() => {
 
   // ---- 아이폰: 퍼가기가 막힌 영상 → 앱이 이 칸 자리에 끼워 넣은 유튜브 화면(m.youtube.com, 영상만 보이게) ----
   // 앱이 그 화면의 재생 상태를 window.__ywState({ok,t,d,p,e,r}) 로 알려 주면 <video> 처럼 이벤트를 냄 → 이어 보기·다음 영상·구간 반복이 그대로
-  function ywPost(cmd, args) { try { webkit.messageHandlers.td.postMessage({ m: 'yw', a: [cmd].concat(args || []) }); } catch (e) { } }
+  function ywPost(cmd, args) {
+    const a = [cmd].concat(args || []);
+    try { if (window.TDiOS) webkit.messageHandlers.td.postMessage({ m: 'yw', a }); else if (window.TDAndroid && TDAndroid.yw) TDAndroid.yw(JSON.stringify(a)); } catch (e) { }
+  }
   let ywCur = null;
   window.__ywState = (o) => { if (ywCur) ywCur.update(o || {}); };
   class Yw {

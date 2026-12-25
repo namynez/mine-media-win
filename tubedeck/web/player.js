@@ -402,7 +402,7 @@ class Player {
   startYwin(start) {
     this.el.classList.add('ywMode', 'bmode');
     this.cur = { label: '유튜브 화면', compat: true };
-    const ios = !!window.TDiOS;
+    const ios = !!window.TDAndroid; // 폰 앱(아이폰·안드로이드): 앱이 이 칸 자리에 유튜브 화면을 끼워 넣음 (PC 는 따라다니는 Brave 창)
     this.yw = { open: false, seq: this.loadSeq, start: start || 0, last: '', ios };
     const y = this.yw;
     if (ios) { // 재생 상태를 받는 엔진 (이어 보기·다음 영상·TubeDeck 줄)
@@ -419,7 +419,7 @@ class Player {
       const top = this.el.classList.contains('fakeFs') ? 0 : Math.max(0, ...[...document.querySelectorAll('#top, header.top, .topbar')].map(t => t.getBoundingClientRect().bottom).filter(n => n > 0 && n < innerHeight / 2)); // 전체보기는 자르지 않음 (반쯤 가려지던 것)
       const k = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), devicePixelRatio, vis, Math.round(top)].join();
       if (k === y.last) return; y.last = k;
-      if (ios) YtFrame.ywPost('pos', [r.left, r.top, r.width, r.height, vis, top, innerHeight]);
+      if (ios) YtFrame.ywPost('pos', [r.left, r.top, r.width, r.height, vis, top, innerHeight, innerWidth]);
       else API.send('/api/ywin/pos', { x: r.left, y: r.top, w: r.width, h: r.height, dpr: devicePixelRatio, vis }).catch(() => { });
     };
     y.send = send;
@@ -1219,7 +1219,7 @@ class Player {
   toggleFS() {
     // 아이폰: 앱이 가로로 돌려 꽉 채움 (시스템 영상 전체 화면은 TubeDeck 버튼이 안 보여서 쓰지 않음)
     // 아이폰·안드로이드(TV·폰): 앱 화면 안에서 꽉 채움. 안드로이드 재생기는 앱 화면 뒤에 있어서 웹 전체 화면을 쓸 수 없음
-    if (window.TDiOS || (window.TVNav && TVNav.on) || (window.TDAndroid && window.TVNV && TVNV.mode() !== 'off' && this.o.tvn)) return IosFS.toggle(this.el, (fs) => this.fsCb(fs), !!(this.fr || this.yw)); // TV: 앱 화면 안에서 꽉 채움 (안드로이드 웹 전체 화면은 TV 배율과 안 맞음)
+    if (window.TDiOS || (window.TDAndroid && (this.fr || this.yw)) || (window.TVNav && TVNav.on) || (window.TDAndroid && window.TVNV && TVNV.mode() !== 'off' && this.o.tvn)) return IosFS.toggle(this.el, (fs) => this.fsCb(fs), !!(this.fr || this.yw)); // TV: 앱 화면 안에서 꽉 채움 (안드로이드 웹 전체 화면은 TV 배율과 안 맞음)
     if (document.fullscreenElement) document.exitFullscreen();
     else this.el.requestFullscreen().catch(() => { });
   }
@@ -1244,7 +1244,7 @@ class Player {
   }
   async togglePiP() {
     if (this.fr || this.yw) { // 브라우저 모드: 아이폰은 유튜브 화면 안의 스크립트가 작은 창으로 (아이폰이 막으면 영상 위에 [작은 창으로 보기]를 띄움)
-      if (!window.TDiOS) { this.bmOnly('작은 창(PIP)'); return; }
+      if (!window.TDAndroid) { this.bmOnly('작은 창(PIP)'); return; }
       if (this.yw) { YtFrame.ywPost('pip', []); return; }
       const f = this.fr.host.querySelector('iframe'); if (f && f.contentWindow) f.contentWindow.postMessage({ td: 'pip' }, '*');
       return;

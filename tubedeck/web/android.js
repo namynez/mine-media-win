@@ -102,7 +102,7 @@
   // 작은 창 버튼: 바로 다른 앱 위의 작은 창(PIP). 앱 안의 작은 화면은 설정 [다른 화면으로 가도 계속 재생]
   if (typeof Player !== 'undefined') {
     const pipWeb = Player.prototype.togglePiP; // 브라우저 모드(유튜브 플레이어·유튜브 화면)는 그 화면 안에서 작은 창으로 (12-25: 앱 PIP 가 TubeDeck 화면의 영상만 찾아 '볼 수 없습니다' 이던 것)
-    Player.prototype.togglePiP = function () { if (this.fr || this.yw) return pipWeb.call(this); try { TDAndroid.pip(); } catch (e) { this.toastIn('작은 창으로 볼 수 없습니다'); } };
+    Player.prototype.togglePiP = function () { if ((this.fr || this.yw) && window.TDiOS) return pipWeb.call(this); try { TDAndroid.pip(); } catch (e) { this.toastIn('작은 창으로 볼 수 없습니다'); } };
   }
   window.tdPip = (on) => {
     document.documentElement.classList.toggle('pipMode', on);

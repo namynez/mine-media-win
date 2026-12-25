@@ -327,6 +327,8 @@ func main() {
 	registerExtraHandlers(mux)
 	registerOfflineHandlers(mux)
 	registerBrowserMode(mux)
+	registerAdblock(mux)
+	startAdblockUpdater()
 	registerOfflineExport(mux)
 	registerOffClose(mux)
 	registerFSHandlers(mux)

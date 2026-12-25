@@ -46,7 +46,9 @@ let TOOLS = { ready: false };
 // 재생 모드 (12-24 사용자: 두 모드를 섞지 않음 · 앱 전체가 한 모드)
 //   브라우저 모드: 유튜브 공식 플레이어 (PC 는 Brave 창, 아이폰은 앱의 광고 차단 규칙). TubeDeck 모드에서만 되는 기능은 모두 안 보임 (멀티뷰 포함)
 //   TubeDeck 모드: TubeDeck 이 직접 재생 (화질·소리만·녹화·장면·PIP·멀티뷰·오프라인 저장·구간 분석)
-function bmCapable() { return !!(S._bmCap && (navigator.brave || window.TDiOS) && !window.__REMOTE); }
+// 폰 앱: 아이폰 · 안드로이드(새 앱만, TV 는 아님 — TDAndroid.bmOK)
+function phoneBM() { return !!(window.TDiOS || (window.TDAndroid && TDAndroid.bmOK && TDAndroid.bmOK())); }
+function bmCapable() { return !!(S._bmCap && (navigator.brave || phoneBM()) && !window.__REMOTE); }
 function bmActive() { return !!(S._bm && bmCapable()); }
 const TD_ONLY_SIDE = ['deck']; // 오프라인 보관함은 브라우저 모드에서도 (12-25 사용자)
 // 메뉴 항목 중 TubeDeck 모드 전용(td: 1)은 브라우저 모드에서 뺌
@@ -62,7 +64,7 @@ window.__ywCmd = (c) => {
   const p = typeof Watch !== 'undefined' && Watch.player; if (!p) return;
   if (c === 'fs') p.toggleFS();
   else if (c === 'x') { if (typeof IosFS !== 'undefined' && IosFS.el) IosFS.set(null); }
-  else if (c === 'rot') { try { webkit.messageHandlers.td.postMessage({ m: 'rotate', a: [] }); } catch (e) { } setTimeout(() => dispatchEvent(new Event('resize')), 400); }
+  else if (c === 'rot') { try { webkit.messageHandlers.td.postMessage({ m: 'rotate', a: [] }); } catch (e) { } try { if (window.TDAndroid && TDAndroid.fakeRotate) TDAndroid.fakeRotate(); } catch (e) { } setTimeout(() => dispatchEvent(new Event('resize')), 400); }
 };
 function bmSync() { document.documentElement.classList.toggle('bm', bmActive()); }
 // 앱 전체 재생 모드 바꾸기: 보던 영상은 그 자리에서 새 모드로 다시
@@ -1298,7 +1300,7 @@ const Views = {
       ${window.__REMOTE || window.TDAndroid ? '' : `<div class="setRow xferRow"><div class="sl"><b>안드로이드 앱으로 로그인 보내기</b><span>${THIS_DEV}에 로그인한 YouTube 계정과 방송사(MBC·SBS) 로그인을 같은 Wi-Fi의 TubeDeck 안드로이드 앱으로 넘깁니다. 폰 카메라로 QR을 찍으면 돼요.</span></div><button class="btn xferBtn">${ic('phone', 'sm')}QR 보기</button></div>`}
     </div>
     <div class="setCard"><h2>재생</h2>
-      ${window.__REMOTE || (window.TDAndroid && !window.TDiOS) ? '' : window.TDiOS ? `<div class="setRow"><div class="sl"><b>브라우저 모드 (유튜브 플레이어)</b><span>켜면 영상을 유튜브 공식 플레이어로 보고, 광고는 앱이 막아요. 봇 확인에 거의 걸리지 않아요. 멀티뷰·소리만 듣기·화질 고르기·구간 분석 같은 TubeDeck 모드 기능은 끄면(TubeDeck 모드) 보여요.</span></div>${sw('browserMode')}</div>` : `<div class="setRow"><div class="sl"><b>브라우저 모드 (Brave)</b><span>${S._brave ? '켜면 TubeDeck 창을 평소 쓰는 Brave 로 열고, 영상은 유튜브 공식 플레이어로 봐요. 광고는 Brave 가 막고 봇 확인에 거의 걸리지 않아요. 멀티뷰·녹화·장면 저장·소리만 듣기·화질 고르기 같은 TubeDeck 모드 기능은 끄면(TubeDeck 모드) 보여요.' + (S.browserMode && !navigator.brave ? ' <b style="color:#ffb648">지금 창은 Brave 가 아니에요 → [창 다시 열기]</b>' : '') : 'Brave 브라우저가 깔려 있으면 쓸 수 있어요 (brave.com). 지금은 TubeDeck 모드로 재생해요.'}</span></div>${S._brave ? sw('browserMode') + (S.browserMode && !navigator.brave ? '<button class="btn sm bmReopen">창 다시 열기</button>' : '') : ''}</div>`}
+      ${window.__REMOTE || (window.TDAndroid && !phoneBM()) ? '' : phoneBM() ? `<div class="setRow"><div class="sl"><b>브라우저 모드 (유튜브 플레이어)</b><span>켜면 영상을 유튜브 공식 플레이어로 보고, 광고는 앱이 막아요. 봇 확인에 거의 걸리지 않아요. 멀티뷰·소리만 듣기·화질 고르기·구간 분석 같은 TubeDeck 모드 기능은 끄면(TubeDeck 모드) 보여요.</span></div>${sw('browserMode')}</div>` : `<div class="setRow"><div class="sl"><b>브라우저 모드 (Brave)</b><span>${S._brave ? '켜면 TubeDeck 창을 평소 쓰는 Brave 로 열고, 영상은 유튜브 공식 플레이어로 봐요. 광고는 Brave 가 막고 봇 확인에 거의 걸리지 않아요. 멀티뷰·녹화·장면 저장·소리만 듣기·화질 고르기 같은 TubeDeck 모드 기능은 끄면(TubeDeck 모드) 보여요.' + (S.browserMode && !navigator.brave ? ' <b style="color:#ffb648">지금 창은 Brave 가 아니에요 → [창 다시 열기]</b>' : '') : 'Brave 브라우저가 깔려 있으면 쓸 수 있어요 (brave.com). 지금은 TubeDeck 모드로 재생해요.'}</span></div>${S._brave ? sw('browserMode') + (S.browserMode && !navigator.brave ? '<button class="btn sm bmReopen">창 다시 열기</button>' : '') : ''}</div>`}
       <div class="setRow${bo}"><div class="sl"><b>기본 화질</b><span>자동은 창 크기와 화면 배율에 맞춰 고릅니다. 끊기면 자동으로 낮춥니다.</span></div>${sel('quality', qOpts)}</div>
       <div class="setRow${bo}"><div class="sl"><b>코덱 우선순위</b><span>H.264는 가장 가볍고 호환성이 좋습니다. AV1은 같은 화질에서 데이터를 덜 씁니다.</span></div>${sel('codec', [['auto', '자동'], ['avc1', 'H.264 우선 (가벼움)'], ['av01', 'AV1 우선 (고효율)']])}</div>
       <div class="setRow"><div class="sl"><b>다음 영상 자동 재생</b><span>영상이 끝나면 5초 뒤 다음 추천 영상(또는 재생목록 다음 영상)을 재생합니다.</span></div>${sw('autoplay')}</div>
@@ -1382,7 +1384,7 @@ const Views = {
         // 저장(saveSettings)이 끝나기 전에 설정을 다시 읽으면 예전 값으로 돌아가 두 번 눌러야 했음 → 다시 읽지 않고, 화면도 다시 그리지 않음 (번쩍·맨 위로 가던 것)
         setPlayMode(val, true);
         $$('.setRow.bmDep', v).forEach(r => r.classList.toggle('bmOff', val && bmCapable()));
-        if (!window.TDiOS && val !== !!navigator.brave) confirmBox(val ? 'Brave 창으로 다시 열까요?' : '기본 창(Edge)으로 다시 열까요?', val ? '브라우저 모드는 Brave 창에서 써요. 지금 창을 닫고 Brave 로 다시 열어요.' : '브라우저 모드를 껐어요. 지금 창을 닫고 기본 창으로 다시 열어요.', '다시 열기', async () => { await API.send('/api/reopen', {}); setTimeout(() => window.close(), 1500); });
+        if (!window.TDAndroid && val !== !!navigator.brave) confirmBox(val ? 'Brave 창으로 다시 열까요?' : '기본 창(Edge)으로 다시 열까요?', val ? '브라우저 모드는 Brave 창에서 써요. 지금 창을 닫고 Brave 로 다시 열어요.' : '브라우저 모드를 껐어요. 지금 창을 닫고 기본 창으로 다시 열어요.', '다시 열기', async () => { await API.send('/api/reopen', {}); setTimeout(() => window.close(), 1500); });
       }
       if (k === 'notify' && val && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
     });

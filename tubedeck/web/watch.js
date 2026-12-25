@@ -323,7 +323,7 @@ const Watch = {
         // 안드로이드: 공유 버튼은 기기 공유 화면이라, 주소 복사는 여기서 바로
         window.TDAndroid ? { icon: 'link', label: '영상 주소 복사', fn: () => copyText('https://youtu.be/' + w.id) } : null,
         { icon: 'open', label: '유튜브에서 열기', fn: () => window.open(`https://www.youtube.com/watch?v=${w.id}&t=${Math.floor(this.player.v.currentTime)}s`, '_blank') },
-        { td: window.TDiOS ? 0 : 1, icon: 'pip', label: 'PIP 작은 창으로 보기', fn: () => this.player.togglePiP() },
+        { td: window.TDAndroid ? 0 : 1, icon: 'pip', label: 'PIP 작은 창으로 보기', fn: () => this.player.togglePiP() },
         { td: !this.player.fr ? 1 : 0, icon: 'chart', label: '재생 정보', fn: () => this.player.toggleStats() },
         { icon: 'refresh', label: '다시 불러오기', fn: () => this.player.load(this.player.meta, { start: this.player.v.currentTime }) },
         { icon: 'block', label: '이 채널 추천에서 숨기기', fn: () => blockChannel({ channelId: w.channelId, channel: w.channel }) },
