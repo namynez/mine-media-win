@@ -306,6 +306,11 @@ func bringLoginWindowFront(pid int, prof string) bool {
 func bringWindowFront(h uintptr) {
 	const swRestore, swpNoMove, swpNoSize, swpShow = 9, 0x2, 0x1, 0x40
 	hwndTopmost := ^uintptr(0)
+	// 맨 앞으로 올리려고 잠깐 '항상 위'로 했다가, 원래 아니었으면 되돌림 (12-26: TubeDeck 창이 계속 항상 위라 다른 프로그램이 앞으로 못 옴)
+	ex, _, _ := u32.NewProc("GetWindowLongPtrW").Call(h, ^uintptr(19)) // GWL_EXSTYLE (-20)
+	if ex&0x8 == 0 {                                                  // WS_EX_TOPMOST 가 아니었음
+		defer pSetWindowPos.Call(h, ^uintptr(1) /* HWND_NOTOPMOST */, 0, 0, 0, 0, swpNoMove|swpNoSize|0x10 /* NOACTIVATE */)
+	}
 	pShowWindow.Call(h, swRestore)
 	pSetWindowPos.Call(h, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpShow)
 	// 다른 프로그램이 앞에 있을 때도 포커스를 넘겨받도록 입력 스레드를 잠깐 연결

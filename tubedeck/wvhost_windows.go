@@ -143,6 +143,9 @@ type wvWin struct {
 	fsElem, fsApp, fsFake, isFs bool
 	fsStyle                     uintptr
 	fsPlace                     wvPlacement
+	keep                        []any // COM 알림 받이 (GC 가 가져가지 않게)
+	navURL                      string // 시작 스크립트 등록이 끝나면 열 주소
+	scriptsReady                bool
 	hTitle                      *wv2.ICoreWebView2DocumentTitleChangedEventHandler
 	hNew                        *wv2.ICoreWebView2NewWindowRequestedEventHandler
 	hClose                      *wv2.ICoreWebView2WindowCloseRequestedEventHandler
@@ -491,7 +494,15 @@ var wvArgs = []string{
 	"--disable-features=Translate,msSmartScreenProtection",
 }
 
+var wvArgsOnce sync.Once
+
 func wvChromium() *edge.Chromium {
+	wvArgsOnce.Do(func() { // 시험할 때만 (TD_WV2DEBUG=포트): 창 안을 밖에서 살펴보기
+		if p := os.Getenv("TD_WV2DEBUG"); p != "" {
+			wvArgs = append(wvArgs, "--remote-debugging-port="+p)
+			logf("PC 창: 시험용 원격 디버깅 %s", p)
+		}
+	})
 	c := edge.NewChromium()
 	c.DataPath = filepath.Join(appDir, "webview")
 	c.AdditionalBrowserArgs = wvArgs // 모든 창이 같아야 함 (다르면 같은 자료 폴더를 못 씀)
@@ -544,12 +555,11 @@ func wvCreate(url, kind string) *wvWin {
 	}
 	c.SetBackgroundColour(15, 15, 15, 255)
 	win.setup(false)
-	c.Init(wvBridgeJS)
-	c.Init(wvAdblockJS())
 	wvLoginSync(win)
 	wvCookieWatchOnce.Do(func() { go wvCookieWatch() })
 	c.Resize()
-	c.Navigate(url)
+	// 시작 스크립트 등록은 비동기 → 끝난 뒤에 열어야 첫 화면에도 window.TDPC·광고 차단이 들어감 (12-26: 첫 화면이 TubeDeck 모드로 열리던 것)
+	win.addScripts([]string{wvBridgeJS, wvAdblockJS()}, func() { c.Navigate(url) })
 	wSetForeground.Call(hwnd)
 	c.Focus()
 	logf("PC 창: %s %s", kind, url)
@@ -582,8 +592,10 @@ func (w *wvWin) setup(ov bool) {
 			logf("PC 창: 화면 배율 %.2f (넣음 %.2f, %v)", got, want, err)
 		}
 	}
-	for _, f := range wvBlockFilters {
-		c.AddWebResourceRequestedFilter(f, edge.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
+	if os.Getenv("TD_AB") != "off" {
+		for _, f := range wvBlockFilters {
+			c.AddWebResourceRequestedFilter(f, edge.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
+		}
 	}
 	web, err := c.GetController().GetCoreWebView2()
 	if err != nil || web == nil {
@@ -598,6 +610,56 @@ func (w *wvWin) setup(ov bool) {
 	}
 	w.hNew = wv2.NewICoreWebView2NewWindowRequestedEventHandler(&wvNewH{w: w})
 	w.web.AddNewWindowRequested(w.hNew)
+}
+
+// 시작 스크립트를 등록하고, 모두 끝나면(늦어도 3초) then
+type wvScriptH struct {
+	wvCom
+	done func()
+}
+
+func (h *wvScriptH) AddScriptToExecuteOnDocumentCreatedCompleted(code uintptr, id string) uintptr {
+	defer wvRecover("시작 스크립트")
+	if int32(code) < 0 {
+		logf("PC 창: 시작 스크립트 등록 실패 %08x", uint32(code))
+	}
+	if d := h.done; d != nil {
+		h.done = nil
+		d()
+	}
+	return 0
+}
+
+func (w *wvWin) addScripts(list []string, then func()) {
+	left := len(list)
+	fired := false
+	fire := func() {
+		if fired || !w.ready() {
+			return
+		}
+		fired = true
+		w.scriptsReady = true
+		then()
+	}
+	for _, js := range list {
+		h := &wvScriptH{}
+		com := wv2.NewICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler(h)
+		w.keep = append(w.keep, h, com)
+		h.done = func() {
+			left--
+			if left <= 0 {
+				fire()
+			}
+		}
+		if err := w.web.AddScriptToExecuteOnDocumentCreated(js, com); err != nil {
+			logf("PC 창: 시작 스크립트 등록 오류 %v", err)
+			h.done()
+		}
+	}
+	go func() { // 답이 안 와도 3초 뒤엔 열기
+		time.Sleep(3 * time.Second)
+		wvCall(fire)
+	}()
 }
 
 func (w *wvWin) topHwnd() uintptr {
@@ -791,6 +853,8 @@ func (w *wvWin) applyFs() {
 
 // ---- 광고 차단 ----
 
+const wvAppReferer = "https://com.octopusy.tubedeck/" // 안드로이드 앱 ID 와 같음
+
 var wvBlockFilters = []string{"*doubleclick.net*", "*googlesyndication.com*", "*googleadservices.com*", "*google.com/pagead*", "*youtube.com*", "*youtube-nocookie.com*", "*googlevideo.com*"}
 
 var (
@@ -830,6 +894,15 @@ func wvBlock(c *edge.Chromium, r *edge.ICoreWebView2WebResourceRequest, a *edge.
 	if err != nil || !(strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://")) {
 		return
 	}
+	// 공식 플레이어(embed): 유튜브는 '앱 속 화면'의 플레이어에 앱을 알리는 주소(https://앱 ID)를 Referer 로 요구함 —
+	// TubeDeck 화면 주소(http://127.0.0.1:37861)를 그대로 보내면 모든 영상이 '이 동영상은 볼 수 없습니다'(12-26 확인).
+	// 채널이 퍼가기를 막은 영상은 이래도 막힘 (그런 영상은 겹친 유튜브 화면으로)
+	if strings.Contains(u, "youtube.com/embed/") || strings.Contains(u, "youtube-nocookie.com/embed/") {
+		if h, err := r.GetHeaders(); err == nil && h != nil {
+			h.SetHeader("Referer", wvAppReferer)
+			wvRel(unsafe.Pointer(h))
+		}
+	}
 	for _, m := range wvBlockList() {
 		if m.MatchString(u) {
 			if env := c.Environment(); env != nil {
@@ -845,9 +918,13 @@ func wvBlock(c *edge.Chromium, r *edge.ICoreWebView2WebResourceRequest, a *edge.
 
 // 유튜브 화면(모든 프레임)에 넣는 시작 스크립트: 앱 안 기본 + 엔진이 받아 바꿔 둔 규칙
 func wvAdblockJS() string {
+	mode := os.Getenv("TD_AB") // 시험용: off(아무것도) · base(앱 안 기본만)
+	if mode == "off" {
+		return "0"
+	}
 	base, _ := webFS.ReadFile("web/adblock-base.js")
 	s := string(base)
-	if r := abLoad(); r != nil && r.Script != "" {
+	if r := abLoad(); r != nil && r.Script != "" && mode != "base" {
 		s += "\n;(function(){if(!/(^|\\.)youtube(-nocookie)?\\.com$/.test(location.hostname))return;\n" + r.Script + "\n})();"
 	}
 	return s
@@ -921,7 +998,10 @@ func (o *wvOverlay) open(id string, t int) {
 	if t > 3 {
 		u += "&t=" + strconv.Itoa(t) + "s"
 	}
-	o.win.c.Navigate(u)
+	o.win.navURL = u
+	if o.win.scriptsReady {
+		o.win.c.Navigate(u)
+	}
 }
 
 func (o *wvOverlay) make() bool {
@@ -949,9 +1029,14 @@ func (o *wvOverlay) make() bool {
 	page, _ := webFS.ReadFile("web/ywpage.js")
 	// 유튜브 화면이 앱에 알리는 길: 아이폰과 같은 이름(webkit.messageHandlers.yw)으로
 	shim := `if(!window.webkit||!window.webkit.messageHandlers||!window.webkit.messageHandlers.yw){window.webkit={messageHandlers:{yw:{postMessage:function(o){try{window.chrome.webview.postMessage(JSON.stringify(o))}catch(e){}}}}};}`
-	c.Init("(function(){if(window.top!==window||!/(^|\\.)youtube\\.com$/.test(location.hostname))return;" + shim + "\n" + string(page) + "\n})();")
-	c.Init(wvAdblockJS())
 	o.win = w
+	// WebView2 의 시작 스크립트는 문서 뼈대(documentElement)가 생기기 전에 돌 수 있음 → 생기면 ywpage 실행 (12-26: 조작이 안 붙어 재생이 안 되던 것)
+	run := "var run=function(){\n" + string(page) + "\n};if(document.documentElement)run();else new MutationObserver(function(m,o){if(document.documentElement){o.disconnect();run();}}).observe(document,{childList:true});"
+	w.addScripts([]string{"(function(){if(window.top!==window||!/(^|\\.)youtube\\.com$/.test(location.hostname))return;" + shim + "\n" + run + "\n})();", wvAdblockJS()}, func() {
+		if w.navURL != "" {
+			w.c.Navigate(w.navURL)
+		}
+	})
 	return true
 }
 
@@ -997,6 +1082,9 @@ func (o *wvOverlay) place(a []any) {
 	off, full := int32((y-y0)*sc-0.5), int32(h*sc+0.5)
 	wSetWindowPos.Call(o.win.hwnd, 0 /* HWND_TOP */, uintptr(L), uintptr(T), uintptr(W), uintptr(H), swpNoActivate|swpShowWindow)
 	o.win.c.ResizeWithBounds(&edge.Rect{Left: 0, Top: off, Right: W, Bottom: off + full})
+	if !o.shown {
+		o.win.c.Show() // 숨긴 창으로 만들어서 WebView2 가 '안 보임'으로 알고 영상을 멈춰 둠 (12-26: 퍼가기 막힌 영상이 안 나오던 것) — 잠깐 가릴 때는 창만 숨김
+	}
 	o.shown = true
 }
 

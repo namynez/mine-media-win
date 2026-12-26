@@ -2,6 +2,10 @@
 // 앱에 알리는 길: webkit.messageHandlers.yw (안드로이드는 앱이 같은 이름으로 이어 줌)
 (function () {
   if (window.__yw) return;
+  // 유튜브 화면은 Trusted Types 를 요구해 innerHTML 에 글을 그대로 넣으면 막힘(크롬 계열: PC 창·안드로이드) → 이 조작 전용 정책으로 (12-26: 조작이 안 생겨 재생·상태 알림이 멈추던 것)
+  var TT = null;
+  try { if (window.trustedTypes && trustedTypes.createPolicy) TT = trustedTypes.createPolicy('tdyw', { createHTML: function (x) { return x; } }); } catch (e) { }
+  function H(x) { return TT ? TT.createHTML(x) : x; }
   // 유튜브 화면이 스스로 전체 화면을 켜지 못하게 (폰을 돌리면 자동으로 켬) — 전체보기는 TubeDeck 이 앱을 돌려서
   try {
     var noFs = function () { return Promise.resolve(); };
@@ -105,11 +109,11 @@
     if (!document.documentElement) return;
     var st = document.createElement('style'); st.textContent = ucss; document.documentElement.appendChild(st);
     ui = document.createElement('div'); ui.id = '__ywui';
-    ui.innerHTML = '<div class="k"><div class="top"><button data-a="x">' + I.x + '</button></div>'
+    ui.innerHTML = H('<div class="k"><div class="top"><button data-a="x">' + I.x + '</button></div>'
       + '<div class="mid"><button data-a="b10">' + I.back + '</button><button data-a="pp" class="pp">' + I.play + '</button><button data-a="f10">' + I.fwd + '</button></div>'
       + '<div class="rail" data-a="rail"><i><b></b><u></u></i></div>'
       + '<div class="bot"><button data-a="snd" class="snd">' + I.snd + '</button><span class="tm">0:00 / 0:00</span><span class="sp"></span><button data-a="gear">' + I.gear + '</button></div>'
-      + '<div class="menu"></div></div><div class="fb"></div>';
+      + '<div class="menu"></div></div><div class="fb"></div>');
     document.documentElement.appendChild(ui);
     show(true);
   }
@@ -131,7 +135,7 @@
       h += '<div data-p="q">화질<span>' + (QN[c2] || c2 || '자동') + '</span></div>';
       h += '<div data-c="1">자막<span>켜기/끄기</span></div>';
     }
-    var m = q('.menu'); m.innerHTML = h; m.classList.add('on'); show(true);
+    var m = q('.menu'); m.innerHTML = H(h); m.classList.add('on'); show(true);
   }
   function menuPick(d) {
     var p = mp();
@@ -243,8 +247,8 @@
     var d = dur(), f = drag != null ? drag : (d ? cur() / d : 0);
     q('.rail b').style.width = (f * 100) + '%'; q('.rail u').style.left = (f * 100) + '%';
     q('.tm').textContent = fmt(d * f) + ' / ' + fmt(d);
-    q('.pp').innerHTML = paused() ? I.play : I.pause;
-    q('.snd').innerHTML = muted() ? I.mute : I.snd;
+    q('.pp').innerHTML = H(paused() ? I.play : I.pause);
+    q('.snd').innerHTML = H(muted() ? I.mute : I.snd);
   }
   var last = '', sized = 0, endSent = false, lastKick = 0;
   setInterval(function () {
