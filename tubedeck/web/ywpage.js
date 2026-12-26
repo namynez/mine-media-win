@@ -34,8 +34,9 @@
     + '.player-controls-container,.player-controls-content,.player-controls-background,.player-controls-top,.player-controls-middle,.player-controls-bottom,ytm-custom-control,.ytm-autonav-bar,.ytp-chrome-bottom,.ytp-chrome-top,.ytp-gradient-bottom,.ytp-gradient-top,.ytp-large-play-button,.ytp-pause-overlay,.ytp-ce-element,.ytp-endscreen-content,.ytp-cued-thumbnail-overlay,.ytp-autonav-endscreen,.ytp-autonav-endscreen-countdown-overlay,.ytm-autonav-endscreen,ytm-autonav-endscreen-renderer,.ytp-upnext,.ytmClippableProgressBar,.ytProgressBarLineHost,.fullscreen-icon,.ytp-fullscreen-button,[class*="unmute"],[class*="Unmute"],[class*="muted-autoplay"],[class*="MutedAutoplay"]{display:none!important}');
   function addCss() {
     if (document.getElementById('__ywcss')) return;
+    var r = document.head || document.documentElement; if (!r) return; // 시작 스크립트 때는 아직 없을 수 있음 → 0.25초마다 다시 (아래 setInterval)
     var st = document.createElement('style'); st.id = '__ywcss'; st.textContent = css;
-    (document.head || document.documentElement).appendChild(st);
+    r.appendChild(st);
   }
   addCss();
   document.addEventListener('DOMContentLoaded', addCss);
