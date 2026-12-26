@@ -815,6 +815,7 @@ func (w *wvWin) applyFs() {
 	if want == w.isFs || w.kind == "ov" {
 		return
 	}
+	logf("PC 창: 전체 화면 %v (영상 요소 %v · F11 %v · 화면 꽉 채우기 %v)", want, w.fsElem, w.fsApp, w.fsFake)
 	h := w.hwnd
 	if want {
 		st, _, _ := wGetWindowLongPtr.Call(h, ^uintptr(15)) // GWL_STYLE (-16)

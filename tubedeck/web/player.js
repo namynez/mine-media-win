@@ -1240,6 +1240,7 @@ class Player {
   }
   fsCb(fs) { if (this.yw && this.yw.ios) YtFrame.ywPost('full', [!!fs]); this.fsOn = fs; this.el.classList.toggle('fs', fs); this.setIcon('.b-fs', fs ? 'fullscreenExit' : 'fullscreen'); if (fs) this.ui(); if (window.TVNV && TVNV.mode() === 'fs') this.tvnSwitch(); }
   toggleFS() {
+    if (window.TDPC) API.send('/api/log', '전체 화면 단추: ' + (document.fullscreenElement ? '끄기' : '켜기') + ' · ' + (this.fr ? '공식 플레이어' : this.yw ? '유튜브 화면' : 'TubeDeck') + (IosFS.el ? ' · 꽉 채우기 중' : '')).catch(() => { });
     // 아이폰: 앱이 가로로 돌려 꽉 채움 (시스템 영상 전체 화면은 TubeDeck 버튼이 안 보여서 쓰지 않음)
     // 아이폰·안드로이드(TV·폰): 앱 화면 안에서 꽉 채움. 안드로이드 재생기는 앱 화면 뒤에 있어서 웹 전체 화면을 쓸 수 없음
     if (window.TDiOS || (window.TDAndroid && (this.fr || this.yw)) || (window.TDPC && this.yw) || (window.TVNav && TVNav.on) || (window.TDAndroid && window.TVNV && TVNV.mode() !== 'off' && this.o.tvn)) return IosFS.toggle(this.el, (fs) => this.fsCb(fs), !!(this.fr || this.yw)); // TV: 앱 화면 안에서 꽉 채움 (안드로이드 웹 전체 화면은 TV 배율과 안 맞음)

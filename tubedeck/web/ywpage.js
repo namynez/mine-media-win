@@ -242,6 +242,16 @@
     mClickT = setTimeout(function () { mLast = null; if (paused()) { if (ended() || endSent) { doSeek(0); endSent = false; } doPlay(); } else doPause(); paint(); show(); }, 300);
   }, { capture: true });
   window.addEventListener('wheel', function (e) { if (mine(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, passive: false });
+  // PC 창: 마우스가 화면 밖으로 나가면 바로 숨김(재생 중·메뉴 없을 때, TubeDeck 모드와 같게), 화면 밖을 누르면(이 화면이 초점을 잃음) 메뉴 닫기 (12-26 사용자)
+  document.addEventListener('mouseleave', function () {
+    if (!ui || mDrag || drag != null) return;
+    if (!paused() && !menuOpen()) { clearTimeout(hideT); ui.classList.remove('on'); }
+  });
+  window.addEventListener('blur', function () {
+    if (!ui) return;
+    var m = menuOpen(); if (m) m.classList.remove('on');
+    if (!paused()) { clearTimeout(hideT); hideT = setTimeout(function () { if (!drag && !menuOpen() && !paused()) ui.classList.remove('on'); }, 600); }
+  });
   // 키보드 (PC): 스페이스·K 재생/멈춤 · ←/→ 10초 · M 소리 · F 전체보기 · Esc 끝내기
   window.addEventListener('keydown', function (e) {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
