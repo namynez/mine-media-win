@@ -3,6 +3,7 @@
 package webview2
 
 import (
+	"math"
 	"golang.org/x/sys/windows"
 	"syscall"
 	"unsafe"
@@ -116,7 +117,7 @@ func (i *ICoreWebView2Controller) PutZoomFactor(zoomFactor float64) error {
 
 	hr, _, _ := i.Vtbl.PutZoomFactor.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&zoomFactor)),
+		uintptr(math.Float64bits(zoomFactor)), // TubeDeck: double 는 값으로 (주소를 넘기면 엉뚱한 값)
 	)
 	if windows.Handle(hr) != windows.S_OK {
 		return syscall.Errno(hr)

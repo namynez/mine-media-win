@@ -575,7 +575,12 @@ func (w *wvWin) setup(ov bool) {
 		}
 	}
 	if c3 := c.GetController().GetICoreWebView2Controller3(); c3 != nil {
-		c3.PutRasterizationScale(wvScale(w.topHwnd()))
+		want := wvScale(w.topHwnd())
+		err := c3.PutRasterizationScale(want)
+		got, _ := c3.GetRasterizationScale()
+		if w.kind != "ov" {
+			logf("PC 창: 화면 배율 %.2f (넣음 %.2f, %v)", got, want, err)
+		}
 	}
 	for _, f := range wvBlockFilters {
 		c.AddWebResourceRequestedFilter(f, edge.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)

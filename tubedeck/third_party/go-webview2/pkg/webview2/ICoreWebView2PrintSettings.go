@@ -3,6 +3,7 @@
 package webview2
 
 import (
+	"math"
 	"golang.org/x/sys/windows"
 	"syscall"
 	"unsafe"
@@ -91,7 +92,7 @@ func (i *ICoreWebView2PrintSettings) PutScaleFactor(scaleFactor float64) error {
 
 	hr, _, _ := i.Vtbl.PutScaleFactor.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&scaleFactor)),
+		uintptr(math.Float64bits(scaleFactor)), // TubeDeck: double 는 값으로 (주소를 넘기면 엉뚱한 값)
 	)
 	if windows.Handle(hr) != windows.S_OK {
 		return syscall.Errno(hr)
@@ -117,7 +118,7 @@ func (i *ICoreWebView2PrintSettings) PutPageWidth(pageWidth float64) error {
 
 	hr, _, _ := i.Vtbl.PutPageWidth.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&pageWidth)),
+		uintptr(math.Float64bits(pageWidth)), // TubeDeck: double 는 값으로 (주소를 넘기면 엉뚱한 값)
 	)
 	if windows.Handle(hr) != windows.S_OK {
 		return syscall.Errno(hr)
@@ -143,7 +144,7 @@ func (i *ICoreWebView2PrintSettings) PutPageHeight(pageHeight float64) error {
 
 	hr, _, _ := i.Vtbl.PutPageHeight.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&pageHeight)),
+		uintptr(math.Float64bits(pageHeight)), // TubeDeck: double 는 값으로 (주소를 넘기면 엉뚱한 값)
 	)
 	if windows.Handle(hr) != windows.S_OK {
 		return syscall.Errno(hr)
@@ -169,7 +170,7 @@ func (i *ICoreWebView2PrintSettings) PutMarginTop(marginTop float64) error {
 
 	hr, _, _ := i.Vtbl.PutMarginTop.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&marginTop)),
+		uintptr(math.Float64bits(marginTop)), // TubeDeck: double 는 값으로 (주소를 넘기면 엉뚱한 값)
 	)
 	if windows.Handle(hr) != windows.S_OK {
 		return syscall.Errno(hr)
@@ -195,7 +196,7 @@ func (i *ICoreWebView2PrintSettings) PutMarginBottom(marginBottom float64) error
 
 	hr, _, _ := i.Vtbl.PutMarginBottom.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&marginBottom)),
+		uintptr(math.Float64bits(marginBottom)), // TubeDeck: double 는 값으로 (주소를 넘기면 엉뚱한 값)
 	)
 	if windows.Handle(hr) != windows.S_OK {
 		return syscall.Errno(hr)
@@ -221,7 +222,7 @@ func (i *ICoreWebView2PrintSettings) PutMarginLeft(marginLeft float64) error {
 
 	hr, _, _ := i.Vtbl.PutMarginLeft.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&marginLeft)),
+		uintptr(math.Float64bits(marginLeft)), // TubeDeck: double 는 값으로 (주소를 넘기면 엉뚱한 값)
 	)
 	if windows.Handle(hr) != windows.S_OK {
 		return syscall.Errno(hr)
@@ -247,7 +248,7 @@ func (i *ICoreWebView2PrintSettings) PutMarginRight(marginRight float64) error {
 
 	hr, _, _ := i.Vtbl.PutMarginRight.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&marginRight)),
+		uintptr(math.Float64bits(marginRight)), // TubeDeck: double 는 값으로 (주소를 넘기면 엉뚱한 값)
 	)
 	if windows.Handle(hr) != windows.S_OK {
 		return syscall.Errno(hr)

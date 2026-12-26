@@ -3,6 +3,7 @@
 package webview2
 
 import (
+	"math"
 	"golang.org/x/sys/windows"
 	"syscall"
 	"unsafe"
@@ -139,7 +140,7 @@ func (i *ICoreWebView2Cookie) PutExpires(expires float64) error {
 
 	hr, _, _ := i.Vtbl.PutExpires.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&expires)),
+		uintptr(math.Float64bits(expires)), // TubeDeck: double 는 값으로 (주소를 넘기면 엉뚱한 값)
 	)
 	if windows.Handle(hr) != windows.S_OK {
 		return syscall.Errno(hr)

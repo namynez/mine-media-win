@@ -3,6 +3,7 @@
 package edge
 
 import (
+	"math"
 	"golang.org/x/sys/windows"
 	"syscall"
 	"unsafe"
@@ -84,7 +85,7 @@ func (i *ICoreWebView2Controller3) PutRasterizationScale(scale float64) error {
 
 	hr, _, _ := i.Vtbl.PutRasterizationScale.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&scale)),
+		uintptr(math.Float64bits(scale)), // TubeDeck: double 는 값으로 (주소를 넘기면 엉뚱한 값)
 	)
 	if windows.Handle(hr) != windows.S_OK {
 		return syscall.Errno(hr)
