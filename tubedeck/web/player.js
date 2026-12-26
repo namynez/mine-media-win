@@ -407,14 +407,17 @@ class Player {
   audWatch() {
     if (this._audL) return;
     this._audL = (e) => {
-      const d = e.data; if (!d || !d.tdAud) return;
+      const d = e.data; if (!d || !(d.tdAud || d.tdFs)) return;
       const f = this.$('.ytHost iframe') || this.$('iframe'); if (!f || e.source !== f.contentWindow) return;
+      if (d.tdFs) { this.toggleFS(); return; } // 플레이어 안 ⛶·두 번 클릭 (PC): 영상 칸 전체 화면으로
+      if (!d.tdAud) return;
       this.aud = d.tdAud; this.el.classList.toggle('audOn', (d.tdAud.list || []).length > 1);
     };
     window.addEventListener('message', this._audL);
   }
   audPoll() { // 트랙 목록은 재생이 시작된 뒤에 생김
     this.audWatch(); Player.outWatch(); this.aud = null; this.el.classList.remove('audOn');
+    if (window.TDPC) [800, 2500, 6000].forEach((t) => setTimeout(() => { const f = this.$('.ytHost iframe'); if (f && f.contentWindow) try { f.contentWindow.postMessage({ td: 'fsown' }, '*'); } catch (e) { } }, t));
     const seq = this.loadSeq;
     [1500, 4000, 9000].forEach((t) => setTimeout(() => { if (seq === this.loadSeq && this.fr && !(this.aud && this.aud.list.length)) this.audAsk('list'); }, t));
   }
@@ -1174,10 +1177,12 @@ class Player {
       // 리모컨을 8초 넘게 안 만지면 커서 테두리를 풀고 숨김 (전체 화면에서 막대가 계속 남지 않게. 다음 키를 누르면 같은 버튼에 다시 나타남)
       const tf = this.el.querySelector('.tvf');
       if (tf) { if (kept++ < 6) { this.uiT = setTimeout(hide, 1000); return; } tf.classList.remove('tvf'); }
+      if (this.el.querySelector('.bmBar:hover')) { this.uiT = setTimeout(hide, 1000); return; } // TubeDeck 줄 위에 마우스가 있으면 그대로 (누르려는 순간 사라지지 않게)
       if ((!this.v.paused || tileA) && !this.menuOpen && !this.dragging) this.el.classList.remove('ui');
       // 전체 화면(또는 폰 리모컨의 극장·전체 화면)에서는 마우스를 잠시 안 움직이면 포인터를 숨김 (일시정지 중에도)
       const full = document.fullscreenElement === this.el || (this.mode !== 'tile' && document.body.classList.contains('rcFill'));
-      if (full && !this.menuOpen && !this.dragging) this.el.classList.add('nocursor');
+      // 작은 화면도 재생 중이면 영상 위 포인터를 숨김 (12-26 사용자)
+      if ((full || !this.v.paused) && !this.menuOpen && !this.dragging) this.el.classList.add('nocursor');
     };
     this.uiT = setTimeout(hide, tileA ? 3000 : this.mode === 'tile' ? 1800 : 2600);
   }

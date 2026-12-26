@@ -1877,8 +1877,9 @@ html.android .pl .bmBar .bm-yw,.pl .bmBar .bm-yw{display:none!important}
 .wPlayerSlot > .pl.ytMode:not(.fakeFs),.wPlayerSlot > .pl.ywMode:not(.fakeFs){position:relative;height:auto;inset:auto;container-type:inline-size}
 .wPlayerSlot > .pl.ytMode:not(.fakeFs):not(.fs) .ytHost,.wPlayerSlot > .pl.ywMode:not(.fakeFs):not(.fs) .ywHost{position:relative;inset:auto;width:100%;aspect-ratio:16/9;max-height:calc(100vh - var(--top) - 190px);margin:0 auto}
 .wPlayerSlot > .pl.ytMode:not(.fakeFs):not(.fs) .bmBar,.wPlayerSlot > .pl.ywMode:not(.fakeFs):not(.fs) .bmBar{position:relative}
-/* 영상 칸 전체 화면(⛶): 플레이어가 화면을 채우고 줄은 맨 아래 (12-26: 아래 1/4 이 비던 것) */
-.pl.fs.ytMode .ytHost{position:absolute!important;inset:0 0 44px 0!important;aspect-ratio:auto!important;max-height:none!important;width:auto!important;margin:0!important}
+/* 영상 칸 전체 화면(⛶): 영상만 화면 전체. TubeDeck 줄은 숨김(유튜브 조작과 겹쳐 부자연스러움) — 끄기는 유튜브 ⛶·두 번 클릭·Esc (PC 는 플레이어 안 ⛶ 를 TubeDeck 전체 화면으로 돌림) */
+.pl.fs.ytMode .bmBar{display:none!important}
+.pl.fs.ytMode .ytHost{position:absolute!important;inset:0!important;aspect-ratio:auto!important;max-height:none!important;width:auto!important;margin:0!important}
 /* 전체보기(아이폰 앱이 가로로): TubeDeck 줄 없이 꽉 채움, 끝내기 ✕·⟳ 는 늘 흐리게 */
 .pl.fakeFs.ytMode .ytHost,.pl.fakeFs.ywMode .ywHost{inset:0!important}
 .pl.fakeFs.ytMode .bmBar,.pl.fakeFs.ywMode .bmBar{display:none!important}
