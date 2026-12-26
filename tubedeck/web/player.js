@@ -116,6 +116,7 @@ class Player {
         <input type="range" class="bm-sk" min="0" max="1000" step="1" value="0">
         <span class="bmT"></span>
         <div class="cflex"></div>
+        <button class="bmb bm-aud" title="오디오 트랙 (언어)">${ic('lang')}<span>오디오</span></button>
         <button class="bmb bm-pip" title="작은 창 (PIP)">${ic('pip')}</button>
         <button class="bmb bm-fs" title="전체보기 (가로로)">${ic('fullscreen')}</button>
         <button class="bmb bm-rot" title="가로·세로 바꾸기">${ic('rotate')}</button>
@@ -247,6 +248,7 @@ class Player {
         this.eng = fr; this.cur = { label: '유튜브 플레이어', compat: true };
         try { await fr.start(); }
         catch (e) { if (this.eng === fr) { fr.destroy(); this.eng = null; } this.bmFail(e.message || '유튜브 플레이어 오류', e.yt); return; }
+        if (this.mode === 'main') this.audPoll();
         setTimeout(() => { if (this.eng === fr && fr.isLive() && !this.info.live) { this.info.live = true; this.el.classList.add('isLive'); this.$('.liveBadge').style.display = ''; this.$('.time').style.display = 'none'; } }, 1500);
         return this.updQualityBadge();
       }
@@ -368,11 +370,13 @@ class Player {
   // 퍼가기가 막힌 영상 기억 (채널 설정이라 잘 안 바뀜)
   static noEmbed(id, set) {
     let m = {};
-    try { m = JSON.parse(localStorage.getItem('td.noEmbed') || '{}'); } catch (e) { }
+    // 12-26: 예전 판(PC 2.1.162~170)이 유튜브의 127.0.0.1 거절을 '퍼가기 막힘'으로 잘못 기억 → 새 이름으로 한 번 비움
+    try { if (localStorage.getItem('td.noEmbed')) localStorage.removeItem('td.noEmbed'); } catch (e) { }
+    try { m = JSON.parse(localStorage.getItem('td.noEmbed2') || '{}'); } catch (e) { }
     if (!set) return !!m[id];
     m[id] = Date.now();
     const ks = Object.keys(m); if (ks.length > 500) ks.sort((a, b) => m[a] - m[b]).slice(0, ks.length - 500).forEach(k => delete m[k]);
-    try { localStorage.setItem('td.noEmbed', JSON.stringify(m)); } catch (e) { }
+    try { localStorage.setItem('td.noEmbed2', JSON.stringify(m)); } catch (e) { }
     return true;
   }
   // 앱 전체를 TubeDeck 모드로 (보던 영상은 그 자리에서 다시) → then() (메뉴에서 고른 기능)
@@ -381,6 +385,31 @@ class Player {
     if (then && this.info && !this.info.browser) try { await then(); } catch (e) { }
   }
   async toBrowser() { await setPlayMode(true); }
+  // ---- 오디오 트랙 (여러 언어 더빙 영상, 브라우저 모드 공식 플레이어) ----
+  // 유튜브 퍼가기 플레이어의 ⚙ 에는 오디오 트랙이 없음 → 플레이어 안 스크립트(adblock-base.js)에 물어 TubeDeck 줄에 [오디오] (12-26 사용자)
+  audAsk(op, i) {
+    const f = this.$('.ytHost iframe') || this.$('iframe'); if (!f || !f.contentWindow) return;
+    try { f.contentWindow.postMessage({ td: 'aud', op, i }, '*'); } catch (e) { }
+  }
+  audWatch() {
+    if (this._audL) return;
+    this._audL = (e) => {
+      const d = e.data; if (!d || !d.tdAud) return;
+      const f = this.$('.ytHost iframe') || this.$('iframe'); if (!f || e.source !== f.contentWindow) return;
+      this.aud = d.tdAud; this.el.classList.toggle('audOn', (d.tdAud.list || []).length > 1);
+    };
+    window.addEventListener('message', this._audL);
+  }
+  audPoll() { // 트랙 목록은 재생이 시작된 뒤에 생김
+    this.audWatch(); this.aud = null; this.el.classList.remove('audOn');
+    const seq = this.loadSeq;
+    [1500, 4000, 9000].forEach((t) => setTimeout(() => { if (seq === this.loadSeq && this.fr && !(this.aud && this.aud.list.length)) this.audAsk('list'); }, t));
+  }
+  audMenu(e) {
+    const A = this.aud; if (!A || !A.list || A.list.length < 2) return;
+    const r = (e && e.currentTarget || this.$('.bm-aud')).getBoundingClientRect();
+    popMenu(r.left, r.top - 8 - Math.min(A.list.length, 12) * 36, [{ head: '오디오 트랙' }].concat(A.list.map((n, i) => ({ label: n, on: i === A.cur, fn: () => this.audAsk('set', i) }))));
+  }
   // 공식 플레이어로 못 틀 때: 퍼가기가 막힌 영상은 유튜브 화면(창)으로. 그 밖은 오류를 보여 주고 [TubeDeck 모드로 보기] (저절로 바꾸지 않음)
   bmFail(why, code) {
     if (!this.meta) return;
@@ -980,6 +1009,7 @@ class Player {
       on('.bm-menu', () => { if (this.menuOpen) this.closeMenu(); else this.openMenu('root'); });
       on('.bm-td', () => setPlayMode(false));
       on('.bm-fs', () => this.toggleFS());
+      on('.bm-aud', (e) => this.audMenu(e));
       on('.bm-pip', () => this.togglePiP());
       on('.bm-x', () => { if (typeof IosFS !== 'undefined' && IosFS.el) IosFS.set(null); });
       on('.bm-rot', () => { try { webkit.messageHandlers.td.postMessage({ m: 'rotate', a: [] }); } catch (x) { } setTimeout(() => dispatchEvent(new Event('resize')), 400); });

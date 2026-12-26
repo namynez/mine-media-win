@@ -34,7 +34,20 @@
     try { v.webkitSetPresentationMode(on ? 'inline' : 'picture-in-picture'); } catch (e) { try { if (!on && v.requestPictureInPicture) v.requestPictureInPicture(); } catch (x) { } }
     if (!on) setTimeout(function () { if (v.webkitPresentationMode !== 'picture-in-picture') pipAsk(v); }, 700);
   };
-  window.addEventListener('message', function (e) { var d = e.data; if (d && d.td === 'pip') window.__tdPip(); });
+  window.addEventListener('message', function (e) {
+    var d = e.data; if (!d) return;
+    if (d.td === 'pip') window.__tdPip();
+    // 오디오 트랙 (여러 언어 더빙): 퍼가기 플레이어 ⚙ 에는 없어서 TubeDeck 줄에서 고름
+    if (d.td === 'aud') {
+      var p = document.getElementById('movie_player'), A = [], c = null;
+      try { A = (p && p.getAvailableAudioTracks && p.getAvailableAudioTracks()) || []; } catch (x) { }
+      if (d.op === 'set' && A[d.i]) { try { p.setAudioTrack(A[d.i]); } catch (x) { } }
+      try { c = p.getAudioTrack(); } catch (x) { }
+      var names = A.map(function (t) { try { return (t.getLanguageInfo && t.getLanguageInfo().name) || String(t.id); } catch (x) { return String(t.id); } });
+      var cur = -1; for (var i = 0; i < A.length; i++) if (c && A[i].id === c.id) cur = i;
+      try { e.source.postMessage({ tdAud: { list: names, cur: cur } }, '*'); } catch (x) { }
+    }
+  });
   // 그래도 광고가 나오면: 소리를 끄고 끝으로 넘기고 [건너뛰기]. 광고가 끝나면 소리를 되돌림
   setInterval(function () {
     var p = document.querySelector('.html5-video-player'); if (!p) return;

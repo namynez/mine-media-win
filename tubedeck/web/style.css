@@ -1917,3 +1917,8 @@ html.android .fakeFsR{display:none!important}
 
 /* 안드로이드 앱 작은 창(PIP): 브라우저 모드는 유튜브 플레이어·유튜브 화면 자리를 꽉 채움 */
 html.pipMode .pl.pipT.ytMode > .ytHost,html.pipMode .pl.pipT.ywMode > .ywHost{display:block!important;position:absolute!important;inset:0!important;aspect-ratio:auto!important;max-height:none!important}
+
+/* 브라우저 모드 [오디오] (여러 언어 더빙 영상만, 12-26) */
+.pl .bmBar .bm-aud{display:none}
+.pl.audOn.ytMode .bmBar .bm-aud{display:flex;gap:4px;align-items:center;width:auto;padding:0 10px}
+.pl .bmBar .bm-aud span{font-size:13px}

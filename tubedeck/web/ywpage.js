@@ -121,6 +121,11 @@
     show(true);
   }
   var QN = { highres: '4K+', hd2160: '2160p', hd1440: '1440p', hd1080: '1080p', hd720: '720p', large: '480p', medium: '360p', small: '240p', tiny: '144p', auto: '자동' };
+  // 오디오 트랙 (여러 언어 더빙 영상): 유튜브 플레이어 기능
+  function audTracks() { var p = mp(); try { return (p && p.getAvailableAudioTracks && p.getAvailableAudioTracks()) || []; } catch (e) { return []; } }
+  function audName(t) { try { return (t.getLanguageInfo && t.getLanguageInfo().name) || String(t.id || ''); } catch (e) { return ''; } }
+  function audCur(A) { var p = mp(), c = null; try { c = p.getAudioTrack(); } catch (e) { } if (!c) return -1; for (var i = 0; i < A.length; i++) if (A[i].id === c.id) return i; return -1; }
+  function esc(x) { return String(x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function openMenu(page) {
     var p = mp(), h = '';
     if (page === 'speed') {
@@ -132,11 +137,16 @@
       h += '<div class="h">화질</div>';
       if (!L.length) h += '<div>이 영상은 화질을 고를 수 없어요</div>';
       L.forEach(function (x) { h += '<div data-q="' + x + '" class="' + (x === c ? 'sel' : '') + '">' + (QN[x] || x) + '</div>'; });
+    } else if (page === 'aud') {
+      var A = audTracks(), ci = audCur(A);
+      h += '<div class="h">오디오 트랙</div>';
+      A.forEach(function (t, i) { h += '<div data-au="' + i + '" class="' + (i === ci ? 'sel' : '') + '">' + esc(audName(t)) + '</div>'; });
     } else {
       var c2 = ''; try { c2 = p.getPlaybackQuality(); } catch (e) { }
       h += '<div data-p="speed">재생 속도<span>' + (getRate() !== 1 ? getRate() + 'x' : '보통') + '</span></div>';
       h += '<div data-p="q">화질<span>' + (QN[c2] || c2 || '자동') + '</span></div>';
       h += '<div data-c="1">자막<span>켜기/끄기</span></div>';
+      var A2 = audTracks(); if (A2.length > 1) h += '<div data-p="aud">오디오 트랙<span>' + esc(audName(A2[audCur(A2)]) || '') + '</span></div>';
     }
     var m = q('.menu'); m.innerHTML = H(h); m.classList.add('on'); show(true);
   }
@@ -145,8 +155,9 @@
     if (d.dataset.p) return openMenu(d.dataset.p);
     if (d.dataset.r) setRate(+d.dataset.r);
     if (d.dataset.q && p) { try { p.setPlaybackQualityRange(d.dataset.q, d.dataset.q); } catch (x) { } try { p.setPlaybackQuality(d.dataset.q); } catch (x) { } }
+    if (d.dataset.au && p) { var A = audTracks(), t = A[+d.dataset.au]; if (t) try { p.setAudioTrack(t); } catch (x) { } }
     if (d.dataset.c && p) { try { if (p.toggleSubtitles) p.toggleSubtitles(); else p.loadModule('captions'); } catch (x) { } }
-    if (d.dataset.r || d.dataset.q || d.dataset.c) { q('.menu').classList.remove('on'); show(); }
+    if (d.dataset.r || d.dataset.q || d.dataset.c || d.dataset.au) { q('.menu').classList.remove('on'); show(); }
   }
   function act(a) {
     if (a === 'pp') { if (paused()) { if (ended() || endSent) doSeek(0); endSent = false; doPlay(); } else doPause(); } // 끝난 뒤 재생 = 같은 영상 처음부터
