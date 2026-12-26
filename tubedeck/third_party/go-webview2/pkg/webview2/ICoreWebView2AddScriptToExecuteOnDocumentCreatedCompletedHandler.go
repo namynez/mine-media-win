@@ -4,6 +4,8 @@ package webview2
 
 import (
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 type ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerVtbl struct {
@@ -33,8 +35,9 @@ func ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerIUnknownRel
 	return this.impl.Release()
 }
 
-func ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerInvoke(this *ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, errorCode uintptr, result string) uintptr {
-	return this.impl.AddScriptToExecuteOnDocumentCreatedCompleted(errorCode, result)
+// TubeDeck: 윈도우 콜백은 uintptr 보다 큰 인자(string)를 못 받아 패키지가 켜질 때 죽었음 → 글 포인터로 받아 바꿈
+func ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerInvoke(this *ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, errorCode uintptr, result *uint16) uintptr {
+	return this.impl.AddScriptToExecuteOnDocumentCreatedCompleted(errorCode, windows.UTF16PtrToString(result))
 }
 
 type ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerImpl interface {

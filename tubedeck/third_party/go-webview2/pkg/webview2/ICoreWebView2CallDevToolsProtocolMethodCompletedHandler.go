@@ -4,6 +4,8 @@ package webview2
 
 import (
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 type ICoreWebView2CallDevToolsProtocolMethodCompletedHandlerVtbl struct {
@@ -33,8 +35,9 @@ func ICoreWebView2CallDevToolsProtocolMethodCompletedHandlerIUnknownRelease(this
 	return this.impl.Release()
 }
 
-func ICoreWebView2CallDevToolsProtocolMethodCompletedHandlerInvoke(this *ICoreWebView2CallDevToolsProtocolMethodCompletedHandler, errorCode uintptr, result string) uintptr {
-	return this.impl.CallDevToolsProtocolMethodCompleted(errorCode, result)
+// TubeDeck: 윈도우 콜백은 uintptr 보다 큰 인자(string)를 못 받아 패키지가 켜질 때 죽었음 → 글 포인터로 받아 바꿈
+func ICoreWebView2CallDevToolsProtocolMethodCompletedHandlerInvoke(this *ICoreWebView2CallDevToolsProtocolMethodCompletedHandler, errorCode uintptr, result *uint16) uintptr {
+	return this.impl.CallDevToolsProtocolMethodCompleted(errorCode, windows.UTF16PtrToString(result))
 }
 
 type ICoreWebView2CallDevToolsProtocolMethodCompletedHandlerImpl interface {
