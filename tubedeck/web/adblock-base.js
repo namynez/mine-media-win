@@ -52,7 +52,7 @@
     }
   });
   // 공식 플레이어(퍼가기) 안: 화면 밖을 누르면 ⚙ 메뉴 닫기, 마우스가 나가면 조작 줄 바로 숨기기 (12-26 사용자)
-  if (/\/embed\//.test(location.pathname)) (function () {
+  if (/^\/(embed\/|watch)/.test(location.pathname)) (function () { // 공식 플레이어(퍼가기) + PC 퍼가기 막힌 영상 창(데스크톱 유튜브 화면)
     // 2026 퍼가기 플레이어는 조작 줄이 #player-control-overlay(밖), ⚙ 메뉴는 #bottom-sheet-wrapper 의 아래 시트. 옛 ytp-* 도 같이
     function pl() { return document.querySelector('.html5-video-player'); }
     function vis(e) { return !!(e && e.style.display !== 'none' && e.offsetParent !== null); }
@@ -77,7 +77,7 @@
     document.addEventListener('mouseout', function (e) { if (!e.relatedTarget) window.__tdLeave(); }, true);
     window.__tdLeave = function () {
       var v = document.querySelector('video'), R = document.documentElement;
-      if (!R || !v || v.paused || sheet()) return; // 멈춤·메뉴 열림일 때는 유튜브처럼 그대로
+      if (!R || !v || v.paused || sheet() || vis(document.querySelector('.ytp-settings-menu')) || document.querySelector('.ytp-contextmenu:not([style*="none"])')) return; // 멈춤·메뉴 열림일 때는 유튜브처럼 그대로
       R.classList.add('tdOut');
     };
     function back() { var R = document.documentElement; if (R && R.classList.contains('tdOut')) R.classList.remove('tdOut'); }

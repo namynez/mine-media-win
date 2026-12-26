@@ -16,16 +16,22 @@
   } catch (e) { }
   var post = function (o) { try { webkit.messageHandlers.yw.postMessage(o); } catch (e) { } };
   var startId = (location.search.match(/[?&]v=([\w-]{11})/) || [])[1] || '';
+  // PC 창(데스크톱 www.youtube.com, 마우스): 유튜브 플레이어의 조작을 그대로 씀 — 브라우저와 같은 ⚙ 항목(안정적인 볼륨·음성 품질 개선·오디오 트랙·자막·취침 타이머·속도·화질)·챕터·볼륨 막대·오른쪽 클릭 메뉴·키
+  // (12-26 사용자: "일반 브라우저에서는 다양한 항목이 보이는데 여긴 왜 안 보이나" — 폰 터치용으로 만든 우리 조작을 PC 에도 씌워서 대부분 가려졌었음)
+  // 빼는 것: 영화관 모드·소형 플레이어(창 안에서 뜻 없음), 자동재생(다음 영상은 TubeDeck 이 고름), 끝 화면 추천(누르면 다른 영상으로 넘어감). ⛶ 는 TubeDeck 전체보기로.
+  var NATIVE = location.hostname === 'www.youtube.com';
   // ---- 영상만 꽉 차게, 유튜브 화면의 조작·안내(소리 켜기 등)는 모두 숨김 ----
   var css = 'html,body{background:#000!important;overflow:hidden!important}'
     + '#player-container-id,.player-container,ytm-player,#player{position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-height:none!important;min-height:0!important;margin:0!important;padding:0!important;transform:none!important;z-index:2147483646!important;background:#000!important}'
     + '#movie_player,.html5-video-player,.html5-video-container{width:100%!important;height:100%!important}'
     // PC 창은 데스크톱 www.youtube.com (12-26: 모바일 화면은 PC 크롬 엔진에서 0.3초 뒤 스스로 멈춤) — 플레이어만 꽉, 나머지 숨김
     + 'ytd-app #movie_player{position:fixed!important;top:0!important;left:0!important;width:100vw!important;height:100vh!important;z-index:2147483646!important;background:#000!important}'
-    + '#masthead-container,ytd-masthead,tp-yt-app-drawer,ytd-mini-guide-renderer,#secondary,#below,ytd-watch-metadata,#comments,ytd-popup-container,tp-yt-iron-overlay-backdrop,ytd-consent-bump-v2-lightbox,.ytp-paid-content-overlay,.ytp-ce-element,.ytp-cards-teaser,.ytp-iv-player-content,.ytp-show-cards-title,.ytp-title,.ytp-chrome-controls,.ytp-tooltip,.ytp-bezel,.ytp-spinner-message{display:none!important}'
+    + '#masthead-container,ytd-masthead,tp-yt-app-drawer,ytd-mini-guide-renderer,#secondary,#below,ytd-watch-metadata,#comments,tp-yt-iron-overlay-backdrop,ytd-consent-bump-v2-lightbox,.ytp-paid-content-overlay,.ytp-ce-element,.ytp-cards-teaser,.ytp-iv-player-content,.ytp-show-cards-title{display:none!important}'
+    + (NATIVE ? '.ytp-size-button,.ytp-miniplayer-button,.ytp-remote-button,.ytp-autonav-toggle-button-container,.ytp-autonav-toggle,.ytp-endscreen-content,.ytp-autonav-endscreen,.ytp-autonav-endscreen-countdown-overlay,.ytp-upnext,.ytp-pause-overlay,.ytp-ce-element,ytd-popup-container ytd-unified-share-panel-renderer{display:none!important}'
+      : 'ytd-popup-container,.ytp-title,.ytp-chrome-controls,.ytp-tooltip,.ytp-bezel,.ytp-spinner-message{display:none!important}')
     + '#movie_player video,.html5-main-video{width:100%!important;height:100%!important;left:0!important;top:0!important;object-fit:contain!important}'
-    + 'ytm-mobile-topbar-renderer,.mobile-topbar-header,ytm-pivot-bar-renderer,ytm-single-column-watch-next-results-renderer,.watch-below-the-player,ytm-engagement-panel-section-list-renderer,ytm-upsell-dialog-renderer,.upsell-dialog-lightbox,ytm-consent-bump-v2-renderer{display:none!important}'
-    + '.player-controls-container,.player-controls-content,.player-controls-background,.player-controls-top,.player-controls-middle,.player-controls-bottom,ytm-custom-control,.ytm-autonav-bar,.ytp-chrome-bottom,.ytp-chrome-top,.ytp-gradient-bottom,.ytp-gradient-top,.ytp-large-play-button,.ytp-pause-overlay,.ytp-ce-element,.ytp-endscreen-content,.ytp-cued-thumbnail-overlay,.ytp-autonav-endscreen,.ytp-autonav-endscreen-countdown-overlay,.ytm-autonav-endscreen,ytm-autonav-endscreen-renderer,.ytp-upnext,.ytmClippableProgressBar,.ytProgressBarLineHost,.fullscreen-icon,.ytp-fullscreen-button,[class*="unmute"],[class*="Unmute"],[class*="muted-autoplay"],[class*="MutedAutoplay"]{display:none!important}';
+    + (NATIVE ? '' : 'ytm-mobile-topbar-renderer,.mobile-topbar-header,ytm-pivot-bar-renderer,ytm-single-column-watch-next-results-renderer,.watch-below-the-player,ytm-engagement-panel-section-list-renderer,ytm-upsell-dialog-renderer,.upsell-dialog-lightbox,ytm-consent-bump-v2-renderer{display:none!important}'
+    + '.player-controls-container,.player-controls-content,.player-controls-background,.player-controls-top,.player-controls-middle,.player-controls-bottom,ytm-custom-control,.ytm-autonav-bar,.ytp-chrome-bottom,.ytp-chrome-top,.ytp-gradient-bottom,.ytp-gradient-top,.ytp-large-play-button,.ytp-pause-overlay,.ytp-ce-element,.ytp-endscreen-content,.ytp-cued-thumbnail-overlay,.ytp-autonav-endscreen,.ytp-autonav-endscreen-countdown-overlay,.ytm-autonav-endscreen,ytm-autonav-endscreen-renderer,.ytp-upnext,.ytmClippableProgressBar,.ytProgressBarLineHost,.fullscreen-icon,.ytp-fullscreen-button,[class*="unmute"],[class*="Unmute"],[class*="muted-autoplay"],[class*="MutedAutoplay"]{display:none!important}');
   function addCss() {
     if (document.getElementById('__ywcss')) return;
     var st = document.createElement('style'); st.id = '__ywcss'; st.textContent = css;
@@ -108,6 +114,7 @@
     f.classList.add('on'); clearTimeout(fbT); fbT = setTimeout(function () { f.classList.remove('on'); }, 700);
   }
   function mkUi() {
+    if (NATIVE) return;
     if (ui) { if (!ui.isConnected) document.documentElement.appendChild(ui); return; }
     if (!document.documentElement) return;
     var st = document.createElement('style'); st.textContent = ucss; document.documentElement.appendChild(st);
@@ -253,8 +260,19 @@
     if (!paused()) { clearTimeout(hideT); hideT = setTimeout(function () { if (!drag && !menuOpen() && !paused()) ui.classList.remove('on'); }, 600); }
   });
   // 키보드 (PC): 스페이스·K 재생/멈춤 · ←/→ 10초 · M 소리 · F 전체보기 · Esc 끝내기
+  // PC 유튜브 조작: ⛶ 단추·영상 두 번 클릭은 TubeDeck 전체보기로 (유튜브 자체 전체 화면은 이 창에서 막혀 있음)
+  if (NATIVE) {
+    var natFs = function (e) { e.preventDefault(); e.stopImmediatePropagation(); post({ cmd: 'fs' }); };
+    window.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('.ytp-fullscreen-button')) natFs(e); }, { capture: true });
+    window.addEventListener('dblclick', function (e) { if (e.target.closest && e.target.closest('#movie_player') && !e.target.closest('.ytp-chrome-bottom,.ytp-chrome-top,.ytp-popup,.ytp-contextmenu')) natFs(e); }, { capture: true });
+  }
   window.addEventListener('keydown', function (e) {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (NATIVE) { // 나머지 키(스페이스·K·J·L·←/→ 5초·↑/↓ 소리·M·C·<·>·숫자)는 유튜브가 그대로
+      var tg = e.target && e.target.tagName; if (tg === 'INPUT' || tg === 'TEXTAREA') return;
+      if (e.key === 'f' || e.key === 'F') post({ cmd: 'fs' }); else if (e.key === 'Escape') post({ cmd: 'x' }); else return;
+      e.preventDefault(); e.stopImmediatePropagation(); return;
+    }
     var k = e.key, m = { ' ': 'pp', k: 'pp', K: 'pp', ArrowLeft: 'b10', ArrowRight: 'f10', m: 'snd', M: 'snd' };
     if (k === 'f' || k === 'F') post({ cmd: 'fs' });
     else if (k === 'Escape') post({ cmd: 'x' });
