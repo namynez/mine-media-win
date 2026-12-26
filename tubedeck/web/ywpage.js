@@ -1,4 +1,4 @@
-// 퍼가기 막힌 영상의 유튜브 화면(m.youtube.com) 위 조작 — 안드로이드 앱이 넣음 (아이폰은 YouTubeView.swift 의 pageJS 와 같음 — 고치면 같이)
+// 퍼가기 막힌 영상의 유튜브 화면(폰: m.youtube.com · PC 창: www.youtube.com) 위 조작 — 안드로이드 앱·PC 창이 넣음 (아이폰은 YouTubeView.swift 의 pageJS 와 같음 — 고치면 같이)
 // 앱에 알리는 길: webkit.messageHandlers.yw (안드로이드는 앱이 같은 이름으로 이어 줌)
 (function () {
   if (window.__yw) return;
@@ -20,6 +20,9 @@
   var css = 'html,body{background:#000!important;overflow:hidden!important}'
     + '#player-container-id,.player-container,ytm-player,#player{position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-height:none!important;min-height:0!important;margin:0!important;padding:0!important;transform:none!important;z-index:2147483646!important;background:#000!important}'
     + '#movie_player,.html5-video-player,.html5-video-container{width:100%!important;height:100%!important}'
+    // PC 창은 데스크톱 www.youtube.com (12-26: 모바일 화면은 PC 크롬 엔진에서 0.3초 뒤 스스로 멈춤) — 플레이어만 꽉, 나머지 숨김
+    + 'ytd-app #movie_player{position:fixed!important;top:0!important;left:0!important;width:100vw!important;height:100vh!important;z-index:2147483646!important;background:#000!important}'
+    + '#masthead-container,ytd-masthead,tp-yt-app-drawer,ytd-mini-guide-renderer,#secondary,#below,ytd-watch-metadata,#comments,ytd-popup-container,tp-yt-iron-overlay-backdrop,ytd-consent-bump-v2-lightbox,.ytp-paid-content-overlay,.ytp-ce-element,.ytp-cards-teaser,.ytp-iv-player-content,.ytp-show-cards-title,.ytp-title,.ytp-chrome-controls,.ytp-tooltip,.ytp-bezel,.ytp-spinner-message{display:none!important}'
     + '#movie_player video,.html5-main-video{width:100%!important;height:100%!important;left:0!important;top:0!important;object-fit:contain!important}'
     + 'ytm-mobile-topbar-renderer,.mobile-topbar-header,ytm-pivot-bar-renderer,ytm-single-column-watch-next-results-renderer,.watch-below-the-player,ytm-engagement-panel-section-list-renderer,ytm-upsell-dialog-renderer,.upsell-dialog-lightbox,ytm-consent-bump-v2-renderer{display:none!important}'
     + '.player-controls-container,.player-controls-content,.player-controls-background,.player-controls-top,.player-controls-middle,.player-controls-bottom,ytm-custom-control,.ytm-autonav-bar,.ytp-chrome-bottom,.ytp-chrome-top,.ytp-gradient-bottom,.ytp-gradient-top,.ytp-large-play-button,.ytp-pause-overlay,.ytp-ce-element,.ytp-endscreen-content,.ytp-cued-thumbnail-overlay,.ytp-autonav-endscreen,.ytp-autonav-endscreen-countdown-overlay,.ytm-autonav-endscreen,ytm-autonav-endscreen-renderer,.ytp-upnext,.ytmClippableProgressBar,.ytProgressBarLineHost,.fullscreen-icon,.ytp-fullscreen-button,[class*="unmute"],[class*="Unmute"],[class*="muted-autoplay"],[class*="MutedAutoplay"]{display:none!important}';
@@ -261,7 +264,7 @@
     if (startId && nowId !== startId) {
       wantPlayUntil = 0;
       try { history.replaceState(history.state, '', '/watch?v=' + startId); } catch (e) { }
-      var cv = fn('cueVideoById'); if (cv) cv.cueVideoById(startId, 0); else { location.replace('https://m.youtube.com/watch?v=' + startId); return; }
+      var cv = fn('cueVideoById'); if (cv) cv.cueVideoById(startId, 0); else { location.replace(location.origin + '/watch?v=' + startId); return; }
       if (!endSent) { endSent = true; post({ ok: true, e: true, p: true, t: dur(), d: dur() }); }
       return;
     }

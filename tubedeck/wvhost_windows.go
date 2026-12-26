@@ -6,7 +6,7 @@ package main
 // Edge --app 창 대신 TubeDeck 이 직접 띄우는 창(WebView2). 폰 앱과 같은 일을 함:
 //  · 브라우저 모드 광고 차단: 유튜브 화면(공식 플레이어 iframe 포함 모든 프레임)에 시작 스크립트(web/adblock-base.js + 엔진이 매일 받는 AdGuard 규칙),
 //    광고 주소는 요청을 가로채 빈 응답
-//  · 퍼가기 막힌 영상: 같은 창 안 영상 칸 자리에 m.youtube.com 화면을 겹침 (조작은 폰과 같은 web/ywpage.js)
+//  · 퍼가기 막힌 영상: 같은 창 안 영상 칸 자리에 www.youtube.com 화면을 겹침(플레이어만) (조작은 폰과 같은 web/ywpage.js)
 //  · 화면 ↔ 창: window.TDPC (yw·full) / chrome.webview.postMessage
 // WebView2 가 없으면(아주 오래된 윈도우) 예전처럼 Edge 앱 창.
 
@@ -575,13 +575,7 @@ func (w *wvWin) setup(ov bool) {
 		if ov {
 			s.PutAreDefaultContextMenusEnabled(false)
 			s.PutIsZoomControlEnabled(false)
-			if s2 := s.GetICoreWebView2Settings2(); s2 != nil {
-				major := strings.SplitN(wvVer, ".", 2)[0]
-				if _, err := strconv.Atoi(major); err != nil {
-					major = "131"
-				}
-				s2.PutUserAgent("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + major + ".0.0.0 Mobile Safari/537.36")
-			}
+			// 모바일 흉내(m.youtube.com)는 PC 크롬 엔진에서 재생 0.3초 뒤 유튜브가 스스로 멈춤 → 데스크톱 화면 그대로 (12-26)
 		}
 	}
 	if c3 := c.GetController().GetICoreWebView2Controller3(); c3 != nil {
@@ -994,7 +988,7 @@ func (o *wvOverlay) open(id string, t int) {
 		return
 	}
 	o.id, o.ready, o.pending = id, false, nil
-	u := "https://m.youtube.com/watch?v=" + id
+	u := "https://www.youtube.com/watch?v=" + id
 	if t > 3 {
 		u += "&t=" + strconv.Itoa(t) + "s"
 	}
