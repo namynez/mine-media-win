@@ -387,6 +387,19 @@ class Player {
   async toBrowser() { await setPlayMode(true); }
   // ---- 오디오 트랙 (여러 언어 더빙 영상, 브라우저 모드 공식 플레이어) ----
   // 유튜브 퍼가기 플레이어의 ⚙ 에는 오디오 트랙이 없음 → 플레이어 안 스크립트(adblock-base.js)에 물어 TubeDeck 줄에 [오디오] (12-26 사용자)
+  // 공식 플레이어 밖(TubeDeck 화면)을 누르면 플레이어 안 ⚙ 메뉴 닫기 — iframe 안 클릭은 여기로 안 옴
+  static outWatch() {
+    if (Player._outW) return; Player._outW = 1;
+    const send = (td) => document.querySelectorAll('.pl.ytMode .ytHost iframe').forEach((f) => { try { f.contentWindow.postMessage({ td }, '*'); } catch (e) { } });
+    document.addEventListener('pointerdown', () => send('out'), true);
+    // 창이 다른 프로그램으로 넘어가면 닫기 — PC 창이 알려 줌 (WM_ACTIVATE), 휴대폰은 페이지 blur
+    window.__tdAppBlur = () => send('out');
+    window.addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) { const a = document.activeElement; if (!(a && a.tagName === 'IFRAME')) send('out'); } }, 0));
+    // 마우스가 플레이어 밖(TubeDeck 화면 위·창 밖)으로 나가면 조작 줄 바로 숨기기 — 플레이어 안에서는 나가는 것을 늦게 알거나 모름
+    let inside = false;
+    document.addEventListener('mouseover', (e) => { const i = e.target && e.target.tagName === 'IFRAME'; if (i) inside = true; else if (inside) { inside = false; send('leave'); } }, true);
+    document.documentElement.addEventListener('mouseleave', () => { inside = false; send('leave'); });
+  }
   audAsk(op, i) {
     const f = this.$('.ytHost iframe') || this.$('iframe'); if (!f || !f.contentWindow) return;
     try { f.contentWindow.postMessage({ td: 'aud', op, i }, '*'); } catch (e) { }
@@ -401,7 +414,7 @@ class Player {
     window.addEventListener('message', this._audL);
   }
   audPoll() { // 트랙 목록은 재생이 시작된 뒤에 생김
-    this.audWatch(); this.aud = null; this.el.classList.remove('audOn');
+    this.audWatch(); Player.outWatch(); this.aud = null; this.el.classList.remove('audOn');
     const seq = this.loadSeq;
     [1500, 4000, 9000].forEach((t) => setTimeout(() => { if (seq === this.loadSeq && this.fr && !(this.aud && this.aud.list.length)) this.audAsk('list'); }, t));
   }

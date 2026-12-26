@@ -529,6 +529,7 @@ func (e *Chromium) AcceleratorKeyPressed(sender *ICoreWebView2Controller, args *
 			if err != nil {
 				e.errorCallback(err)
 			}
+			return 0 // TubeDeck: 원본은 아래에서 다시 PutHandled(false) 로 덮어써 '처리함'이 무시됐음
 		} else {
 			return 0
 		}

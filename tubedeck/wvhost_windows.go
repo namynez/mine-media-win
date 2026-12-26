@@ -317,6 +317,10 @@ func wvWndProc(h, msg, wp, lp uintptr) (ret uintptr) {
 			if w.ready() {
 				w.c.Focus()
 			}
+		case 0x0006: // WM_ACTIVATE: 다른 프로그램으로 넘어가면 공식 플레이어 ⚙ 메뉴 닫기 (플레이어 안에서는 창이 넘어간 것을 모름)
+			if wp&0xFFFF == 0 && w.kind != "ov" && w.ready() {
+				w.c.Eval("window.__tdAppBlur&&__tdAppBlur()")
+			}
 		case wmGetMinMaxInfo:
 			if w.kind != "ov" {
 				mm := (*[10]int32)(unsafe.Pointer(lp)) // ptReserved, ptMaxSize, ptMaxPosition, ptMinTrackSize, ptMaxTrackSize

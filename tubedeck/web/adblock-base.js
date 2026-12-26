@@ -37,6 +37,8 @@
   window.addEventListener('message', function (e) {
     var d = e.data; if (!d) return;
     if (d.td === 'pip') window.__tdPip();
+    if (d.td === 'out' && window.__tdOut) window.__tdOut();
+    if (d.td === 'leave' && window.__tdLeave) window.__tdLeave();
     // 오디오 트랙 (여러 언어 더빙): 퍼가기 플레이어 ⚙ 에는 없어서 TubeDeck 줄에서 고름
     if (d.td === 'aud') {
       var p = document.getElementById('movie_player'), A = [], c = null;
@@ -48,6 +50,40 @@
       try { e.source.postMessage({ tdAud: { list: names, cur: cur } }, '*'); } catch (x) { }
     }
   });
+  // 공식 플레이어(퍼가기) 안: 화면 밖을 누르면 ⚙ 메뉴 닫기, 마우스가 나가면 조작 줄 바로 숨기기 (12-26 사용자)
+  if (/\/embed\//.test(location.pathname)) (function () {
+    // 2026 퍼가기 플레이어는 조작 줄이 #player-control-overlay(밖), ⚙ 메뉴는 #bottom-sheet-wrapper 의 아래 시트. 옛 ytp-* 도 같이
+    function pl() { return document.querySelector('.html5-video-player'); }
+    function vis(e) { return !!(e && e.style.display !== 'none' && e.offsetParent !== null); }
+    function sheet() { // 닫힌 뒤에도 요소는 남아 있음 → 보이는 것만
+      var w = document.getElementById('bottom-sheet-wrapper'), L = w && w.querySelectorAll('.ytSpecBottomSheetLayoutHost');
+      for (var i = 0; L && i < L.length; i++) { var r = L[i].getBoundingClientRect(); if (r.height > 20 && r.bottom > 0 && r.top < innerHeight && getComputedStyle(L[i]).visibility !== 'hidden') return L[i].closest('bottom-sheet-container') || w; }
+      return null;
+    }
+    window.__tdOut = function () {
+      var w = sheet();
+      if (w) { var c = w.querySelector('.ytWebScrimHiddenButton') || w.querySelector('button.close-button'); if (c) c.click(); return; }
+      var p = pl(); if (!p) return;
+      var m = p.querySelector('.ytp-settings-menu');
+      if (vis(m)) { var b = p.querySelector('.ytp-settings-button'); if (b) b.click(); return; }
+      var any = [].some.call(p.querySelectorAll('.ytp-popup'), function (e) { return vis(e) && !e.classList.contains('ytp-unmute'); });
+      if (any) try { p.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true })); } catch (x) { }
+    };
+    // 시작 스크립트 때는 document.documentElement 가 아직 없을 수 있음 → 나중에 붙임
+    var css = 'html.tdOut #player-control-overlay .player-controls-content,html.tdOut .ytp-chrome-bottom,html.tdOut .ytp-chrome-top,html.tdOut .ytp-gradient-bottom,html.tdOut .ytp-gradient-top{opacity:0!important;transition:opacity .15s!important}';
+    function addCss() { var r = document.head || document.documentElement; if (!r) return false; var st = document.createElement('style'); st.textContent = css; r.appendChild(st); return true; }
+    if (!addCss()) document.addEventListener('DOMContentLoaded', addCss);
+    document.addEventListener('mouseout', function (e) { if (!e.relatedTarget) window.__tdLeave(); }, true);
+    window.__tdLeave = function () {
+      var v = document.querySelector('video'), R = document.documentElement;
+      if (!R || !v || v.paused || sheet()) return; // 멈춤·메뉴 열림일 때는 유튜브처럼 그대로
+      R.classList.add('tdOut');
+    };
+    function back() { var R = document.documentElement; if (R && R.classList.contains('tdOut')) R.classList.remove('tdOut'); }
+    document.addEventListener('mousemove', back, true);
+    document.addEventListener('pointerdown', back, true);
+    window.addEventListener('blur', function () { window.__tdOut(); });
+  })();
   // 그래도 광고가 나오면: 소리를 끄고 끝으로 넘기고 [건너뛰기]. 광고가 끝나면 소리를 되돌림
   setInterval(function () {
     var p = document.querySelector('.html5-video-player'); if (!p) return;

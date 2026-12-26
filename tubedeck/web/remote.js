@@ -28,7 +28,7 @@ const RC = {
     ['play', 'pause', 'volumechange', 'seeked', 'loadedmetadata', 'ended'].forEach(ev => document.addEventListener(ev, () => this.push(true), true));
     // 재생 화면을 떠나면 극장·전체 화면을 풂 (폰에서 다른 영상을 열 때는 그대로)
     window.addEventListener('hashchange', () => { if (!PLAY_VIEWS[parseHash().parts[0]]) this.view(''); setTimeout(() => this.push(true), 300); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (document.body.classList.contains('rcFill') || this.isFs())) { this.view(''); } }, true);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (document.body.classList.contains('rcFill') || (!window.TDPC && this.isFs()))) { this.view(''); } }, true); // PC 창은 Esc 를 창이 직접 (여기서 f11 을 또 보내면 다시 켜졌음, 12-26)
     window.addEventListener('resize', () => {
       clearTimeout(this.rsT);
       this.rsT = setTimeout(() => {
