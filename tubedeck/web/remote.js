@@ -161,7 +161,7 @@ const RC = {
       case 'ind': Deck.showInd = !!d.on; Deck.applyInd(); Deck.save(); break;
       case 'lay': Deck.setLayout(String(d.l)); break;
       case 'mv': if (t) Deck.swap(i, i + (+d.d || 0)); break;
-      case 'add': if (d.item && d.item.id) { Deck.add(d.item, true); toast('📱 멀티뷰에 넣었습니다 (' + Deck.count() + '/' + Deck.max + ')'); } break;
+      case 'add': if (d.item && d.item.id) Deck.add(d.item, true).then((r) => { if (r === 'added') toast('📱 멀티뷰에 넣었습니다 (' + Deck.count() + '/' + Deck.max + ')'); else if (r === 'dup') toast('📱 이미 멀티뷰에 있는 영상입니다'); else if (r === 'full') toast('📱 멀티뷰가 가득 찼습니다'); }); break;
     }
     setTimeout(() => this.push(true), 300);
   },

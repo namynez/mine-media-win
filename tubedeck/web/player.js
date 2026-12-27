@@ -121,7 +121,7 @@ class Player {
         <button class="bmb bm-fs" title="전체보기 (가로로)">${ic('fullscreen')}</button>
         <button class="bmb bm-rot" title="가로·세로 바꾸기">${ic('rotate')}</button>
         <button class="bmb bm-x" title="전체보기 끝내기">${ic('close')}</button>
-        <button class="bmb mdBtn bm-td" title="앱 전체를 TubeDeck 모드로 (멀티뷰·화질·소리만 듣기 등)">${ic('swap')}<span>TubeDeck</span></button>
+        <button class="bmb mdBtn bm-td" title="앱 전체를 TubeDeck 모드로 (화질·소리만 듣기 등)">${ic('swap')}<span>TubeDeck</span></button>
       </div>`;
     const $ = (s) => this.el.querySelector(s);
     // this.v: 보통은 <video> 그대로, 브라우저 모드(유튜브 공식 플레이어)일 때는 재생 상태를 그 플레이어로 돌리는 겉
@@ -1718,7 +1718,9 @@ class Player {
       // 브라우저 모드: 화질·자막·속도는 유튜브 플레이어(또는 유튜브 창) 자신의 ⚙ 메뉴로.
       // 여기는 브라우저 모드에서 실제로 되는 TubeDeck 기능만 (12-24 사용자: 모드마다 따로, 안 되는 것은 안 보이게)
       const fr = this.fr;
-      // 멀티뷰는 TubeDeck 모드 기능 (12-24 사용자) → 여기 없음
+      // 멀티뷰는 두 모드 모두 (12-27 사용자) — 브라우저 모드 멀티뷰는 칸마다 유튜브 플레이어
+      if (this.mode === 'main' && typeof Watch !== 'undefined' && Watch.player === this && Watch.deckIt && this.meta && Watch.deckIt.id === this.meta.id)
+        add(`${ic('deck')}멀티뷰에 추가<span class="k">${Deck.count()}/${Deck.max}</span>`, () => { this.closeMenu(); Watch.addToDeck(); });
       if ((fr || (this.yw && this.yw.ios)) && this.mode === 'main' && this.info && !this.info.live) {
         add(`${ic('loop')}반복 재생<span class="k">${v.loop ? '켜짐' : '꺼짐'}</span>`, () => { v.loop = !v.loop; this.openMenu('root'); });
         if (this.sponsor.length) add(`${ic('skip')}협찬 구간<span class="k">${this.sponsor.length}곳 건너뜀</span>`, () => { });
@@ -1728,7 +1730,7 @@ class Player {
       if (fr || (this.yw && this.yw.ios)) add(`${ic('chart')}재생 정보`, () => { this.toggleStats(); this.closeMenu(); });
       if (this.mode === 'main' && this.mmOK())
         add(`${ic('headphones')}MineMusic으로 듣기<span class="k">${S.mmPlay === false ? '넣기만' : '바로 재생'}</span>`, () => { this.closeMenu(); this.toMineMusic(); });
-      // 브라우저 모드에서 안 되는 기능(멀티뷰·화질 고르기·소리만 듣기·녹화·장면 저장·PIP·구간 분석·오프라인 저장)은 여기 보이지 않음 → 아래 줄 [TubeDeck 모드] 로
+      // 브라우저 모드에서 안 되는 기능(화질 고르기·소리만 듣기·녹화·장면 저장·PIP·구간 분석·오프라인 저장)은 여기 보이지 않음 → 아래 줄 [TubeDeck 모드] 로
     } else if (page === 'root') {
       const ql = this.prefQ === 'auto' || !this.prefQ ? '자동 (' + this.qLabel() + ')' : this.qLabel();
       add(`${ic('hd')}화질<span class="k">${ql}</span>`, () => this.openMenu('quality'));

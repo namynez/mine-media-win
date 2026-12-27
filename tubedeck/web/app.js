@@ -44,7 +44,7 @@ let TOOLS = { ready: false };
 
 // 브라우저 모드가 지금 실제로 쓰이는가: 설정이 켜져 있고(서버가 _bm 으로 알려 줌) 이 창이 광고를 막는 창(PC TubeDeck 창·폰 앱)임
 // 재생 모드 (12-24 사용자: 두 모드를 섞지 않음 · 앱 전체가 한 모드)
-//   브라우저 모드: 유튜브 공식 플레이어 (PC 는 TubeDeck 창, 폰은 앱이 광고를 막음). TubeDeck 모드에서만 되는 기능은 모두 안 보임 (멀티뷰 포함)
+//   브라우저 모드: 유튜브 공식 플레이어 (PC 는 TubeDeck 창, 폰은 앱이 광고를 막음). TubeDeck 모드에서만 되는 기능은 안 보임 (멀티뷰는 12-27 부터 두 모드 모두)
 //   TubeDeck 모드: TubeDeck 이 직접 재생 (화질·소리만·녹화·장면·PIP·멀티뷰·오프라인 저장·구간 분석)
 // 폰 앱: 아이폰 · 안드로이드(새 앱만, TV 는 아님 — TDAndroid.bmOK)
 function phoneBM() { return !!(window.TDiOS || (window.TDAndroid && TDAndroid.bmOK && TDAndroid.bmOK())); }
@@ -932,7 +932,7 @@ const Views = {
     head.querySelector('.deckAll').onclick = () => {
       const vids = data.items.filter(i => i.type === 'video' && !i.upcoming).slice(0, 4);
       if (!vids.length) return toast('추가할 영상이 없습니다');
-      vids.forEach(i => Deck.add(i, true)); toast(`${vids.length}개 영상을 멀티뷰에 넣었습니다`, { action: '열기', onAction: () => go('#/deck') });
+      Deck.addMany(vids);
     };
     if (data.chips && data.chips.length) {
       const chips = h('<div class="filters"></div>');
@@ -992,7 +992,7 @@ const Views = {
     if (!all.length) list.appendChild(emptyBox('info', id.startsWith('RD') ? '믹스 목록을 미리 불러오지 못했어요' : '영상이 없습니다',
       id.startsWith('RD') && q.get('v') ? '[모두 재생]을 누르면 첫 영상부터 재생하면서 믹스가 이어져요.' : ''));
     side.querySelector('.playAll').onclick = () => { if (all[0]) openVideo(all[0], { list: id }); else if (q.get('v')) openVideo({ id: q.get('v'), type: 'video' }, { list: id }); };
-    side.querySelector('.deckAll').onclick = () => { const n = Math.min(Deck.max - Deck.count(), all.length, 4); all.slice(0, n).forEach(i => Deck.add(i, true)); toast(`${n}개 영상을 멀티뷰에 넣었습니다`, { action: '열기', onAction: () => go('#/deck') }); };
+    side.querySelector('.deckAll').onclick = () => Deck.addMany(all, Math.min(Deck.max - Deck.count(), 4));
     let tok = d.cont;
     if (tok) infinite(v, async () => {
       const dd = await API.get('/api/playlist?token=' + encodeURIComponent(tok));
@@ -1066,7 +1066,7 @@ const Views = {
       grid.innerHTML = ''; items = d.items; renderItems(grid, items, 'grid', {});
       if (!items.length) v.appendChild(emptyBox('later', '목록이 비어 있습니다', ''));
     }
-    v.querySelector('.deckAll').onclick = () => { const n = Math.min(4, items.length); items.slice(0, n).forEach(i => Deck.add(i, true)); if (n) toast(`${n}개 영상을 멀티뷰에 넣었습니다`, { action: '열기', onAction: () => go('#/deck') }); };
+    v.querySelector('.deckAll').onclick = () => Deck.addMany(items, 4);
   },
 
   async liked(v) {
@@ -1126,7 +1126,7 @@ const Views = {
     };
     v.querySelector('.pa').onclick = () => playAll(items);
     v.querySelector('.sf').onclick = () => playAll(items.slice().sort(() => Math.random() - 0.5));
-    v.querySelector('.dk').onclick = () => { const n = Math.min(Deck.max - Deck.count(), items.length); items.slice(0, n).forEach(i => Deck.add(i, true)); toast(n > 0 ? `${n}개 영상을 멀티뷰에 넣었습니다` : '멀티뷰가 가득 찼습니다', { action: '열기', onAction: () => go('#/deck') }); };
+    v.querySelector('.dk').onclick = () => Deck.count() >= Deck.max ? toast('멀티뷰가 가득 찼습니다', { action: '열기', onAction: () => go('#/deck') }) : Deck.addMany(items, Deck.max - Deck.count());
     v.querySelector('.more').onclick = (e) => {
       e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect();
       popMenu(r.right - 220, r.bottom + 4, [
@@ -1305,7 +1305,7 @@ const Views = {
       ${window.__REMOTE || window.TDAndroid ? '' : `<div class="setRow xferRow"><div class="sl"><b>안드로이드 앱으로 로그인 보내기</b><span>${THIS_DEV}에 로그인한 YouTube 계정과 방송사(MBC·SBS) 로그인을 같은 Wi-Fi의 TubeDeck 안드로이드 앱으로 넘깁니다. 폰 카메라로 QR을 찍으면 돼요.</span></div><button class="btn xferBtn">${ic('phone', 'sm')}QR 보기</button></div>`}
     </div>
     <div class="setCard"><h2>재생</h2>
-      ${window.__REMOTE || !appBM() ? '' : `<div class="setRow"><div class="sl"><b>브라우저 모드 (유튜브 플레이어)</b><span>켜면 영상을 유튜브 공식 플레이어로 보고, 광고는 앱이 막아요. 봇 확인에 거의 걸리지 않아요. 멀티뷰·소리만 듣기·화질 고르기·구간 분석 같은 TubeDeck 모드 기능은 끄면(TubeDeck 모드) 보여요.</span></div>${sw('browserMode')}</div>`}
+      ${window.__REMOTE || !appBM() ? '' : `<div class="setRow"><div class="sl"><b>브라우저 모드 (유튜브 플레이어)</b><span>켜면 영상을 유튜브 공식 플레이어로 보고, 광고는 앱이 막아요. 봇 확인에 거의 걸리지 않아요. 소리만 듣기·화질 고르기·구간 분석 같은 TubeDeck 모드 기능은 끄면(TubeDeck 모드) 보여요. 멀티뷰는 두 모드 모두 돼요(브라우저 모드는 칸마다 유튜브 플레이어).</span></div>${sw('browserMode')}</div>`}
       <div class="setRow${bo}"><div class="sl"><b>기본 화질</b><span>자동은 창 크기와 화면 배율에 맞춰 고릅니다. 끊기면 자동으로 낮춥니다.</span></div>${sel('quality', qOpts)}</div>
       <div class="setRow${bo}"><div class="sl"><b>코덱 우선순위</b><span>H.264는 가장 가볍고 호환성이 좋습니다. AV1은 같은 화질에서 데이터를 덜 씁니다.</span></div>${sel('codec', [['auto', '자동'], ['avc1', 'H.264 우선 (가벼움)'], ['av01', 'AV1 우선 (고효율)']])}</div>
       <div class="setRow"><div class="sl"><b>다음 영상 자동 재생</b><span>영상이 끝나면 5초 뒤 다음 추천 영상(또는 재생목록 다음 영상)을 재생합니다.</span></div>${sw('autoplay')}</div>
@@ -1749,7 +1749,7 @@ const SIDE_ITEMS = [
   ['subch', '', 'subs', '구독 채널 목록'],
 ];
 function sideHidden(k) {
-  if (bmActive() && TD_ONLY_SIDE.includes(k)) return true; // 브라우저 모드: TubeDeck 모드 기능(멀티뷰)은 메뉴에 안 보임
+  if (bmActive() && TD_ONLY_SIDE.includes(k)) return true; // 브라우저 모드: TubeDeck 모드 전용 메뉴 (지금은 없음)
   if (k === 'tv' && S.showTV === false) return true;
   return (S.sideHide || []).includes(k);
 }

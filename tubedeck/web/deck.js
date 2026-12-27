@@ -71,22 +71,39 @@ const Deck = {
     this.saveT = setTimeout(() => API.send('/api/lib/deck', { tiles: this.tiles.map(t => plainItem(t.item)), layout: this.layout, audio: this.audio, fill: this.fill, showInd: this.showInd }).catch(() => { }), 600);
   },
 
+  // 넣기: 결과를 Promise 로 돌려줌 — 'added' · 'dup' · 'full' · 'blocked' · 'bad' (브라우저 모드는 볼 수 있는 영상인지 확인한 뒤라 늦게 끝남)
   add(item, quiet, at) {
-    if (!item || !item.id) return;
-    if (item.type === 'channel' || item.type === 'playlist') { toast('영상만 멀티뷰에 넣을 수 있습니다'); return; }
-    // 브라우저 모드: 퍼가기 막힌 영상은 칸(유튜브 플레이어)에서 재생이 안 됨 → 알리고 넣지 않음 (12-27 사용자)
+    if (!item || !item.id) return Promise.resolve('bad');
+    if (item.type === 'channel' || item.type === 'playlist') { if (!quiet) toast('영상만 멀티뷰에 넣을 수 있습니다'); return Promise.resolve('bad'); }
+    // 브라우저 모드: 유튜브 플레이어로 재생할 수 없는 영상(채널 설정)은 칸에서 안 됨 → 알리고 넣지 않음 (12-27 사용자)
     if (typeof bmActive === 'function' && bmActive() && /^[\w-]{11}$/.test(item.id) && !item.local && !/^\/lv\//.test(item.thumb || '') && !item._embOk) {
-      const no = () => toast(`'${(item.title || '이 영상').slice(0, 40)}'은(는) 브라우저 모드에서는 멀티뷰로 볼 수 없는 영상이에요. 큰 화면에서는 볼 수 있어요.`, { err: true, action: '열기', onAction: () => go('#/watch/' + item.id) });
-      if (Player.noEmbed(item.id)) { no(); return; }
+      const no = () => { toast(`'${(item.title || '이 영상').slice(0, 40)}'은(는) 브라우저 모드에서는 멀티뷰로 볼 수 없는 영상이에요. 큰 화면에서는 볼 수 있어요.`, { err: true, action: '열기', onAction: () => go('#/watch/' + item.id) }); return 'blocked'; };
+      if (Player.noEmbed(item.id)) return Promise.resolve(no());
+      if (this.tiles.some(t => t.item.id === item.id)) return Promise.resolve(this._add(item, quiet, at)); // 이미 있음 (확인 없이 알림)
       // 여러 개를 한꺼번에 넣어도 고른 차례대로 (확인을 하나씩 이어서)
-      this._embQ = (this._embQ || Promise.resolve()).then(() => API.get('/api/embedok?id=' + encodeURIComponent(item.id), { timeout: 7000 }).then((r) => {
-        if (r && r.embed === false) { Player.noEmbed(item.id, true); no(); return; }
-        this.add(Object.assign({}, item, { _embOk: 1 }), quiet, at);
-      }).catch(() => this.add(Object.assign({}, item, { _embOk: 1 }), quiet, at))); // 확인 못 하면 넣음 (칸에서 막히면 그 칸에 안내)
-      return;
+      const go2 = () => this._add(Object.assign({}, item, { _embOk: 1 }), quiet, at);
+      const pr = (this._embQ || Promise.resolve()).then(() => API.get('/api/embedok?id=' + encodeURIComponent(item.id), { timeout: 7000 })
+        .then((r) => { if (r && r.embed === false) { Player.noEmbed(item.id, true); return no(); } return go2(); }, () => go2())); // 확인 못 하면 넣음 (칸에서 막히면 그 칸에 안내)
+      this._embQ = pr.catch(() => { });
+      return pr;
     }
-    if (this.tiles.some(t => t.item.id === item.id)) { if (!quiet) toast('이미 멀티뷰에 있는 영상입니다', { action: '열기', onAction: () => go('#/deck') }); return; }
-    if (at === undefined && this.tiles.length >= this.max) { toast(`멀티뷰에는 최대 ${this.max}개까지 넣을 수 있습니다`, { err: true }); return; }
+    return Promise.resolve(this._add(item, quiet, at));
+  },
+  // 여러 개 넣기: 실제로 들어간 수만 알림
+  addMany(items, max) {
+    const list = items.filter(i => i && i.type !== 'channel' && i.type !== 'playlist').slice(0, max === undefined ? items.length : max);
+    if (!list.length) { toast('추가할 영상이 없습니다'); return Promise.resolve(0); }
+    return Promise.all(list.map(i => this.add(i, true))).then((rs) => {
+      const n = rs.filter(r => r === 'added').length, full = rs.includes('full');
+      if (n) toast(`${n}개 영상을 멀티뷰에 넣었습니다` + (full ? ' (가득 참)' : ''), { action: '열기', onAction: () => go('#/deck') });
+      else if (full) toast(`멀티뷰에는 최대 ${this.max}개까지 넣을 수 있습니다`, { err: true });
+      else if (rs.every(r => r === 'dup')) toast('이미 멀티뷰에 있는 영상입니다', { action: '열기', onAction: () => go('#/deck') });
+      return n;
+    });
+  },
+  _add(item, quiet, at) {
+    if (this.tiles.some(t => t.item.id === item.id)) { if (!quiet) toast('이미 멀티뷰에 있는 영상입니다', { action: '열기', onAction: () => go('#/deck') }); return 'dup'; }
+    if (at === undefined && this.tiles.length >= this.max) { if (!quiet) toast(`멀티뷰에는 최대 ${this.max}개까지 넣을 수 있습니다`, { err: true }); return 'full'; }
     const tile = { item: Object.assign({}, plainItem(item), { start: item.start }) };
     if (at !== undefined && at < this.tiles.length) { this.disposeTile(this.tiles[at]); this.tiles[at] = tile; }
     else this.tiles.push(tile);
@@ -94,6 +111,7 @@ const Deck = {
     const b = $('#side .nav[data-go="#/deck"]'); if (b) { b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump'); }
     if (this.mounted) this.render();
     else if (!quiet) toast(`멀티뷰에 추가했습니다 (${this.tiles.length}/${this.max})`, { action: '멀티뷰 열기', onAction: () => go('#/deck') });
+    return 'added';
   },
   remove(i) {
     const t = this.tiles[i]; if (!t) return;

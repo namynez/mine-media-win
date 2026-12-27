@@ -191,10 +191,11 @@ const Watch = {
   // 지금 보는 영상을 지금 위치부터 멀티뷰에 넣기
   addToDeck() {
     const it = this.deckIt, p = this.player; if (!it || !p) return;
-    const n0 = Deck.count();
-    Deck.add(Object.assign({}, it, { start: Math.floor(p.v.currentTime || 0) }));
-    // 전체 화면에서는 아래쪽 알림이 안 보여서 영상 위에도 알림
-    p.toastIn(Deck.count() > n0 ? `멀티뷰에 추가했어요 (${Deck.count()}/${Deck.max})` : Deck.tiles.some(t => t.item.id === it.id) ? '이미 멀티뷰에 있어요' : `멀티뷰는 ${Deck.max}개까지예요`, 2200);
+    // 결과가 나온 뒤에 알림 (브라우저 모드는 볼 수 있는 영상인지 확인한 뒤) — 전체 화면에서는 아래쪽 알림이 안 보여서 영상 위에도
+    Deck.add(Object.assign({}, it, { start: Math.floor((p.v && p.v.currentTime) || 0) })).then((r) => {
+      const m = { added: `멀티뷰에 추가했어요 (${Deck.count()}/${Deck.max})`, dup: '이미 멀티뷰에 있어요', full: `멀티뷰는 ${Deck.max}개까지예요`, blocked: '브라우저 모드에서는 멀티뷰로 볼 수 없는 영상이에요' }[r];
+      if (m && p.toastIn) p.toastIn(m, 2200);
+    });
   },
   renderInfo(box, w) {
     let sub = w.auth ? w.subscribed : isSubscribed(w.channelId);
