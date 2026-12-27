@@ -317,7 +317,7 @@ const Watch = {
         { td: 1, icon: 'camera', label: '지금 장면 저장', k: 'S', fn: () => p.snapshot() },
         w.live ? null : Offline.item(it, { title: w.title, channel: w.channel, duration: it.duration || (p.duration() ? fmtTime(p.duration()) : '') }),
         { icon: 'playlist', label: '재생목록에 저장…', fn: () => saveToListDialog(it) },
-        { td: 1, icon: 'deck', label: '멀티뷰에 추가', fn: () => this.addToDeck() },
+        { icon: 'deck', label: '멀티뷰에 추가', fn: () => this.addToDeck() },
         Offline.exportItem(Object.assign({}, it, { title: w.title })),
         '-',
         // 안드로이드: 공유 버튼은 기기 공유 화면이라, 주소 복사는 여기서 바로

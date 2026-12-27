@@ -77,10 +77,11 @@ async function setPlayMode(browser, quiet) { // quiet: 설정 화면의 스위�
   S.browserMode = !!browser; S._bm = !!(S._bmCap && browser);
   if (!quiet) saveSettings({ browserMode: !!browser });
   bmSync(); viewCache.clear(); renderSide();
+  if (typeof Deck !== 'undefined' && Deck.modeChanged) Deck.modeChanged(); // 멀티뷰 칸을 새 모드로 다시 엶
   if (quiet) return;
-  toast(browser ? '브라우저 모드: 유튜브 플레이어로 봐요' : 'TubeDeck 모드: 멀티뷰·화질·소리만 듣기 등을 쓸 수 있어요', { ms: 3500 });
+  toast(browser ? '브라우저 모드: 유튜브 플레이어로 봐요' : 'TubeDeck 모드: 화질·소리만 듣기 등을 쓸 수 있어요', { ms: 3500 });
   const p = typeof Watch !== 'undefined' && Watch.player;
-  if (/^#\/deck/.test(location.hash) && browser) { go('#/home'); return; }
+  if (/^#\/deck/.test(location.hash)) { route(true); return; }
   if (p && p.meta && location.hash.startsWith('#/watch')) {
     const t = (p.v && p.v.currentTime) || 0, playing = !!(p.v && !p.v.paused);
     await p.load(p.meta, { start: t, autoplay: playing || !!p.yw });
@@ -288,7 +289,7 @@ function videoActions(it) {
     { icon: 'play', label: '재생', fn: () => openVideo(it) },
     { icon: 'queueNext', label: '다음에 재생', fn: () => Queue.add(it, true) },
     { icon: 'queue', label: Queue.has(it.id) ? '대기열에 있음' : '대기열에 추가', fn: () => Queue.add(it) },
-    { td: 1, icon: 'deck', label: '멀티뷰에 추가', fn: () => Deck.add(it) },
+    { icon: 'deck', label: '멀티뷰에 추가', fn: () => Deck.add(it) },
     '-',
     { icon: 'later', label: inLater ? '나중에 볼 동영상에서 빼기' : '나중에 볼 동영상에 저장', fn: () => toggleLater(it) },
     { icon: 'playlist', label: '재생목록에 저장…', fn: () => saveToListDialog(it) },
@@ -732,7 +733,7 @@ async function route(force) {
       case 'local': v.dataset.cache = '0'; await LV.home(v); break;
       case 'lv': v.dataset.cache = '0'; await LV.show(v, parts[1], q); break;
       case 'tv': if (parts[1]) { v.dataset.cache = '0'; await TV.show(v, parts[1]); } else await TV.home(v); break;
-      case 'deck': v.dataset.cache = '0'; if (bmActive()) { tdOnlyPage(v, '멀티뷰'); break; } v.className = 'view full'; Deck.mount(v); break;
+      case 'deck': v.dataset.cache = '0'; v.className = 'view full'; Deck.mount(v); break; // 두 모드 모두 (브라우저 모드는 칸마다 유튜브 플레이어)
       case 'shorts': v.dataset.cache = '0'; await Shorts.show(v, parts[1]); break;
       case 'settings': v.dataset.cache = '0'; await Views.settings(v); break;
       default: v.appendChild(emptyBox('info', '페이지를 찾을 수 없습니다', ''));

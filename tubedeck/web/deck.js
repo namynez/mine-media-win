@@ -78,10 +78,11 @@ const Deck = {
     if (typeof bmActive === 'function' && bmActive() && /^[\w-]{11}$/.test(item.id) && !item.local && !/^\/lv\//.test(item.thumb || '') && !item._embOk) {
       const no = () => toast(`'${(item.title || '이 영상').slice(0, 40)}'은(는) 브라우저 모드에서는 멀티뷰로 볼 수 없는 영상이에요. 큰 화면에서는 볼 수 있어요.`, { err: true, action: '열기', onAction: () => go('#/watch/' + item.id) });
       if (Player.noEmbed(item.id)) { no(); return; }
-      API.get('/api/embedok?id=' + encodeURIComponent(item.id), { timeout: 7000 }).then((r) => {
+      // 여러 개를 한꺼번에 넣어도 고른 차례대로 (확인을 하나씩 이어서)
+      this._embQ = (this._embQ || Promise.resolve()).then(() => API.get('/api/embedok?id=' + encodeURIComponent(item.id), { timeout: 7000 }).then((r) => {
         if (r && r.embed === false) { Player.noEmbed(item.id, true); no(); return; }
         this.add(Object.assign({}, item, { _embOk: 1 }), quiet, at);
-      }).catch(() => this.add(Object.assign({}, item, { _embOk: 1 }), quiet, at)); // 확인 못 하면 넣음 (칸에서 막히면 그 칸에 안내)
+      }).catch(() => this.add(Object.assign({}, item, { _embOk: 1 }), quiet, at))); // 확인 못 하면 넣음 (칸에서 막히면 그 칸에 안내)
       return;
     }
     if (this.tiles.some(t => t.item.id === item.id)) { if (!quiet) toast('이미 멀티뷰에 있는 영상입니다', { action: '열기', onAction: () => go('#/deck') }); return; }
@@ -101,6 +102,11 @@ const Deck = {
     if (this.focus >= this.tiles.length) this.focus = Math.max(0, this.tiles.length - 1);
     if (this.spot === i) this.spot = -1; else if (this.spot > i) this.spot--;
     this.save(); updateSideCounts(); this.render();
+  },
+  // 모드를 바꾸면 칸을 새 방식으로 다시 엶 (TubeDeck 모드 ↔ 유튜브 플레이어)
+  modeChanged() {
+    this.tiles.forEach(t => { if (t.player) t.item.start = Math.floor((t.player.v && t.player.v.currentTime) || t.item.start || 0); this.disposeTile(t); t.loaded = false; });
+    if (this.mounted) this.render();
   },
   disposeTile(t) { if (t.chat) { t.chat.stop(); t.chat = null; } if (t.player) { t.player.destroy(); t.player = null; } if (t.box) t.box.remove(); t.box = null; },
   clear() { this.tiles.forEach(t => this.disposeTile(t)); this.tiles = []; this.spot = -1; this.focus = 0; this.save(); updateSideCounts(); this.render(); },
@@ -127,7 +133,7 @@ const Deck = {
     const r = this.root = h(`<div class="deck"><div class="deckMain">
       <div class="deckBar">
         <button class="ibtn dBack" title="뒤로">${ic('back')}</button>
-        <h2>${ic('deck')}멀티뷰 <span class="sub cnt" style="color:var(--sub);font-weight:500;font-size:14px"></span></h2>
+        <h2>${ic('deck')}멀티뷰 <span class="sub cnt" style="color:var(--sub);font-weight:500;font-size:14px"></span></h2><span class="bmNote" title="브라우저 모드: 칸마다 유튜브 플레이어로 재생해요. 일부 영상은 멀티뷰로 볼 수 없어요. 화질·꽉 채우기·채팅은 TubeDeck 모드에서.">브라우저 모드 · 유튜브 플레이어</span>
         <div class="seg2 lay"></div>
         <div class="seg2"><button class="pp" title="모두 재생 / 모두 멈춤">${ic('play')}</button><button class="pa" title="모두 재생">${ic('play')}</button><button class="pz" title="모두 멈춤">${ic('pause')}</button></div>
         <div class="seg2 aud"><span class="segL">소리</span><button data-m="focus" title="한 화면의 소리만 (A) — 칸의 🔊 단추로 어느 칸인지 고르기">${ic('volHigh')}<span style="margin-left:4px">한 화면만</span></button><button data-m="mix" title="모든 화면의 소리를 함께">${ic('mix')}<span style="margin-left:4px">모두</span></button><button data-m="off" title="모든 화면 소리 끄기">${ic('volOff')}<span style="margin-left:4px">모두 꺼짐</span></button><button class="indB" title="소리 나는 칸에 빨간 '🔊 소리' 표시 보이기/숨기기"><span>소리 표시</span></button></div>
@@ -276,7 +282,7 @@ const Deck = {
         if (i === this.spot) t.box.style.gridArea = `1/1/${this.tiles.length}/2`;
         else { const k = i < this.spot ? i : i - 1; t.box.style.gridArea = `${k + 1}/2/${k + 2}/3`; }
       } else t.box.style.gridArea = (L.areas && L.areas[i]) || '';
-      t.player.el.classList.toggle('fit-cover', this.fill);
+      t.player.el.classList.toggle('fit-cover', this.fill && !bmActive()); // 유튜브 플레이어는 꽉 채우기 없음
     });
     // 순서 맞추기
     this.tiles.forEach((t, i) => { if (grid.children[i] !== t.box) grid.insertBefore(t.box, grid.children[i] || null); });
@@ -330,7 +336,7 @@ const Deck = {
     if (TV.isTV(t.item.id)) box.querySelector('.ch').style.display = 'none';
     const upd = () => { box.querySelector('.tt b').textContent = t.item.title || ''; box.querySelector('.tt span').textContent = t.item.channel || ''; };
     upd();
-    if (!t.item.title) API.get('/api/watch?id=' + t.item.id).then(w => { t.item.title = w.title; t.item.channel = w.channel; t.item.channelId = w.channelId; upd(); this.save(); }).catch(() => { });
+    if (!t.item.title) API.get((bmActive() ? '/api/bmeta?id=' : '/api/watch?id=') + t.item.id) // 브라우저 모드는 가벼운 제목만.then(w => { t.item.title = w.title; t.item.channel = w.channel; t.item.channelId = w.channelId; upd(); this.save(); }).catch(() => { });
     box.querySelector('.au').onclick = (e) => { e.stopPropagation(); this.soundBtn(idx()); };
     box.querySelector('.auPill').onclick = (e) => { e.stopPropagation(); this.soundBtn(idx()); p.ui(); };
     box.querySelector('.ch').onclick = (e) => { e.stopPropagation(); this.toggleChat(t); };

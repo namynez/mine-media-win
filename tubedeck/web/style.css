@@ -1864,8 +1864,12 @@ html.tdios .deckMain.fakeFs > .fakeFsR{right:auto;left:max(10px,env(safe-area-in
 .setRow.bmOff{opacity:.45;pointer-events:none}
 .setRow.bmOff .sl span::after{content:" · 브라우저 모드에서는 유튜브 플레이어가 정해요 (TubeDeck 모드에서 쓸 수 있어요)";color:#9fe870}
 
-/* 브라우저 모드 (html.bm): TubeDeck 모드에서만 되는 기능은 보이지 않게 (12-24 사용자: 두 모드를 섞지 않음, 멀티뷰도 TubeDeck 모드 기능) */
-html.bm :is([data-a="deck"],.iosDeck,.deckAll,.dk,.pvDeck,.pvBtn,.b-deck,.bm-deck,.deckN,[data-a="pv"],.iosSnd){display:none!important}
+/* 브라우저 모드 (html.bm): TubeDeck 모드에서만 되는 기능은 보이지 않게 (12-24 사용자: 두 모드를 섞지 않음)
+   12-27 사용자: 멀티뷰는 두 모드 모두, 방식만 다르게 → 멀티뷰 단추는 보임. 브라우저 모드 멀티뷰는 칸마다 유튜브 플레이어, 꽉 채우기·채팅은 없음 */
+html.bm :is(.pvDeck,.pvBtn,[data-a="pv"],.iosSnd){display:none!important}
+html.bm .deck :is(.deckBar .fl,.thead .ch){display:none!important}
+.deck .bmNote{display:none;font-size:12px;color:var(--sub);white-space:nowrap}
+html.bm .deck .bmNote{display:inline}
 /* 쇼츠 칸: TubeDeck 줄 없이 유튜브 플레이어만 */
 .pl.tile.ytMode .bmBar,.shorts .pl .bmBar{display:none!important}
 .pl.tile.ytMode .ytHost{bottom:0}
