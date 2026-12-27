@@ -35,6 +35,7 @@ func browserModeInfoLocked(m map[string]any) map[string]any {
 
 // 브라우저 모드에서 영상을 열 때: 유튜브에 영상 주소를 묻지 않고(봇 확인에 안 걸림) 제목·챕터만
 func registerBrowserMode(mux *http.ServeMux) {
+	registerEmbedOK(mux)
 	mux.HandleFunc("/api/bmeta", func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("id")
 		if !reVideoID.MatchString(id) {
@@ -53,6 +54,24 @@ func registerBrowserMode(mux *http.ServeMux) {
 			out["chapters"] = parseChapters(j)
 		}
 		if e := <-embC; e != 0 {
+			out["embed"] = e > 0
+		}
+		writeJSON(w, out)
+	})
+}
+
+// 퍼가기 허용 여부만 (브라우저 모드 멀티뷰에 넣기 전에 확인): embed = true/false, 모르면 없음
+func registerEmbedOK(mux *http.ServeMux) {
+	mux.HandleFunc("/api/embedok", func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		if !reVideoID.MatchString(id) {
+			http.Error(w, "bad id", 400)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		defer cancel()
+		out := map[string]any{"id": id}
+		if e := embedOK(ctx, id); e != 0 {
 			out["embed"] = e > 0
 		}
 		writeJSON(w, out)

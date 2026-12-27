@@ -74,6 +74,16 @@ const Deck = {
   add(item, quiet, at) {
     if (!item || !item.id) return;
     if (item.type === 'channel' || item.type === 'playlist') { toast('영상만 멀티뷰에 넣을 수 있습니다'); return; }
+    // 브라우저 모드: 퍼가기 막힌 영상은 칸(유튜브 플레이어)에서 재생이 안 됨 → 알리고 넣지 않음 (12-27 사용자)
+    if (typeof bmActive === 'function' && bmActive() && /^[\w-]{11}$/.test(item.id) && !item.local && !/^\/lv\//.test(item.thumb || '') && !item._embOk) {
+      const no = () => toast(`'${(item.title || '이 영상').slice(0, 40)}'은(는) 채널이 퍼가기를 막아 둔 영상이라 브라우저 모드 멀티뷰에서는 볼 수 없어요. 큰 화면으로 열면 볼 수 있어요.`, { err: true, action: '열기', onAction: () => go('#/watch/' + item.id) });
+      if (Player.noEmbed(item.id)) { no(); return; }
+      API.get('/api/embedok?id=' + encodeURIComponent(item.id), { timeout: 7000 }).then((r) => {
+        if (r && r.embed === false) { Player.noEmbed(item.id, true); no(); return; }
+        this.add(Object.assign({}, item, { _embOk: 1 }), quiet, at);
+      }).catch(() => this.add(Object.assign({}, item, { _embOk: 1 }), quiet, at)); // 확인 못 하면 넣음 (칸에서 막히면 그 칸에 안내)
+      return;
+    }
     if (this.tiles.some(t => t.item.id === item.id)) { if (!quiet) toast('이미 멀티뷰에 있는 영상입니다', { action: '열기', onAction: () => go('#/deck') }); return; }
     if (at === undefined && this.tiles.length >= this.max) { toast(`멀티뷰에는 최대 ${this.max}개까지 넣을 수 있습니다`, { err: true }); return; }
     const tile = { item: Object.assign({}, plainItem(item), { start: item.start }) };
