@@ -336,7 +336,7 @@ const Deck = {
     if (TV.isTV(t.item.id)) box.querySelector('.ch').style.display = 'none';
     const upd = () => { box.querySelector('.tt b').textContent = t.item.title || ''; box.querySelector('.tt span').textContent = t.item.channel || ''; };
     upd();
-    if (!t.item.title) API.get((bmActive() ? '/api/bmeta?id=' : '/api/watch?id=') + t.item.id) // 브라우저 모드는 가벼운 제목만.then(w => { t.item.title = w.title; t.item.channel = w.channel; t.item.channelId = w.channelId; upd(); this.save(); }).catch(() => { });
+    if (!t.item.title) API.get((bmActive() ? '/api/bmeta?id=' : '/api/watch?id=') + t.item.id).then(w => { t.item.title = w.title; t.item.channel = w.channel; t.item.channelId = w.channelId; upd(); this.save(); }).catch(() => { });
     box.querySelector('.au').onclick = (e) => { e.stopPropagation(); this.soundBtn(idx()); };
     box.querySelector('.auPill').onclick = (e) => { e.stopPropagation(); this.soundBtn(idx()); p.ui(); };
     box.querySelector('.ch').onclick = (e) => { e.stopPropagation(); this.toggleChat(t); };

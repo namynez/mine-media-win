@@ -53,7 +53,7 @@ function appBM() { return phoneBM() || !!window.TDPC; }
 if (window.TDPC) document.documentElement.classList.add('tdpc');
 function bmCapable() { return !!(S._bmCap && appBM() && !window.__REMOTE); }
 function bmActive() { return !!(S._bm && bmCapable()); }
-const TD_ONLY_SIDE = ['deck']; // 오프라인 보관함은 브라우저 모드에서도 (12-25 사용자)
+const TD_ONLY_SIDE = []; // 오프라인 보관함은 브라우저 모드에서도 (12-25 사용자), 멀티뷰도 두 모드 모두 (12-27 사용자)
 // 메뉴 항목 중 TubeDeck 모드 전용(td: 1)은 브라우저 모드에서 뺌
 function bmFilter(items) {
   if (!bmActive()) return items;
