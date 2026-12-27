@@ -76,7 +76,7 @@ const Deck = {
     if (item.type === 'channel' || item.type === 'playlist') { toast('영상만 멀티뷰에 넣을 수 있습니다'); return; }
     // 브라우저 모드: 퍼가기 막힌 영상은 칸(유튜브 플레이어)에서 재생이 안 됨 → 알리고 넣지 않음 (12-27 사용자)
     if (typeof bmActive === 'function' && bmActive() && /^[\w-]{11}$/.test(item.id) && !item.local && !/^\/lv\//.test(item.thumb || '') && !item._embOk) {
-      const no = () => toast(`'${(item.title || '이 영상').slice(0, 40)}'은(는) 채널이 퍼가기를 막아 둔 영상이라 브라우저 모드 멀티뷰에서는 볼 수 없어요. 큰 화면으로 열면 볼 수 있어요.`, { err: true, action: '열기', onAction: () => go('#/watch/' + item.id) });
+      const no = () => toast(`'${(item.title || '이 영상').slice(0, 40)}'은(는) 브라우저 모드에서는 멀티뷰로 볼 수 없는 영상이에요. 큰 화면에서는 볼 수 있어요.`, { err: true, action: '열기', onAction: () => go('#/watch/' + item.id) });
       if (Player.noEmbed(item.id)) { no(); return; }
       API.get('/api/embedok?id=' + encodeURIComponent(item.id), { timeout: 7000 }).then((r) => {
         if (r && r.embed === false) { Player.noEmbed(item.id, true); no(); return; }

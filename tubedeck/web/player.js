@@ -438,7 +438,7 @@ class Player {
       this.startYwin(0); return;
     }
     API.send('/api/log', '브라우저 모드 재생 실패: ' + this.meta.id + ' ' + why).catch(() => { });
-    this.showErr(blocked ? '채널이 퍼가기를 막아 둔 영상이라 브라우저 모드 멀티뷰에서는 볼 수 없어요. 큰 화면으로 열면 볼 수 있어요.' : why, false, true);
+    this.showErr(blocked ? '브라우저 모드에서는 멀티뷰로 볼 수 없는 영상이에요. 큰 화면에서는 볼 수 있어요.' : why, false, true);
   }
   // ---- 퍼가기가 막힌 영상: 앱(폰 앱·PC 창)이 이 칸 자리에 유튜브 화면(m.youtube.com)을 끼워 넣고 재생 상태를 알려 줌 (YtFrame.Yw) ----
   startYwin(start) {
