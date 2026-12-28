@@ -933,7 +933,7 @@ body.miniwin .view{padding:0!important;height:100%}
 /* 설정 › 왼쪽 메뉴 */
 .sideTog .chip{display:inline-flex;align-items:center;gap:6px}
 .sideTog .chip:not(.on){opacity:.5}
-.setCard.flash{animation:setFlash 1.6s ease}
+.setCard.flash,.wSide.flash{animation:setFlash 1.6s ease}
 @keyframes setFlash{0%,40%{box-shadow:0 0 0 2px var(--accent)}100%{box-shadow:0 0 0 0 transparent}}
 
 /* ===== 폰으로 조작 (원격) ===== */

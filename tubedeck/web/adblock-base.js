@@ -88,6 +88,16 @@
     var FSB = '.ytp-fullscreen-button,.ytwPlayerBottomControlsFullscreenButtonWrapper';
     function toHost(e) { e.preventDefault(); e.stopImmediatePropagation(); try { parent.postMessage({ tdFs: 1 }, '*'); } catch (x) { } }
     document.addEventListener('click', function (e) { if (window.__tdHostFs && e.target.closest && e.target.closest(FSB)) toHost(e); }, true);
+    // 추천 영상(끝 화면·'동영상 더보기' 목록의 링크)을 누르면 TubeDeck 이 열도록 (새 창·이 칸 안 이동 대신), '동영상 더보기' 단추는 TubeDeck 의 목록으로
+    var MORE = '.ytmFullscreenRelatedVideosEntryPointViewModelButton,[class*="FullscreenRelatedVideosEntryPoint"]';
+    var vidOf = function (a) { var m = String(a && a.href || '').match(/[?&]v=([\w-]{11})|youtu\.be\/([\w-]{11})|\/shorts\/([\w-]{11})/); return m ? (m[1] || m[2] || m[3]) : ''; };
+    var grab = function (e) {
+      var t = e.target; if (!t || !t.closest) return;
+      if (t.closest(MORE)) { e.preventDefault(); e.stopImmediatePropagation(); if (e.type === 'click') try { parent.postMessage({ tdMore: 1 }, '*'); } catch (x) { } return; }
+      var a = t.closest('a[href]'), id = vidOf(a);
+      if (id && !t.closest('.ytp-title, .ytwPlayerTopControlsTitleWrapper, embedded-player-video-details')) { e.preventDefault(); e.stopImmediatePropagation(); if (e.type === 'click') try { parent.postMessage({ tdOpen: id }, '*'); } catch (x) { } }
+    };
+    ['click', 'pointerup', 'mouseup', 'touchend'].forEach(function (n) { document.addEventListener(n, grab, true); });
     document.addEventListener('dblclick', function (e) { if (window.__tdHostFs && e.target.closest && !e.target.closest('button,[role=button],yt-progress-bar,#bottom-sheet-wrapper')) toHost(e); }, true);
   })();
   // 재생 중 마우스를 2.5초 안 움직이면 영상 위 포인터 숨기기 (공식 플레이어·유튜브 화면, 전체 화면이든 작은 화면이든 — 12-26 사용자)

@@ -400,6 +400,15 @@ class Player {
     document.addEventListener('mouseover', (e) => { const i = e.target && e.target.tagName === 'IFRAME'; if (i) inside = true; else if (inside) { inside = false; send('leave'); } }, true);
     document.documentElement.addEventListener('mouseleave', () => { inside = false; send('leave'); });
   }
+  showMore() {
+    if (this.fsOn || this.el.classList.contains('fakeFs')) this.toggleFS();
+    setTimeout(() => {
+      const s = document.querySelector('.wSide .upNext') || document.querySelector('.wSide');
+      if (!s) { toast('추천 영상은 영상 아래·옆 목록에 있어요'); return; }
+      s.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const box = document.querySelector('.wSide'); if (box) { box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash'); setTimeout(() => box.classList.remove('flash'), 1600); }
+    }, this.fsOn ? 400 : 0);
+  }
   audAsk(op, i) {
     const f = this.$('.ytHost iframe') || this.$('iframe'); if (!f || !f.contentWindow) return;
     try { f.contentWindow.postMessage({ td: 'aud', op, i }, '*'); } catch (e) { }
@@ -407,9 +416,13 @@ class Player {
   audWatch() {
     if (this._audL) return;
     this._audL = (e) => {
-      const d = e.data; if (!d || !(d.tdAud || d.tdFs)) return;
+      const d = e.data; if (!d || !(d.tdAud || d.tdFs || d.tdMore || d.tdOpen)) return;
       const f = this.$('.ytHost iframe') || this.$('iframe'); if (!f || e.source !== f.contentWindow) return;
       if (d.tdFs) { this.toggleFS(); return; } // 플레이어 안 ⛶·두 번 클릭 (PC): 영상 칸 전체 화면으로
+      // 플레이어 안 추천 영상(끝 화면·'동영상 더보기' 목록)을 누름 → TubeDeck 에서 열기 (12-28: 브라우저로 열리거나 아무 일 없던 것)
+      if (d.tdOpen && /^[\w-]{11}$/.test(d.tdOpen)) { if (this.meta && d.tdOpen === this.meta.id) return; /* 제목·로고 = 지금 영상 */ if (this.fsOn || this.el.classList.contains('fakeFs')) this.toggleFS(); go('#/watch/' + d.tdOpen); return; }
+      // '동영상 더보기' = 유튜브 전체 화면용 목록이라 작은 플레이어에서는 화면 밖에 걸려 고를 수도 넘길 수도 없었음 → TubeDeck 의 '다음 동영상' 목록으로
+      if (d.tdMore) { this.showMore(); return; }
       if (!d.tdAud) return;
       this.aud = d.tdAud; this.el.classList.toggle('audOn', (d.tdAud.list || []).length > 1);
     };

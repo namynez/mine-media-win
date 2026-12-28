@@ -13,6 +13,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -718,10 +719,67 @@ func (h *wvNewH) NewWindowRequested(_ *wv2.ICoreWebView2, a *wv2.ICoreWebView2Ne
 		go wvCall(func() { wvCreate(u, "aux") })
 		return 0
 	}
+	// 유튜브 영상 주소(유튜브 플레이어의 '동영상 더보기'·끝 화면 추천 등)는 브라우저가 아니라 TubeDeck 에서 (12-28 사용자)
+	if id, t := wvYouTubeID(u); id != "" {
+		go wvCall(func() { wvOpenInApp(h.w, id, t) })
+		return 0
+	}
 	if strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
 		go openDefaultBrowser(u)
 	}
 	return 0
+}
+
+// 유튜브 영상 주소면 영상 id 와 시작 초
+func wvYouTubeID(u string) (string, int) {
+	pu, err := url.Parse(u)
+	if err != nil {
+		return "", 0
+	}
+	h := strings.TrimPrefix(strings.ToLower(pu.Hostname()), "www.")
+	h = strings.TrimPrefix(h, "m.")
+	id := ""
+	switch {
+	case h == "youtu.be":
+		id = strings.Trim(pu.Path, "/")
+	case h == "youtube.com" || h == "youtube-nocookie.com" || h == "music.youtube.com":
+		if pu.Path == "/watch" {
+			id = pu.Query().Get("v")
+		} else if p := strings.Split(strings.Trim(pu.Path, "/"), "/"); len(p) == 2 && (p[0] == "shorts" || p[0] == "embed" || p[0] == "live") {
+			id = p[1]
+		}
+	}
+	if !reVideoID.MatchString(id) {
+		return "", 0
+	}
+	t := 0
+	if ts := pu.Query().Get("t"); ts != "" {
+		ts = strings.TrimSuffix(ts, "s")
+		fmt.Sscan(ts, &t)
+	}
+	return id, t
+}
+
+// 이 창(유튜브 화면이면 그 위 TubeDeck 창)에서 그 영상을 엶
+func wvOpenInApp(w *wvWin, id string, t int) {
+	tw := w
+	if w.kind == "ov" && w.owner != nil {
+		tw = w.owner
+	}
+	if !tw.ready() {
+		for _, x := range wvWins {
+			if x.kind == "main" && x.ready() {
+				tw = x
+				break
+			}
+		}
+	}
+	if tw == nil || !tw.ready() {
+		return
+	}
+	logf("PC 창: 유튜브 링크 → TubeDeck 에서 열기 %s", id)
+	tw.c.Eval(fmt.Sprintf("location.hash='#/watch/%s'+(%d>0?'?t=%d':'')", id, t, t))
+	bringWindowFront(tw.hwnd)
 }
 
 func openDefaultBrowser(u string) {
