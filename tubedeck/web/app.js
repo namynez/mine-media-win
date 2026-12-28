@@ -1956,7 +1956,7 @@ async function boot() {
   await Deck.init(lib.deck);
   if (ACCT.loggedIn) loadGuide();
   Watch.init();
-  if (!mini) { Notify.init(); remoteLoop(); }
+  if (!mini) remoteLoop();
   setInterval(() => { fetch('/api/ping').catch(() => { }); }, 20000);
   const poll = async () => { await refreshState(); setTimeout(poll, TOOLS.ready ? 30000 : 2000); }; setTimeout(poll, 2000);
   window.addEventListener('beforeunload', () => navigator.sendBeacon('/api/bye'));

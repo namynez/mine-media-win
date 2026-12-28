@@ -81,7 +81,7 @@ const RC = {
     if (!b) {
       b = h('<button class="ibtn" id="rcBtn" title="폰으로 조작 (리모컨 연결 설정)"><svg class="i" viewBox="0 0 24 24"><path d="%P%"/></svg><i class="rcDot"></i></button>'.replace('%P%', 'M15 9H9c-.55 0-1 .45-1 1v12c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V10c0-.55-.45-1-1-1zm-3 6c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM7.05 6.05l1.41 1.41C9.37 6.56 10.62 6 12 6s2.63.56 3.54 1.46l1.41-1.41C15.68 4.78 13.93 4 12 4s-3.68.78-4.95 2.05zM12 0C8.96 0 6.21 1.23 4.22 3.22l1.41 1.41C7.26 3.01 9.51 2 12 2s4.74 1.01 6.36 2.64l1.41-1.41C17.79 1.23 15.04 0 12 0z'));
       b.onclick = () => go('#/settings?sec=remote');
-      const bell = $('#bellBtn'); bell ? bell.before(b) : $('#topRight').prepend(b);
+      const acct = $('#acct'); acct ? acct.before(b) : $('#topRight').prepend(b);
     }
     return b;
   },
@@ -241,7 +241,6 @@ if (REMOTE) {
   // 폰에서는 영상을 받지 않음: 미리보기·다른 프로그램 연결 끄기
   Preview.start = () => { };
   remoteLoop = () => { };
-  Notify.init = () => { };
 
   // 재생 화면으로 가면 PC에서 열고, 폰에는 리모컨
   const _route = route;
@@ -495,7 +494,7 @@ if (REMOTE) {
     R.start();
     // 리모컨 바꾸기 버튼 하나: 누르면 다른 리모컨(PC 조작·음악)과 PC 창 내리기·원래대로 목록
     const SW = { list: [], down: false };
-    const at = $('#bellBtn');
+    const at = $('#acct');
     const btn = h(`<button class="ibtn rcSw" title="다른 리모컨으로 · PC 창 내리기/원래대로"><svg class="i" viewBox="0 0 24 24"><path d="M7 7h11l-3-3 1.4-1.4L21.8 8l-5.4 5.4L15 12l3-3H7zm10 10H6l3 3-1.4 1.4L2.2 16l5.4-5.4L9 12l-3 3h11z"/></svg></button>`);
     if (at) at.parentNode.insertBefore(btn, at);
     const menu = h('<div class="rcSwMenu"></div>'); document.body.appendChild(menu);

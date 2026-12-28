@@ -51,7 +51,6 @@ type Library struct {
 	Queue      []LibVideo      `json:"queue"`
 	Lists      []LocalList     `json:"lists"`
 	Presets    json.RawMessage `json:"presets,omitempty"`
-	NotifySeen []string        `json:"notifySeen,omitempty"`
 }
 
 var (
@@ -92,7 +91,6 @@ func defaultSettings() map[string]any {
 		"codec":         "auto",    // auto | avc1 | av01
 		"normalize":     true,
 		"audioOnly":     false,
-		"notify":        true,
 		"showTV":        true,
 		"sideHide":      []any{},
 		"blockChannels": []any{},

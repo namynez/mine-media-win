@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -273,7 +272,6 @@ func registerExtraHandlers(mux *http.ServeMux) {
 	})
 
 	// ---- 새 영상·라이브 알림 ----
-	mux.HandleFunc("/api/notify", handleNotify)
 }
 
 func snapDir() string {
@@ -291,69 +289,4 @@ func safeName(s string) string {
 	return strings.TrimSpace(s)
 }
 
-// ---------------- 알림 ----------------
-
-func handleNotify(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
-	defer cancel()
-	var items []Item
-	expired := false
-	if loggedIn() {
-		if j, err := itPost(ctx, "browse", map[string]any{"browseId": "FEsubscriptions"}, true); err == nil && ytLoggedOut(j) {
-			expired = true // 저장해 둔 유튜브 로그인이 풀림 → 알림 창에 알림
-		} else if err == nil {
-			for _, it := range parsePage(j).Items {
-				if it.Type == "video" {
-					items = append(items, it)
-				}
-				if len(items) >= 40 {
-					break
-				}
-			}
-		}
-	}
-	for _, s := range librarySubs() {
-		for i, it := range channelLatest(ctx, s) {
-			if i >= 3 {
-				break
-			}
-			items = append(items, it)
-		}
-	}
-	libMu.Lock()
-	seen := map[string]bool{}
-	for _, id := range lib.NotifySeen {
-		seen[id] = true
-	}
-	first := len(lib.NotifySeen) == 0
-	var fresh []Item
-	for _, it := range items {
-		key := it.ID
-		if it.Live {
-			key = "live:" + it.ID
-		}
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		lib.NotifySeen = append(lib.NotifySeen, key)
-		// 오래된 영상은 알리지 않음 (처음 한 번은 모두 '본 것'으로)
-		if !first && (it.Live || ageSeconds(it.Published) < 2*86400) {
-			fresh = append(fresh, it)
-		}
-	}
-	if len(lib.NotifySeen) > 3000 {
-		lib.NotifySeen = lib.NotifySeen[len(lib.NotifySeen)-3000:]
-	}
-	libMu.Unlock()
-	saveLibraryLater()
-	if fresh == nil {
-		fresh = []Item{}
-	}
-	// 최근 목록(종 모양 버튼에 보여 줄 것)
-	recent := items
-	if len(recent) > 30 {
-		recent = recent[:30]
-	}
-	writeJSON(w, map[string]any{"fresh": fresh, "recent": recent, "expired": expired})
-}
+// 새 영상·라이브 알림(/api/notify)은 12-28 사용자 결정으로 뺌
