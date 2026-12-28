@@ -554,7 +554,8 @@ final class YwOverlay: NSObject, WKNavigationDelegate, WKUIDelegate {
   window.addEventListener('touchstart', function (e) {
     if (!mine(e)) return; stop(e);
     var t = e.touches[0], el = e.target.closest('[data-a], .menu div');
-    touch = { x: t.clientX, y: t.clientY, at: Date.now(), el: el, moved: false };
+    var mn = e.target.closest('.menu'); // 메뉴 안: 손가락으로 위아래 밀어 넘김 (12-28 사용자: 항목이 많으면 스크롤이 안 되고 잘림)
+    touch = { x: t.clientX, y: t.clientY, at: Date.now(), el: el, moved: false, menu: mn, st: mn ? mn.scrollTop : 0 };
     if (el && el.dataset && el.dataset.a === 'rail' && ui.classList.contains('on')) { drag = railAt(t.clientX); paint(); show(true); return; }
     clearTimeout(touch.hold);
     if (!el || !ui.classList.contains('on')) touch.hold = setTimeout(function () { // 길게 누르면 2배속 (놓으면 원래대로)
@@ -566,6 +567,7 @@ final class YwOverlay: NSObject, WKNavigationDelegate, WKUIDelegate {
     if (!mine(e) || !touch) return; stop(e);
     var t = e.touches[0];
     if (Math.abs(t.clientX - touch.x) > 10 || Math.abs(t.clientY - touch.y) > 10) touch.moved = true;
+    if (touch.menu) { touch.menu.scrollTop = touch.st - (t.clientY - touch.y); return; }
     if (drag != null) { drag = railAt(t.clientX); paint(); }
   }, { capture: true, passive: false });
   window.addEventListener('touchend', function (e) {
@@ -617,7 +619,7 @@ final class YwOverlay: NSObject, WKNavigationDelegate, WKUIDelegate {
     mLast = { at: now, x: e.clientX, y: e.clientY };
     mClickT = setTimeout(function () { mLast = null; if (paused()) { if (ended() || endSent) { doSeek(0); endSent = false; } doPlay(); } else doPause(); paint(); show(); }, 300);
   }, { capture: true });
-  window.addEventListener('wheel', function (e) { if (mine(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, passive: false });
+  window.addEventListener('wheel', function (e) { if (mine(e)) { var mn = e.target.closest && e.target.closest('.menu'); if (mn) mn.scrollTop += e.deltaY; e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, passive: false });
   // PC 창: 마우스가 화면 밖으로 나가면 바로 숨김(재생 중·메뉴 없을 때, TubeDeck 모드와 같게), 화면 밖을 누르면(이 화면이 초점을 잃음) 메뉴 닫기 (12-26 사용자)
   document.addEventListener('mouseleave', function () {
     if (!ui || mDrag || drag != null) return;

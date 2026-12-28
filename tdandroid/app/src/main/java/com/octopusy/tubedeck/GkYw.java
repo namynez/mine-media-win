@@ -76,7 +76,7 @@ final class GkYw {
                 .usePrivateMode(false).useTrackingProtection(false)
                 // 데스크톱 www.youtube.com 화면 (PC 창과 같게, 12-28: 모바일 m.youtube.com 은 Firefox 엔진에서도 재생 0.2초 뒤 유튜브 스스로 pauseVideo — PC 크롬 엔진에서도 그랬음)
                 .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_DESKTOP)
-                .viewportMode(GeckoSessionSettings.VIEWPORT_MODE_DESKTOP)
+                .viewportMode(GeckoSessionSettings.VIEWPORT_MODE_MOBILE) // 화면 폭 그대로 (넓게 그린 뒤 줄이면 여는 동안 크기가 바뀌어 보임)
                 .suspendMediaWhenInactive(false)
                 .build());
         s.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
@@ -143,6 +143,7 @@ final class GkYw {
         ready = false;
         pending.clear();
         final String u = "https://www.youtube.com/watch?v=" + vid + (t > 3 ? "&t=" + t + "s" : "");
+        reveal(false); // 유튜브 화면이 준비될 때까지(ok) 검게
         final GeckoSession s = session;
         if (Gk.extFailed()) s.loadUri(u); else Gk.whenExt(e -> { if (session == s) s.loadUri(u); }); // 조작 스크립트(확장)가 붙은 뒤에
     }
@@ -190,6 +191,14 @@ final class GkYw {
         clip.bringToFront();
     }
 
+    private final Runnable revealLate = () -> reveal(true);
+    private void reveal(boolean on) {
+        if (view == null) return;
+        ui.removeCallbacks(revealLate);
+        if (on) view.animate().alpha(1f).setDuration(150).start();
+        else { view.animate().cancel(); view.setAlpha(0f); ui.postDelayed(revealLate, 5000); }
+    }
+
     private void run(String c, Object arg) {
         try {
             JSONObject m = new JSONObject().put("t", "ywc").put("c", c);
@@ -207,6 +216,7 @@ final class GkYw {
             if (c.equals("fs") || c.equals("x") || c.equals("rot")) { hostJs.accept("window.__ywCmd&&window.__ywCmd('" + c + "')"); return; }
             if (o.optBoolean("ok") && !ready && view != null) {
                 ready = true;
+                ui.postDelayed(() -> reveal(true), 250);
                 List<JSONObject> p = new ArrayList<>(pending);
                 pending.clear();
                 for (JSONObject m : p) { if (port != null) port.postMessage(m); }

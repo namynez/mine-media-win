@@ -86,8 +86,9 @@ final class YwOverlay {
         String ua = s.getUserAgentString();
         java.util.regex.Matcher cm = java.util.regex.Pattern.compile("Chrome/([0-9.]+)").matcher(ua == null ? "" : ua);
         s.setUserAgentString("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + (cm.find() ? cm.group(1) : "131.0.0.0") + " Safari/537.36");
-        s.setUseWideViewPort(true);
-        s.setLoadWithOverviewMode(true);
+        // 넓은 화면(980px)으로 그린 뒤 줄이면 여는 동안 크기가 바뀌어 보임 → 화면 폭 그대로 (플레이어는 ywpage.js 가 화면에 꽉)
+        s.setUseWideViewPort(false);
+        s.setLoadWithOverviewMode(false);
         // 유튜브 화면이 앱에 알리는 길: 아이폰과 같은 이름(webkit.messageHandlers.yw)으로
         String shim = "window.__ywTouch=1;if(!window.webkit||!window.webkit.messageHandlers||!window.webkit.messageHandlers.yw){window.webkit={messageHandlers:{yw:{postMessage:function(o){try{TDYw.post(JSON.stringify(o))}catch(e){}}}}};}";
         String js = shim + "\n;\n" + (pageJS == null ? "" : pageJS);
@@ -148,6 +149,7 @@ final class YwOverlay {
         id = vid;
         ready = false;
         pending.clear();
+        reveal(false); // 유튜브 화면이 준비될 때까지(ok) 검게 — 여는 동안 페이지가 바뀌는 모습이 보이지 않게
         web.loadUrl("https://www.youtube.com/watch?v=" + vid + (t > 3 ? "&t=" + t + "s" : ""));
     }
 
@@ -206,6 +208,14 @@ final class YwOverlay {
         clip.bringToFront();
     }
 
+    private final Runnable revealLate = () -> reveal(true);
+    private void reveal(boolean on) {
+        if (web == null) return;
+        ui.removeCallbacks(revealLate);
+        if (on) web.animate().alpha(1f).setDuration(150).start();
+        else { web.animate().cancel(); web.setAlpha(0f); ui.postDelayed(revealLate, 5000); } // 안 되면 5초 뒤엔 그냥 보이게
+    }
+
     private void run(String c, String arg) {
         Log.i("TDYw", "app→화면 " + c + (arg == null ? "" : " " + arg) + (web == null || !ready ? " (대기)" : ""));
         String js = "window.__yw&&__yw.cmd('" + c + "'" + (arg == null ? "" : "," + arg) + ")";
@@ -221,6 +231,7 @@ final class YwOverlay {
             if (c.equals("fs") || c.equals("x") || c.equals("rot")) { host.evaluateJavascript("window.__ywCmd&&window.__ywCmd('" + c + "')", null); return; }
             if (o.optBoolean("ok") && !ready && web != null) {
                 ready = true;
+                ui.postDelayed(() -> reveal(true), 250);
                 for (String p : pending) web.evaluateJavascript(p, null);
                 pending.clear();
             }
