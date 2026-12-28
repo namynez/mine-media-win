@@ -36,7 +36,8 @@
   // PC 창(데스크톱 www.youtube.com, 마우스): 유튜브 플레이어의 조작을 그대로 씀 — 브라우저와 같은 ⚙ 항목(안정적인 볼륨·음성 품질 개선·오디오 트랙·자막·취침 타이머·속도·화질)·챕터·볼륨 막대·오른쪽 클릭 메뉴·키
   // (12-26 사용자: "일반 브라우저에서는 다양한 항목이 보이는데 여긴 왜 안 보이나" — 폰 터치용으로 만든 우리 조작을 PC 에도 씌워서 대부분 가려졌었음)
   // 빼는 것: 영화관 모드·소형 플레이어(창 안에서 뜻 없음), 자동재생(다음 영상은 TubeDeck 이 고름), 끝 화면 추천(누르면 다른 영상으로 넘어감). ⛶ 는 TubeDeck 전체보기로.
-  var NATIVE = location.hostname === 'www.youtube.com';
+  // 안드로이드 Firefox 엔진 판도 데스크톱 www.youtube.com 화면이지만 터치라 우리 조작(__ywTouch, 확장의 gate.js 가 켬)
+  var NATIVE = location.hostname === 'www.youtube.com' && !window.__ywTouch;
   // ---- 영상만 꽉 차게, 유튜브 화면의 조작·안내(소리 켜기 등)는 모두 숨김 ----
   var css = 'html,body{background:#000!important;overflow:hidden!important}'
     + '#player-container-id,.player-container,ytm-player,#player{position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-height:none!important;min-height:0!important;margin:0!important;padding:0!important;transform:none!important;z-index:2147483646!important;background:#000!important}'

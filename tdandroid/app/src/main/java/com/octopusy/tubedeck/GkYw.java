@@ -24,7 +24,7 @@ import java.util.function.Consumer;
 
 /**
  * 퍼가기 막힌 영상의 유튜브 화면 — Firefox 엔진 판 (YwOverlay.java 의 WebView 판과 같은 일).
- * 앱 화면 위 영상 칸 자리에 m.youtube.com 영상 화면을 겹침. 조작은 web/ywpage.js(내장 확장이 넣음), 통로는 내장 확장의 yt.js.
+ * 앱 화면 위 영상 칸 자리에 www.youtube.com 영상 화면(데스크톱)을 겹침. 조작은 web/ywpage.js(내장 확장이 넣음), 통로는 내장 확장의 yt.js.
  * 웹 화면 → TDAndroid.yw([...]) → handle · 유튜브 화면 → yt.js → state → 웹 화면의 __ywState / __ywCmd
  */
 final class GkYw {
@@ -74,8 +74,9 @@ final class GkYw {
         try { v.setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW); } catch (Throwable ignored) { } // 앱 화면(Firefox 엔진) 위에 겹쳐 보이게
         GeckoSession s = new GeckoSession(new GeckoSessionSettings.Builder()
                 .usePrivateMode(false).useTrackingProtection(false)
-                .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
-                .viewportMode(GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
+                // 데스크톱 www.youtube.com 화면 (PC 창과 같게, 12-28: 모바일 m.youtube.com 은 Firefox 엔진에서도 재생 0.2초 뒤 유튜브 스스로 pauseVideo — PC 크롬 엔진에서도 그랬음)
+                .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_DESKTOP)
+                .viewportMode(GeckoSessionSettings.VIEWPORT_MODE_DESKTOP)
                 .suspendMediaWhenInactive(false)
                 .build());
         s.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
@@ -141,7 +142,7 @@ final class GkYw {
         id = vid;
         ready = false;
         pending.clear();
-        final String u = "https://m.youtube.com/watch?v=" + vid + (t > 3 ? "&t=" + t + "s" : "");
+        final String u = "https://www.youtube.com/watch?v=" + vid + (t > 3 ? "&t=" + t + "s" : "");
         final GeckoSession s = session;
         if (Gk.extFailed()) s.loadUri(u); else Gk.whenExt(e -> { if (session == s) s.loadUri(u); }); // 조작 스크립트(확장)가 붙은 뒤에
     }
