@@ -74,6 +74,11 @@ final class GkScreen {
             @Override public void onFullScreen(GeckoSession g, boolean full) { if (g == session) host.onFull(full); }
             @Override public void onCrash(GeckoSession g) { if (g == session) { Log.w(TAG, "화면 프로세스 죽음"); host.onCrash(); } }
             @Override public void onKill(GeckoSession g) { if (g == session) { Log.w(TAG, "화면 프로세스 끝남"); host.onCrash(); } }
+            // 오래 걸리는 스크립트를 멈추지 않음 (멈추면 유튜브 플레이어가 고장 날 수 있음)
+            @Override public GeckoResult<org.mozilla.geckoview.SlowScriptResponse> onSlowScript(GeckoSession g, String file) {
+                Log.w("TDGk", "느린 스크립트 (계속): " + file);
+                return GeckoResult.fromValue(org.mozilla.geckoview.SlowScriptResponse.CONTINUE);
+            }
         });
         s.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
             @Override

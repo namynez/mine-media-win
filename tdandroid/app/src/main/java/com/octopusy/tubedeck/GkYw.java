@@ -72,7 +72,6 @@ final class GkYw {
     private void make() {
         GeckoView v = new GeckoView(act);
         try { v.setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW); } catch (Throwable ignored) { } // 앱 화면(Firefox 엔진) 위에 겹쳐 보이게
-        v.setBackgroundColor(Color.BLACK);
         GeckoSession s = new GeckoSession(new GeckoSessionSettings.Builder()
                 .usePrivateMode(false).useTrackingProtection(false)
                 .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
@@ -94,6 +93,11 @@ final class GkYw {
         s.setContentDelegate(new GeckoSession.ContentDelegate() {
             @Override public void onCrash(GeckoSession g) { restart(g); }
             @Override public void onKill(GeckoSession g) { restart(g); }
+            // 오래 걸리는 스크립트를 멈추지 않음 (멈추면 유튜브 플레이어가 고장 날 수 있음)
+            @Override public GeckoResult<org.mozilla.geckoview.SlowScriptResponse> onSlowScript(GeckoSession g, String file) {
+                Log.w("TDGk", "느린 스크립트 (계속): " + file);
+                return GeckoResult.fromValue(org.mozilla.geckoview.SlowScriptResponse.CONTINUE);
+            }
         });
         s.setPermissionDelegate(Gk.permissions());
         s.open(Gk.runtime(act));
