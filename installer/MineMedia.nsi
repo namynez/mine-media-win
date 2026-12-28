@@ -20,7 +20,7 @@ ${StrStr}
 
 !define APPNAME "MineMedia"
 !define APPTITLE "MineMedia (TubeDeck + MineMusicPlayer + MineImageViewer + PC 리모컨)"
-!define VERSION "2.1.188"
+!define VERSION "2.1.189"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MineMedia"
 
 Name "${APPTITLE}"
@@ -30,7 +30,7 @@ InstallDirRegKey HKLM "Software\MineMedia" "InstallDir"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 BrandingText "MineMedia ${VERSION} · © octopusy"
-VIProductVersion "2.1.188.0"
+VIProductVersion "2.1.189.0"
 VIAddVersionKey /LANG=1042 "ProductName" "${APPTITLE}"
 VIAddVersionKey /LANG=1042 "FileDescription" "TubeDeck · MineMusicPlayer · MineImageViewer · PC 리모컨 설치"
 VIAddVersionKey /LANG=1042 "FileVersion" "${VERSION}"
@@ -753,12 +753,12 @@ Function .onInit
   ${Else}
     StrCpy $INSTDIR "$PROGRAMFILES64\MineMedia"
   ${EndIf}
-  ; 로컬 AI: 설치 화면에서는 늘 꺼진 채로 시작 — 넣을지는 사용자가 고름 (12-28 사용자: "기본은 체크하지 말라")
-  ; 화면 없는 자동 업데이트(/S)만 지금 상태 그대로 (고를 사람이 없으니, 쓰던 AI 가 업데이트로 꺼지지 않게)
+  ; 로컬 AI: 처음 설치는 꺼 둠(사용자가 고름, 12-28 사용자). 다시 설치·업데이트는 지금 상태 그대로 —
+  ; 이미 받아 쓰고 있으면(ai 폴더가 있고 ai-off.json 이 없음) 골라 둠, 지워 둔 상태면 꺼 둠
+  ; (12-28: 늘 끄는 것(2.1.188)도 해 봤으나 사용자가 이 방식을 고름 — AI 를 쓰던 PC 가 업데이트로 꺼지지 않게)
   SetShellVarContext current
   !insertmacro UnselectSection ${SecAI}
-  ${If} ${Silent}
-  ${AndIf} ${FileExists} "$LOCALAPPDATA\MineMedia\ai\*.*"
+  ${If} ${FileExists} "$LOCALAPPDATA\MineMedia\ai\*.*"
   ${AndIfNot} ${FileExists} "$LOCALAPPDATA\MineMedia\ai-off.json"
     !insertmacro SelectSection ${SecAI}
   ${EndIf}
