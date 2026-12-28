@@ -40,6 +40,13 @@
     if (d.td === 'out' && window.__tdOut) window.__tdOut();
     if (d.td === 'leave' && window.__tdLeave) window.__tdLeave();
     if (d.td === 'fsown') window.__tdHostFs = 1;
+    // 안드로이드 TV 브라우저 모드: TubeDeck TV 조작 막대만 보이게 유튜브가 그리는 제목·로고·'동영상 더보기'·조작 겹침을 숨김 (12-28)
+    if (d.td === 'tv' && !window.__tdTv) {
+      window.__tdTv = 1;
+      var tst = document.createElement('style');
+      tst.textContent = '.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytp-watermark,.ytp-pause-overlay,.ytp-ce-element,.ytp-cards-teaser,#player-control-overlay,embedded-player-video-details,.ytmFullscreenRelatedVideosEntryPointViewModelHost,[class*="FullscreenRelatedVideosEntryPoint"],.ytp-large-play-button,.ytp-spinner{display:none!important}';
+      (document.head || document.documentElement).appendChild(tst);
+    }
     // 오디오 트랙 (여러 언어 더빙): 퍼가기 플레이어 ⚙ 에는 없어서 TubeDeck 줄에서 고름
     if (d.td === 'aud') {
       var p = document.getElementById('movie_player'), A = [], c = null;

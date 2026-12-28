@@ -351,7 +351,7 @@ public class MainActivity extends Activity {
         if (pendingXfer != null) { Uri u = pendingXfer; pendingXfer = null; ui.postDelayed(() -> doXfer(u), 2500); }
         // 퍼가기 막힌 영상의 유튜브 화면을 미리 만들어 둠 (첫 영상도 바로, 12-28 사용자: 부드럽게) — 브라우저 모드가 되는 폰만
         ui.postDelayed(() -> {
-            if (!new Bridge().bmOK()) return;
+            if (!new Bridge().bmOK() || new Bridge().isTV()) return; // TV 는 퍼가기 막힌 영상을 TubeDeck 방식으로 (유튜브 화면 안 씀)
             if (gk != null) { if (gyw == null) gyw = new GkYw(this, root, gk.view, this::js, ui); gyw.warm(); }
             else if (web != null) { if (ywo == null) ywo = new YwOverlay(this, root, web, ui); ywo.warm(); }
         }, 4000);
@@ -640,7 +640,8 @@ public class MainActivity extends Activity {
     /** 화면(JS)에서 부르는 함수: window.TDAndroid.xxx() */
     class Bridge {
         // ---- 브라우저 모드 (유튜브 공식 플레이어 + 광고 차단): TV 가 아니고 WebView 가 시작 스크립트를 지원할 때 ----
-        @JavascriptInterface public boolean bmOK() { return !isTV() && (gk != null || AdBlock.supported()); }
+        // TV 도 됨 (12-28 사용자: TV 브라우저 모드 — 유튜브 조작 막대 없이 TubeDeck TV 조작 막대로, 퍼가기 막힌 영상은 그 영상만 TubeDeck 방식). 기본은 TubeDeck 모드(app.js)
+        @JavascriptInterface public boolean bmOK() { return gk != null || AdBlock.supported(); }
         /** 설정 '화면 엔진': "gecko"(Firefox 엔진) · "webview"(안드로이드 WebView) · ""(이 기기는 고를 수 없음) */
         @JavascriptInterface public String screenEngine() { return isTV() || !Gk.installed(MainActivity.this) ? "" : (gk != null ? "gecko" : "webview"); }
         /** 화면 엔진 바꾸기: 저장하고 앱 화면을 다시 엶 */

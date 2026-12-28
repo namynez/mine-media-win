@@ -3,6 +3,7 @@
 // 이벤트(timeupdate·play·pause·ended·…)는 진짜 <video> 에 흉내 내 보내서, 기존 단추·진행 막대·이어 보기·협찬 건너뛰기·구간 반복이 그대로 동작.
 const YtFrame = (() => {
   let apiP = null;
+  const tvOn = () => !!(window.TVNav && TVNav.on);
   function loadApi() {
     if (window.YT && YT.Player) return Promise.resolve();
     if (apiP) return apiP;
@@ -43,7 +44,8 @@ const YtFrame = (() => {
         const to = setTimeout(() => rej(new Error('유튜브 플레이어가 준비되지 않아요')), 20000);
         this.p = new YT.Player(this.inner, {
           videoId: this.id, width: '100%', height: '100%',
-          playerVars: { autoplay: this.wantPlay ? 1 : 0, controls: this.pl.mode === 'main' ? 1 : 0, disablekb: this.pl.mode === 'main' ? 0 : 1, // 쇼츠·칸: TubeDeck 조작만 (유튜브 조작 막대와 겹치지 않게)
+          // 쇼츠·칸·TV: 유튜브 조작 막대를 끄고 TubeDeck 조작만 (TV 는 리모컨 선택이 유튜브 화면 안으로 들어가지 않게 — 12-28 TV 브라우저 모드)
+          playerVars: { autoplay: this.wantPlay ? 1 : 0, controls: this.pl.mode === 'main' && !tvOn() ? 1 : 0, disablekb: this.pl.mode === 'main' && !tvOn() ? 0 : 1,
             fs: window.TDAndroid ? 0 : 1, // 아이폰: 유튜브 전체 화면은 세로로 작게 → 아래 줄 ⛶ (앱이 가로로)
             rel: 0, iv_load_policy: 3, playsinline: 1, modestbranding: 1, cc_load_policy: 0, start: this.start0, origin: location.origin, enablejsapi: 1, hl: 'ko' },
           events: {
@@ -68,7 +70,7 @@ const YtFrame = (() => {
         });
       });
       // 조작은 유튜브 플레이어 자신의 조작 막대로 (화질·자막·속도·전체 화면). TubeDeck 단추는 아래 줄에 따로
-      const f = this.host.querySelector('iframe'); if (f) { f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen'); f.setAttribute('allowfullscreen', ''); }
+      const f = this.host.querySelector('iframe'); if (f) { f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen'); f.setAttribute('allowfullscreen', ''); if (tvOn()) { f.setAttribute('tabindex', '-1'); f.setAttribute('aria-hidden', 'true'); } }
     }
     onState(s) {
       const prev = this.state; this.state = s;

@@ -168,7 +168,8 @@ class Player {
         info = await API.get('/api/bmeta?id=' + meta.id);
         info.title = info.title || meta.title; info.duration = 0; // 길이는 유튜브 플레이어가 알려 줌 (meta.duration 은 '3:45' 같은 글자라 위치 계산이 깨져 챕터가 처음으로 가던 것)
         if (info.embed === false) Player.noEmbed(meta.id, true);
-        if ((info.embed === false || Player.noEmbed(meta.id)) && this.mode === 'main') info.ywin = true; // 앱/창 속 유튜브 화면으로
+        if (info.embed === false && window.TVNav && TVNav.on) info = await API.get('/api/play?id=' + meta.id); // TV: TubeDeck 방식으로
+        else if ((info.embed === false || Player.noEmbed(meta.id)) && this.mode === 'main') info.ywin = true; // 앱/창 속 유튜브 화면으로
       } else
       info = await API.get('/api/play?id=' + meta.id);
     } catch (e) {
@@ -365,6 +366,8 @@ class Player {
   // 이 영상을 공식 플레이어로 열지: 브라우저 모드이고 유튜브 영상이면 늘 (모드를 섞지 않음, 12-24 사용자)
   bmWant(meta) {
     if (typeof Offline !== 'undefined' && Offline.st && meta && Offline.st[meta.id] === 'done') return false; // 오프라인 저장한 영상은 저장본으로 (인터넷 없이도)
+    // TV: 퍼가기 막힌 영상은 이 영상만 TubeDeck 방식으로 (리모컨으로 겹친 유튜브 화면을 다룰 수 없음, 12-28 TV 브라우저 모드)
+    if (window.TVNav && TVNav.on && meta && (Player.noEmbed(meta.id) || this._tvDirect === meta.id)) return false;
     return !!(typeof bmActive === 'function' && bmActive() && typeof YtFrame !== 'undefined' && meta && /^[\w-]{11}$/.test(meta.id || ''));
   }
   // 퍼가기가 막힌 영상 기억 (채널 설정이라 잘 안 바뀜)
@@ -453,6 +456,7 @@ class Player {
   }
   audPoll() { // 트랙 목록은 재생이 시작된 뒤에 생김
     this.audWatch(); Player.outWatch(); this.aud = null; this.el.classList.remove('audOn');
+    if (window.TVNav && TVNav.on) [500, 2000, 5000].forEach((t) => setTimeout(() => { const f = this.$('.ytHost iframe'); if (f && f.contentWindow) try { f.contentWindow.postMessage({ td: 'tv' }, '*'); } catch (e) { } }, t)); // TV: 유튜브 그림 겹침 숨김
     if (window.TDPC) [800, 2500, 6000].forEach((t) => setTimeout(() => { const f = this.$('.ytHost iframe'); if (f && f.contentWindow) try { f.contentWindow.postMessage({ td: 'fsown' }, '*'); } catch (e) { } }, t));
     const seq = this.loadSeq;
     [1500, 4000, 9000].forEach((t) => setTimeout(() => { if (seq === this.loadSeq && this.fr && !(this.aud && this.aud.list.length)) this.audAsk('list'); }, t));
@@ -469,6 +473,10 @@ class Player {
     const blocked = code === 101 || code === 150;
     if (blocked) Player.noEmbed(this.meta.id, true);
     const fr = this.fr; if (fr) { fr.destroy(); this.eng = null; }
+    if (blocked && window.TVNav && TVNav.on) { // TV: 이 영상만 TubeDeck 방식으로 다시
+      API.send('/api/log', 'TV 브라우저 모드 → TubeDeck 방식: ' + this.meta.id + ' ' + why).catch(() => { });
+      this._tvDirect = this.meta.id; this.load(this.meta, { start: 0 }); return;
+    }
     if (blocked && this.mode === 'main') {
       API.send('/api/log', '브라우저 모드 → 유튜브 화면: ' + this.meta.id + ' ' + why).catch(() => { });
       this.startYwin(0); return;

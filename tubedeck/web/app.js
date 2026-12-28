@@ -1944,6 +1944,8 @@ async function boot() {
   const mini = location.hash.startsWith('#/miniwin');
   const [lib] = await Promise.all([API.get('/api/lib').catch(() => ({})), refreshState()]);
   S = Object.assign({}, lib.settings || {});
+  // 안드로이드 TV: 브라우저 모드는 설정에서 고른 경우만 (12-28 사용자: TV 도 브라우저 모드를 고를 수 있게, 기본은 TubeDeck 모드)
+  if (window.TVNav && TVNav.on && S._bmDef) { S.browserMode = false; S._bm = false; }
   bmSync();
   (lib.history || []).forEach(x => HIST.set(x.id, x));
   LATER = new Map((lib.later || []).map(x => [x.id, x]));

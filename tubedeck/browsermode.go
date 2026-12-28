@@ -28,6 +28,7 @@ func browserModeInfoLocked(m map[string]any) map[string]any {
 	out["_bmCap"] = bmCapable()
 	if _, ok := out["browserMode"]; !ok {
 		out["browserMode"] = bmCapable() // 쓸 수 있으면 기본 켬
+		out["_bmDef"] = true             // 고른 적 없음 (안드로이드 TV 는 이때 TubeDeck 모드로 — 화면 쪽 app.js)
 	}
 	out["_bm"] = out["_bmCap"] == true && out["browserMode"] == true
 	return out
