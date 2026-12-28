@@ -166,6 +166,7 @@ const YtFrame = (() => {
       if (o.err) { this.pl.ywMsg('유튜브 화면을 열지 못했어요<br><small>' + String(o.err).replace(/</g, '&lt;') + '</small>'); return; }
       if (o.ok && !this.ready) {
         this.ready = true; this.pl.ywMsg('');
+        if (this.pl.yw) this.pl.yw.last = ''; // 화면이 준비되면 자리를 한 번 더 알림 (앱이 화면을 만들기 전에 보낸 자리가 버려졌을 수 있음 — 숨은 화면이면 유튜브가 멈춤)
         this.emit('loadedmetadata'); this.emit('loadeddata'); this.emit('canplay');
         if (this.wantSeek != null) { ywPost('seek', [this.wantSeek]); this.wantSeek = null; }
       }

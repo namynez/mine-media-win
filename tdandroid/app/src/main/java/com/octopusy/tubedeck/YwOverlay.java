@@ -38,6 +38,7 @@ final class YwOverlay {
     private boolean ready;
     private final List<String> pending = new ArrayList<>();
     private String pageJS; // web/ywpage.js (엔진에서 한 번)
+    private JSONArray lastPos; // 마지막 자리 — 화면(WebView)을 만들기 전에 온 자리도 기억했다가 만든 뒤에 붙임
 
     YwOverlay(MainActivity act, FrameLayout root, WebView host, Handler ui) {
         this.act = act; this.root = root; this.host = host; this.ui = ui;
@@ -124,7 +125,7 @@ final class YwOverlay {
             }, "yw-open").start();
             return;
         }
-        if (web == null) web = make();
+        if (web == null) { web = make(); if (lastPos != null) place(lastPos); } // 12-28: 처음 열 때 자리가 먼저 와서 버려지면 화면이 계속 숨어 있었음 → 검은 화면, 유튜브는 숨은 화면이라 곧 멈춤
         if (vid.equals(id) && web.getUrl() != null) return;
         id = vid;
         ready = false;
@@ -162,6 +163,7 @@ final class YwOverlay {
 
     // 웹 화면의 CSS 자리 → 화면 픽셀 (TvInline 과 같은 계산), 위쪽 고정 막대 밑으로 잘라 냄
     private void place(JSONArray a) {
+        lastPos = a;
         double x = a.optDouble(1), y = a.optDouble(2), w = a.optDouble(3), h = a.optDouble(4);
         boolean vis = a.optBoolean(5);
         double top = a.optDouble(6, 0), vh = a.optDouble(7, 0), vw = a.optDouble(8, 0);
