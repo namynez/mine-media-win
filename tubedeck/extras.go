@@ -297,8 +297,11 @@ func handleNotify(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
 	var items []Item
+	expired := false
 	if loggedIn() {
-		if j, err := itPost(ctx, "browse", map[string]any{"browseId": "FEsubscriptions"}, true); err == nil {
+		if j, err := itPost(ctx, "browse", map[string]any{"browseId": "FEsubscriptions"}, true); err == nil && ytLoggedOut(j) {
+			expired = true // 저장해 둔 유튜브 로그인이 풀림 → 알림 창에 알림
+		} else if err == nil {
 			for _, it := range parsePage(j).Items {
 				if it.Type == "video" {
 					items = append(items, it)
@@ -352,5 +355,5 @@ func handleNotify(w http.ResponseWriter, r *http.Request) {
 	if len(recent) > 30 {
 		recent = recent[:30]
 	}
-	writeJSON(w, map[string]any{"fresh": fresh, "recent": recent})
+	writeJSON(w, map[string]any{"fresh": fresh, "recent": recent, "expired": expired})
 }

@@ -111,7 +111,7 @@ const Notify = {
     if (!ACCT.loggedIn && !LSUBS.length) return;
     try {
       const d = await API.get('/api/notify');
-      this.recent = d.recent || [];
+      this.recent = d.recent || []; this.expired = !!d.expired; this.checked = true;
       const fresh = (d.fresh || []).filter(allowed);
       if (fresh.length) {
         this.fresh = fresh.concat(this.fresh).slice(0, 50);
@@ -139,7 +139,9 @@ const Notify = {
     const list = m.querySelector('.nmList');
     const items = this.fresh.length ? this.fresh.concat(this.recent.filter(x => !this.fresh.some(f => f.id === x.id))) : this.recent;
     if (!ACCT.loggedIn && !LSUBS.length) list.innerHTML = '<div class="st" style="padding:20px">로그인하거나 채널을 구독하면 새 영상과 라이브 시작을 알려 드립니다.</div>';
-    else if (!items.length) list.innerHTML = '<div class="st" style="padding:20px">확인 중입니다… 잠시 뒤 다시 열어 보세요.</div>';
+    else if (this.expired && !items.length) list.innerHTML = '<div class="st" style="padding:20px">유튜브 로그인이 풀려 구독 채널의 새 영상을 가져오지 못했어요.<br>설정에서 다시 로그인해 주세요.</div>';
+    else if (!items.length) list.innerHTML = this.checked ? '<div class="st" style="padding:20px">새 알림이 없어요.</div>' : '<div class="st" style="padding:20px">확인 중입니다…</div>';
+    if (this.expired && items.length) list.insertAdjacentHTML('afterbegin', '<div class="st" style="padding:10px 14px">유튜브 로그인이 풀렸어요 — 설정에서 다시 로그인하면 구독 채널 알림도 받아요.</div>');
     for (const it of items.filter(allowed).slice(0, 30)) {
       const isNew = this.fresh.some(f => f.id === it.id);
       const row = h(`<div class="nmItem${isNew ? ' new' : ''}"><img class="av" src="${esc(it.avatar || '')}"><div class="mt"><div class="ttl">${esc(it.title)}</div><div class="st">${it.live ? '<span class="livePill">실시간</span> ' : ''}${esc(it.channel || '')} · ${esc(it.published || '')}</div></div><img class="nt" src="${esc(it.thumb || hq(it.id))}"></div>`);
@@ -150,9 +152,11 @@ const Notify = {
       e.stopPropagation(); S.notify = !S.notify; e.currentTarget.classList.toggle('on', S.notify); saveSettings({ notify: S.notify });
       if (S.notify && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
     };
-    if (!this.recent.length && (ACCT.loggedIn || LSUBS.length)) this.check().then(() => { if (openMenuEl === m) { closeMenus(); this.openPanel(); } });
+    // 아직 한 번도 확인 못 했으면 한 번만 확인하고 다시 그림 (12-28: 결과가 비면 닫고 다시 열기를 끝없이 되풀이해 깜박이던 것)
+    if (!this.checked && !this._checking && (ACCT.loggedIn || LSUBS.length)) { this._checking = true; this.check().finally(() => { this._checking = false; this.checked = true; if (openMenuEl === m) { closeMenus(); this.openPanel(); } }); }
     document.body.appendChild(m);
     m.style.left = Math.max(8, r.right - 400) + 'px'; m.style.top = (r.bottom + 8) + 'px';
+    m._anchor = $('#bellBtn'); // 종 버튼 위에 마우스가 있으면 닫지 않음
     openMenuEl = m; menuOpenedAt = performance.now();
   },
 };

@@ -18,6 +18,16 @@ import (
 
 var errNotLoggedIn = errors.New("로그인이 필요합니다")
 
+// 로그인해서 물었는데 유튜브가 '로그인 안 된 사람'으로 답함 = 저장해 둔 유튜브 로그인이 풀림 (12-28: 구독 피드·알림이 말없이 비어 있던 것)
+var errLoginExpired = errors.New("유튜브 로그인이 풀렸어요. 설정에서 다시 로그인해 주세요")
+
+func ytLoggedOut(j map[string]any) bool {
+	rc, _ := j["responseContext"].(map[string]any)
+	m, _ := rc["mainAppWebResponseContext"].(map[string]any)
+	lo, _ := m["loggedOut"].(bool)
+	return lo
+}
+
 func reqCtx(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(r.Context(), 25*time.Second)
 }
@@ -166,9 +176,13 @@ func registerBrowseHandlers(mux *http.ServeMux) {
 		} else {
 			j, err = itPost(ctx, "browse", map[string]any{"browseId": id}, true)
 		}
+		if err == nil && ytLoggedOut(j) {
+			logf("구독 피드(%s): 유튜브가 로그인 안 된 것으로 답함 → 로그인이 풀림", kind)
+			err = errLoginExpired
+		}
 		if err != nil {
 			code := 502
-			if errors.Is(err, errNotLoggedIn) {
+			if errors.Is(err, errNotLoggedIn) || errors.Is(err, errLoginExpired) {
 				code = 401
 			}
 			writeErr(w, code, err)
