@@ -101,13 +101,17 @@ enum AdBlock {
         var css = '@media (min-width:480px){#bottom-sheet-wrapper .ytSpecBottomSheetLayoutHost{left:auto!important;right:12px!important;top:auto!important;bottom:clamp(8px,13vh,84px)!important;margin:0!important;width:min(340px,calc(100vw - 24px))!important;border-radius:12px!important}' +
           '#bottom-sheet-wrapper .ytSpecBottomSheetLayoutContentWrapper{max-height:calc(100vh - clamp(8px,13vh,84px) - 40px)!important}}' +
           '@media (max-width:479px){#bottom-sheet-wrapper .ytSpecBottomSheetLayoutContentWrapper{max-height:calc(100vh - 44px)!important}}' +
-          '#bottom-sheet-wrapper .ytSpecBottomSheetLayoutContentWrapper{overflow-y:auto!important;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}' +
-          '.tdMoreItem .ytListItemViewModelImageContainer{visibility:hidden}';
+          '#bottom-sheet-wrapper .ytSpecBottomSheetLayoutContentWrapper{overflow-y:auto!important;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}';
+        css += 'html.tdPre #bottom-sheet-wrapper{opacity:0!important;pointer-events:none!important}';
         (function () {
+          // 첫 목록에 넣는 항목은 '옵션 더보기' 속 진짜 항목의 모양(아이콘·스위치)을 기억해 두었다가 그대로 그림 (12-28 사용자: "한 번 더 눌러야 스위치가 보인다")
+          // 누르면 안 보이게 '옵션 더보기'로 가서 그 항목을 누르고, 메뉴가 남아 있으면 첫 목록으로 돌아옴 (12-28 사용자: "화질·속도·자막이 없어지고 메뉴가 나와서 불편")
           var MOREOPT = /^(옵션 더보기|More options|추가 옵션)$/i;
           var SKIP = /소스 코드|퍼가기 코드|디버그|문제 해결|embed code|source code|debug|troubleshoot/i;
+          var LOOP = /^(연속 재생|Loop)$/i;
           var DEF_KO = ['안정적인 볼륨', '연속 재생', '동영상 URL 복사', '현재 시간에 동영상 URL 복사', '전문 통계'];
-          var KEY = 'tdMoreItems', want = '', inMore = 0, busy = 0;
+          var KEY = 'tdMoreItems2', SVG = 'http://www.w3.org/2000/svg';
+          var want = '', back = 0, inMore = 0, busy = 0, tried = 0, R = function () { return document.documentElement; };
           var title = function (it) { var t = it.querySelector('.ytListItemViewModelTitle'); return t ? (t.textContent || '').trim() : ''; };
           var open = function () { // 지금 보이는 ⚙ 메뉴의 항목들
             var w = document.getElementById('bottom-sheet-wrapper'); if (!w) return null;
@@ -115,23 +119,63 @@ enum AdBlock {
             for (var i = 0; i < L.length; i++) { var r = L[i].getBoundingClientRect(); if (r.height > 20 && r.top < innerHeight && getComputedStyle(L[i]).visibility !== 'hidden') return [].slice.call(L[i].querySelectorAll('yt-list-item-view-model')); }
             return null;
           };
-          var tap = function (it) { var b = it.querySelector('button,[role=button],[role=switch],[role=menuitem]') || it.querySelector('.ytListItemViewModelLayoutWrapper') || it; try { b.click(); } catch (x) { } };
-          var learned = function (items) {
-            try { var a = JSON.parse(localStorage.getItem(KEY) || 'null'); if (Array.isArray(a) && a.length) return a; } catch (x) { }
-            return items.some(function (it) { return /[가-힣]/.test(title(it)); }) ? DEF_KO : [];
+          var tap = function (it) { var b = it.querySelector('[role=switch],button,[role=button],[role=menuitem]') || it.querySelector('.ytListItemViewModelLayoutWrapper') || it; try { b.click(); } catch (x) { } };
+          // 모양 기억: 요소 나무를 JSON 으로 (innerHTML 은 유튜브 Trusted Types 에 막힘)
+          var ser = function (n, d) {
+            if (n.nodeType === 3) return n.nodeValue;
+            if (n.nodeType !== 1 || d > 14) return null;
+            var a = {}; for (var i = 0; i < n.attributes.length; i++) { var at = n.attributes[i]; if (!/^on/i.test(at.name)) a[at.name] = at.value; }
+            var c = []; for (var j = 0; j < n.childNodes.length; j++) { var x = ser(n.childNodes[j], d + 1); if (x !== null) c.push(x); }
+            return { t: n.tagName.toLowerCase(), s: n.namespaceURI === SVG ? 1 : 0, a: a, c: c };
           };
+          var build = function (o) {
+            if (typeof o === 'string') return document.createTextNode(o);
+            var e = o.s ? document.createElementNS(SVG, o.t) : document.createElement(o.t);
+            for (var k in o.a) try { e.setAttribute(k, o.a[k]); } catch (x) { }
+            for (var i = 0; i < o.c.length; i++) e.appendChild(build(o.c[i]));
+            return e;
+          };
+          var saved = function () { try { var a = JSON.parse(localStorage.getItem(KEY) || 'null'); if (Array.isArray(a) && a.length) return a; } catch (x) { } return null; };
+          var learn = function (items) {
+            var out = []; items.forEach(function (it) { var lb = title(it); if (lb && !SKIP.test(lb)) out.push({ l: lb, n: ser(it, 0) }); });
+            if (out.length) try { localStorage.setItem(KEY, JSON.stringify(out.slice(0, 12))); } catch (x) { }
+          };
+          var closeSheet = function () { if (window.__tdOut) return window.__tdOut(); var w = document.getElementById('bottom-sheet-wrapper'), c = w && (w.querySelector('.ytWebScrimHiddenButton') || w.querySelector('button.close-button')); if (c) c.click(); };
+          var gear = function () { return document.querySelector('.player-settings-icon,.ytp-settings-button'); };
+          var reveal = function () { var r = R(); if (r) r.classList.remove('tdPre'); };
+          var guard = 0, safety = function () { clearTimeout(guard); guard = setTimeout(function () { if (back) { back = 0; reveal(); } }, 3000); }; // 안 되면 3초 뒤 그냥 보이게
           var check = function () {
             busy = 0;
             var items = open(); if (!items || !items.length) return;
             var more = null; items.forEach(function (it) { if (MOREOPT.test(title(it)) && !it.classList.contains('tdMoreItem')) more = it; });
-            if (more) { // 첫 목록: '옵션 더보기' 앞에 그 속 항목을 바로 누를 수 있게
+            if (more) { // 첫 목록: '옵션 더보기' 앞에 그 속 항목을 바로
+              if (back === 2) { back = 0; setTimeout(reveal, 120); }
               if (more.parentNode.querySelector('.tdMoreItem')) return;
+              if (!saved() && !tried) { // 처음 한 번: 안 보이게 '옵션 더보기'에 다녀와서 모양을 기억 (아이콘·스위치)
+                tried = 1; back = 1; inMore = Date.now(); var r0 = R(); if (r0) r0.classList.add('tdPre');
+                safety();
+                tap(more); return;
+              }
               var have = {}; items.forEach(function (it) { have[title(it)] = 1; });
-              learned(items).forEach(function (lb) {
-                if (have[lb]) return;
-                var n = more.cloneNode(true); n.classList.add('tdMoreItem');
-                var t = n.querySelector('.ytListItemViewModelTitle'); if (t) t.textContent = lb;
-                var go = function (e) { e.preventDefault(); e.stopImmediatePropagation(); if (e.type !== 'click') return; want = lb; inMore = Date.now(); tap(more); setTimeout(function () { want = ''; }, 2500); };
+              var list = saved();
+              if (!list) list = items.some(function (it) { return /[가-힣]/.test(title(it)); }) ? DEF_KO.map(function (l) { return { l: l }; }) : [];
+              var v = document.querySelector('video');
+              list.forEach(function (o) {
+                if (have[o.l]) return;
+                var n;
+                if (o.n) n = build(o.n);
+                else { n = more.cloneNode(true); var t = n.querySelector('.ytListItemViewModelTitle'); if (t) t.textContent = o.l; var ic = n.querySelector('.ytListItemViewModelImageContainer'); if (ic) ic.style.visibility = 'hidden'; }
+                n.classList.add('tdMoreItem');
+                var sw = n.querySelector('[role=switch]');
+                if (sw && v && LOOP.test(o.l)) sw.setAttribute('aria-checked', v.loop ? 'true' : 'false');
+                if (sw && sw.getAttribute('aria-disabled') === 'true') { more.parentNode.insertBefore(n, more); return; } // 이 플레이어에서 못 쓰는 것: 보이기만
+                var go = function (e) {
+                  e.preventDefault(); e.stopImmediatePropagation(); if (e.type !== 'click') return;
+                  want = o.l; inMore = Date.now();
+                  back = 1; var r = R(); if (r) r.classList.add('tdPre'); safety();
+                  tap(more);
+                  setTimeout(function () { want = ''; }, 2500);
+                };
                 ['click', 'pointerup', 'mouseup', 'touchend'].forEach(function (k) { n.addEventListener(k, go, true); });
                 more.parentNode.insertBefore(n, more);
               });
@@ -139,13 +183,26 @@ enum AdBlock {
               return;
             }
             if (Date.now() - inMore > 3000) return;
-            // '옵션 더보기' 속 목록: 항목 이름을 기억해 두고(다음부터 첫 목록에), 고른 항목이 있으면 눌러 줌
-            var names = items.map(title).filter(function (x) { return x && !SKIP.test(x); });
-            if (names.length) try { localStorage.setItem(KEY, JSON.stringify(names.slice(0, 12))); } catch (x) { }
-            if (want) { var lb = want; want = ''; items.forEach(function (it) { if (title(it) === lb) setTimeout(function () { tap(it); }, 60); }); }
+            // '옵션 더보기' 속 목록: 모양을 기억해 두고(다음부터 첫 목록에), 고른 항목이 있으면 눌러 줌
+            learn(items);
+            var after = function () { // 안 보이게 다녀온 것이면 첫 목록으로 되돌아감
+              if (back !== 1) return;
+              if (!open()) { back = 0; reveal(); return; } // 그 항목이 메뉴를 닫았으면(URL 복사·전문 통계) 그대로
+              back = 2; closeSheet();
+              setTimeout(function () { var g = gear(); if (g) g.click(); else { back = 0; reveal(); } }, 260);
+            };
+            var lb = want; want = '';
+            if (!lb) { setTimeout(after, 60); return; }
+            items.forEach(function (it) {
+              if (title(it) !== lb) return;
+              setTimeout(function () {
+                tap(it);
+                setTimeout(function () { var now = open(); if (now) learn(now); after(); }, 250); // 바뀐 스위치 모양도 기억
+              }, 60);
+            });
           };
           var mo = new MutationObserver(function () { if (!busy) { busy = 1; setTimeout(check, 50); } });
-          var start = function () { if (!document.documentElement) return false; mo.observe(document.documentElement, { childList: true, subtree: true }); return true; };
+          var start = function () { if (!document.documentElement) return false; mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-checked'] }); return true; };
           if (!start()) document.addEventListener('DOMContentLoaded', start);
         })();
         var addCss = function () { var r = document.head || document.documentElement; if (!r) return false; var st = document.createElement('style'); st.textContent = css; r.appendChild(st); return true; };
