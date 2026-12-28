@@ -9,6 +9,15 @@
       window.webkit = { messageHandlers: { yw: { postMessage: function (o) { try { window.dispatchEvent(new CustomEvent('__tdyw', { detail: JSON.stringify(o) })); } catch (e) { } } } } };
     }
     window.__ywTouch = 1; // 데스크톱 www.youtube.com 화면이지만 폰 터치용 조작으로 (ywpage.js)
+    // 데스크톱 화면은 viewport 를 안 주어 Firefox 엔진이 980px 로 그려 줄임 → 조작 아이콘이 너무 작았음 (12-28 사용자). 폰 화면 폭 그대로 그리게
+    var vp = function () {
+      var h = document.head; if (!h) return false;
+      var m = document.querySelector('meta[name=viewport]');
+      if (!m) { m = document.createElement('meta'); m.name = 'viewport'; h.insertBefore(m, h.firstChild); }
+      if (m.content !== 'width=device-width,initial-scale=1') m.content = 'width=device-width,initial-scale=1';
+      return true;
+    };
+    if (!vp()) { var vpT = setInterval(function () { if (vp()) clearInterval(vpT); }, 20); document.addEventListener('DOMContentLoaded', function () { clearInterval(vpT); vp(); }); }
     if (!window.TDYw) window.TDYw = { gk: 1 }; // ywpage.js 의 진단 기록([TDYW]) 켜기 (12-28 Firefox 엔진 시험)
   }
   // 진단 (12-28 Firefox 엔진 시험, 원인을 찾으면 뺌): 공식 플레이어 안 영상이 왜 멈추는지 → logcat GeckoConsole [TDGKV]
