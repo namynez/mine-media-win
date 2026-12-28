@@ -6,6 +6,23 @@
   var TT = null;
   try { if (window.trustedTypes && trustedTypes.createPolicy) TT = trustedTypes.createPolicy('tdyw', { createHTML: function (x) { return x; } }); } catch (e) { }
   function H(x) { return TT ? TT.createHTML(x) : x; }
+  // 안드로이드 앱 화면(TDYw 가 있음): 무엇이 멈추게 했는지 logcat 에 남김 (태그 TDYw, 12-28 '재생하려다 멈춤' 찾기)
+  var DBG = !!window.TDYw, t0 = Date.now();
+  function D(m) { if (DBG) try { console.log('[TDYW] ' + ((Date.now() - t0) / 1000).toFixed(1) + 's ' + m); } catch (e) { } }
+  if (DBG) {
+    var who = function () { try { return String(new Error().stack || '').split('\n').slice(2, 6).map(function (l) { return l.replace(/^\s*at\s*/, '').replace(/https?:\/\/[^\s)]*\/([^\/\s)]+)/g, '$1').slice(0, 70); }).join(' < '); } catch (e) { return ''; } };
+    var P = HTMLMediaElement.prototype, op = P.pause, opl = P.play;
+    P.pause = function () { D('video.pause() ← ' + who()); return op.apply(this, arguments); };
+    P.play = function () { D('video.play() ← ' + who()); return opl.apply(this, arguments); };
+    ['play', 'playing', 'pause', 'waiting', 'stalled', 'ended', 'emptied', 'abort', 'suspend'].forEach(function (n) {
+      document.addEventListener(n, function (e) { if (e.target && e.target.tagName === 'VIDEO') D('ev ' + n + ' t=' + (+e.target.currentTime).toFixed(1) + ' rs=' + e.target.readyState + ' vis=' + document.visibilityState + ' focus=' + document.hasFocus()); }, true);
+    });
+    document.addEventListener('error', function (e) { var v = e.target; if (v && v.tagName === 'VIDEO') D('ev error code=' + (v.error && v.error.code) + ' ' + (v.error && v.error.message || '')); }, true);
+    document.addEventListener('visibilitychange', function () { D('visibility ' + document.visibilityState); });
+    window.addEventListener('blur', function () { D('window blur'); }); window.addEventListener('focus', function () { D('window focus'); });
+    setInterval(function () { var e = document.querySelector('.ytp-error, .player-error-message, ytm-player-error-message-renderer, .ytp-error-content'); if (e && e.offsetParent && e.innerText) { var k = e.innerText.slice(0, 120); if (k !== D.err) { D.err = k; D('player error: ' + k.replace(/\n/g, ' / ')); } } }, 1000);
+    D('start ' + location.href.slice(0, 80));
+  }
   // 유튜브 화면이 스스로 전체 화면을 켜지 못하게 (폰을 돌리면 자동으로 켬) — 전체보기는 TubeDeck 이 앱을 돌려서
   try {
     var noFs = function () { return Promise.resolve(); };
@@ -322,6 +339,7 @@
   }, 250);
   window.__yw = {
     cmd: function (c, a) {
+      D('cmd ' + c + (a !== undefined ? ' ' + JSON.stringify(a) : '') + ' paused=' + paused());
       if (c === 'full') { mkUi(); if (ui) ui.classList.toggle('full', !!a); return; }
       if (c === 'pip') { if (window.__tdPip) window.__tdPip(); return; }
       if (c === 'play' && (ended() || endSent)) { doSeek(0); endSent = false; }

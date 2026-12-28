@@ -7,7 +7,10 @@ import android.net.Uri;
 import android.os.Handler;
 import android.view.View;
 import android.view.ViewGroup;
+import android.util.Log;
+import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -83,6 +86,15 @@ final class YwOverlay {
         String shim = "if(!window.webkit||!window.webkit.messageHandlers||!window.webkit.messageHandlers.yw){window.webkit={messageHandlers:{yw:{postMessage:function(o){try{TDYw.post(JSON.stringify(o))}catch(e){}}}}};}";
         String js = shim + "\n;\n" + (pageJS == null ? "" : pageJS);
         if (AdBlock.supported()) AdBlock.attach(w, js);
+        // 유튜브 화면의 진단 줄([TDYW] …)을 logcat 태그 TDYw 로 (재생이 멈추는 까닭 찾기)
+        w.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage m) {
+                String s = m.message();
+                if (s != null && s.startsWith("[TDYW]")) { Log.i("TDYw", s); return true; }
+                return false;
+            }
+        });
         w.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return AdBlock.intercept(r.getUrl().toString()); }
@@ -170,7 +182,7 @@ final class YwOverlay {
         if (vw <= 0) vw = host.getWidth() / act.getResources().getDisplayMetrics().density;
         float sc = host.getWidth() / (float) Math.max(1, vw);
         double y0 = Math.max(y, top), y1 = Math.min(y + h, vh > 0 ? vh : host.getHeight() / sc);
-        if (!vis || y1 - y0 < 20 || w < 20 || web == null) { clip.setVisibility(View.INVISIBLE); return; }
+        if (!vis || y1 - y0 < 20 || w < 20 || web == null) { if (clip.getVisibility() == View.VISIBLE || web == null) Log.i("TDYw", "화면 숨김 vis=" + vis + " h=" + Math.round(y1 - y0) + " w=" + Math.round(w) + " web=" + (web != null)); clip.setVisibility(View.INVISIBLE); return; }
         int ox = host.getLeft() - root.getPaddingLeft(), oy = host.getTop() - root.getPaddingTop();
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) clip.getLayoutParams();
         int L = ox + Math.round((float) x * sc), T = oy + Math.round((float) y0 * sc);
@@ -183,11 +195,13 @@ final class YwOverlay {
         int WH = Math.max(1, Math.round((float) h * sc));
         if (wl.width != W || wl.height != WH) { wl.width = W; wl.height = WH; web.setLayoutParams(wl); }
         web.setTranslationY(Math.round((float) (y - y0) * sc));
+        if (clip.getVisibility() != View.VISIBLE) Log.i("TDYw", "화면 보임 " + W + "x" + H);
         clip.setVisibility(View.VISIBLE);
         clip.bringToFront();
     }
 
     private void run(String c, String arg) {
+        Log.i("TDYw", "app→화면 " + c + (arg == null ? "" : " " + arg) + (web == null || !ready ? " (대기)" : ""));
         String js = "window.__yw&&__yw.cmd('" + c + "'" + (arg == null ? "" : "," + arg) + ")";
         if (web == null || !ready) { pending.add(js); return; }
         web.evaluateJavascript(js, null);
