@@ -91,9 +91,20 @@
     // 추천 영상(끝 화면·'동영상 더보기' 목록의 링크)을 누르면 TubeDeck 이 열도록 (새 창·이 칸 안 이동 대신), '동영상 더보기' 단추는 TubeDeck 의 목록으로
     var MORE = '.ytmFullscreenRelatedVideosEntryPointViewModelButton,[class*="FullscreenRelatedVideosEntryPoint"]';
     var vidOf = function (a) { var m = String(a && a.href || '').match(/[?&]v=([\w-]{11})|youtu\.be\/([\w-]{11})|\/shorts\/([\w-]{11})/); return m ? (m[1] || m[2] || m[3]) : ''; };
+    // '동영상 더보기' 목록 그대로 (TubeDeck 이 플레이어 위에 같은 목록을 그려 줌)
+    var recs = function () {
+      var out = [], seen = {};
+      [].forEach.call(document.querySelectorAll('.ytFullscreenVideoRecommendationsRecommendation, ytm-endscreen-video-renderer'), function (r) {
+        var a = r.querySelector('a[href]'), id = vidOf(a); if (!id || seen[id]) return; seen[id] = 1;
+        var tx = function (s) { var e = r.querySelector(s); return e ? (e.innerText || e.textContent || '').trim() : ''; };
+        var img = r.querySelector('img');
+        out.push({ id: id, title: tx('.media-item-headline') || tx('h3') || tx('[class*="headline"]') || tx('[class*="Title"]'), ch: tx('.media-item-byline') || tx('[class*="byline"]'), dur: tx('.ytBadgeShapeText'), thumb: img && img.src || '' });
+      });
+      return out.length ? out : 1;
+    };
     var grab = function (e) {
       var t = e.target; if (!t || !t.closest) return;
-      if (t.closest(MORE)) { e.preventDefault(); e.stopImmediatePropagation(); if (e.type === 'click') try { parent.postMessage({ tdMore: 1 }, '*'); } catch (x) { } return; }
+      if (t.closest(MORE)) { e.preventDefault(); e.stopImmediatePropagation(); if (e.type === 'click') try { parent.postMessage({ tdMore: recs() }, '*'); } catch (x) { } return; }
       var a = t.closest('a[href]'), id = vidOf(a);
       if (id && !t.closest('.ytp-title, .ytwPlayerTopControlsTitleWrapper, embedded-player-video-details')) { e.preventDefault(); e.stopImmediatePropagation(); if (e.type === 'click') try { parent.postMessage({ tdOpen: id }, '*'); } catch (x) { } }
     };

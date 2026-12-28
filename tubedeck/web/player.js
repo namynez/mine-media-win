@@ -400,7 +400,30 @@ class Player {
     document.addEventListener('mouseover', (e) => { const i = e.target && e.target.tagName === 'IFRAME'; if (i) inside = true; else if (inside) { inside = false; send('leave'); } }, true);
     document.documentElement.addEventListener('mouseleave', () => { inside = false; send('leave'); });
   }
-  showMore() {
+  // 유튜브 플레이어의 '동영상 더보기' 를 TubeDeck 이 같은 목록으로 플레이어 위에 (유튜브 것은 작은 플레이어에서 칸 밖에 걸려 고를 수도 넘길 수도 없음, 12-28 사용자)
+  showMore(list) {
+    if (!list || !list.length) return this.showMoreSide();
+    let box = this.$('.ytMore');
+    if (!box) { box = document.createElement('div'); box.className = 'ytMore'; this.el.appendChild(box); }
+    const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    box.innerHTML = `<div class="ymh"><b>동영상 더보기</b><span class="sp"></span><button class="ymB ymL" title="앞으로">${ic('chevL', 'sm')}</button><button class="ymB ymR" title="뒤로">${ic('chevR', 'sm')}</button><button class="ymB ymX" title="닫기 (Esc)">${ic('close', 'sm')}</button></div>
+      <div class="yml">${list.map(v => `<div class="ymc" data-id="${esc(v.id)}"><div class="ymt"><img loading="lazy" src="${esc(v.thumb || ('https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg'))}" alt="">${v.dur ? `<span class="ymd">${esc(v.dur)}</span>` : ''}</div><div class="ymn">${esc(v.title)}</div>${v.ch ? `<div class="ymch">${esc(v.ch)}</div>` : ''}</div>`).join('')}</div>`;
+    const row = box.querySelector('.yml');
+    const close = () => { box.classList.remove('on'); document.removeEventListener('keydown', key, true); };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); } };
+    box.onclick = (e) => {
+      e.stopPropagation();
+      const c = e.target.closest('.ymc'); if (c) { close(); if (this.fsOn || this.el.classList.contains('fakeFs')) this.toggleFS(); go('#/watch/' + c.dataset.id); return; }
+      if (e.target.closest('.ymX') || e.target === box) { close(); return; }
+      if (e.target.closest('.ymL')) row.scrollBy({ left: -row.clientWidth * 0.8, behavior: 'smooth' });
+      if (e.target.closest('.ymR')) row.scrollBy({ left: row.clientWidth * 0.8, behavior: 'smooth' });
+    };
+    row.onwheel = (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); row.scrollBy({ left: e.deltaY * 2 }); } };
+    ['pointerdown', 'dblclick', 'mousemove'].forEach((n) => box.addEventListener(n, (e) => e.stopPropagation()));
+    document.addEventListener('keydown', key, true);
+    box.classList.add('on'); row.scrollLeft = 0;
+  }
+  showMoreSide() {
     if (this.fsOn || this.el.classList.contains('fakeFs')) this.toggleFS();
     setTimeout(() => {
       const s = document.querySelector('.wSide .upNext') || document.querySelector('.wSide');
@@ -422,7 +445,7 @@ class Player {
       // 플레이어 안 추천 영상(끝 화면·'동영상 더보기' 목록)을 누름 → TubeDeck 에서 열기 (12-28: 브라우저로 열리거나 아무 일 없던 것)
       if (d.tdOpen && /^[\w-]{11}$/.test(d.tdOpen)) { if (this.meta && d.tdOpen === this.meta.id) return; /* 제목·로고 = 지금 영상 */ if (this.fsOn || this.el.classList.contains('fakeFs')) this.toggleFS(); go('#/watch/' + d.tdOpen); return; }
       // '동영상 더보기' = 유튜브 전체 화면용 목록이라 작은 플레이어에서는 화면 밖에 걸려 고를 수도 넘길 수도 없었음 → TubeDeck 의 '다음 동영상' 목록으로
-      if (d.tdMore) { this.showMore(); return; }
+      if (d.tdMore) { this.showMore(Array.isArray(d.tdMore) ? d.tdMore : null); return; }
       if (!d.tdAud) return;
       this.aud = d.tdAud; this.el.classList.toggle('audOn', (d.tdAud.list || []).length > 1);
     };
