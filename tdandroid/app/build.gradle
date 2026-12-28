@@ -10,7 +10,7 @@ if (ksPropFile.exists()) { ksPropFile.withInputStream { ksProps.load(it) } }
 
 android {
     namespace = 'com.octopusy.tubedeck'
-    compileSdk = 36
+    compileSdk = 37 // Firefox 엔진(GeckoView 162)이 37 을 요구 (기기 쪽 targetSdk 는 36 그대로)
 
     defaultConfig {
         applicationId = "com.octopusy.tubedeck"
