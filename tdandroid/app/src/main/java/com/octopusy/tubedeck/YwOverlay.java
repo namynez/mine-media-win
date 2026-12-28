@@ -82,8 +82,14 @@ final class YwOverlay {
         w.setVerticalScrollBarEnabled(false);
         w.setHorizontalScrollBarEnabled(false);
         w.addJavascriptInterface(new Bridge(), "TDYw");
+        // 데스크톱 www.youtube.com 화면으로 (12-28: 모바일 m.youtube.com 은 재생 0.2초 뒤 유튜브 스스로 멈춤 — PC·Firefox 엔진 판도 같아서 데스크톱으로 바꿈)
+        String ua = s.getUserAgentString();
+        java.util.regex.Matcher cm = java.util.regex.Pattern.compile("Chrome/([0-9.]+)").matcher(ua == null ? "" : ua);
+        s.setUserAgentString("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + (cm.find() ? cm.group(1) : "131.0.0.0") + " Safari/537.36");
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
         // 유튜브 화면이 앱에 알리는 길: 아이폰과 같은 이름(webkit.messageHandlers.yw)으로
-        String shim = "if(!window.webkit||!window.webkit.messageHandlers||!window.webkit.messageHandlers.yw){window.webkit={messageHandlers:{yw:{postMessage:function(o){try{TDYw.post(JSON.stringify(o))}catch(e){}}}}};}";
+        String shim = "window.__ywTouch=1;if(!window.webkit||!window.webkit.messageHandlers||!window.webkit.messageHandlers.yw){window.webkit={messageHandlers:{yw:{postMessage:function(o){try{TDYw.post(JSON.stringify(o))}catch(e){}}}}};}";
         String js = shim + "\n;\n" + (pageJS == null ? "" : pageJS);
         if (AdBlock.supported()) AdBlock.attach(w, js);
         // 유튜브 화면의 진단 줄([TDYW] …)을 logcat 태그 TDYw 로 (재생이 멈추는 까닭 찾기)
@@ -142,7 +148,7 @@ final class YwOverlay {
         id = vid;
         ready = false;
         pending.clear();
-        web.loadUrl("https://m.youtube.com/watch?v=" + vid + (t > 3 ? "&t=" + t + "s" : ""));
+        web.loadUrl("https://www.youtube.com/watch?v=" + vid + (t > 3 ? "&t=" + t + "s" : ""));
     }
 
     private static String fetch(String path) throws Exception {
