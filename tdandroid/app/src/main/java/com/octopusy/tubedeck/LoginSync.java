@@ -147,4 +147,68 @@ final class LoginSync {
         cm.flush();
         p.edit().putStringSet("set", now).putString("applied", s).apply();
     }
+
+    // ---- Firefox 엔진 앱 화면 (GkScreen): 쿠키는 내장 확장(bg.js 의 cookies)으로 읽고 넣음. 맞춘 표시는 WebView 판과 따로(appliedG) ----
+    private static boolean runningGk;
+
+    static void startGk(Context app, GkScreen g) {
+        if (runningGk) return;
+        runningGk = true;
+        Runnable tick = new Runnable() {
+            @Override public void run() {
+                new Thread(() -> checkGk(app, g), "login-sync").start();
+                ui.postDelayed(this, 20000);
+            }
+        };
+        ui.postDelayed(tick, 3000);
+    }
+
+    private static Object bgWait(GkScreen g, JSONObject m, long ms) {
+        final Object[] out = new Object[1];
+        final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+        g.bg(m, v -> { out[0] = v; l.countDown(); });
+        try { l.await(ms, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) { }
+        return out[0];
+    }
+
+    private static void checkGk(Context ctx, GkScreen g) {
+        try {
+            Object r = bgWait(g, new JSONObject().put("t", "ck-get"), 9000);
+            if (!(r instanceof JSONArray)) { if (r != null) android.util.Log.w("TDGk", "로그인 읽기: " + r); return; }
+            JSONArray win = (JSONArray) r;
+            SharedPreferences p = ctx.getSharedPreferences("td_login", Context.MODE_PRIVATE);
+            String applied = p.getString("appliedG", "");
+            JSONObject o = post(ctx, applied, win);
+            if (o == null) return;
+            String sig = o.optString("sig", "");
+            if (!o.optBoolean("apply")) {
+                if (!sig.equals(applied)) p.edit().putString("appliedG", sig).apply();
+                return;
+            }
+            JSONArray arr = o.optJSONArray("cookies");
+            Object res = bgWait(g, new JSONObject().put("t", "ck-set").put("clear", win).put("set", arr == null ? new JSONArray() : arr), 9000);
+            android.util.Log.i("TDGk", "로그인 맞춤: " + res);
+            if (res instanceof JSONObject && !((JSONObject) res).has("err")) p.edit().putString("appliedG", sig).apply();
+        } catch (Exception e) { android.util.Log.w("TDGk", "로그인 맞춤: " + e); }
+    }
+
+    private static JSONObject post(Context ctx, String applied, JSONArray cookies) throws Exception {
+        JSONObject req = new JSONObject().put("applied", applied).put("cookies", cookies);
+        HttpURLConnection c = (HttpURLConnection) new URL(MainActivity.BASE + "api/applogin").openConnection();
+        c.setConnectTimeout(3000);
+        c.setReadTimeout(5000);
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", "application/json");
+        c.setRequestProperty("X-TD-App", key(ctx));
+        try (java.io.OutputStream out = c.getOutputStream()) { out.write(req.toString().getBytes("UTF-8")); }
+        if (c.getResponseCode() != 200) { c.disconnect(); return null; }
+        try (InputStream in = c.getInputStream()) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) o.write(b, 0, n);
+            return new JSONObject(o.toString("UTF-8"));
+        } finally { c.disconnect(); }
+    }
 }

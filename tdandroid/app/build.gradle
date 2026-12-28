@@ -16,8 +16,8 @@ android {
         applicationId = "com.octopusy.tubedeck"
         minSdk = 26
         targetSdk = 36
-        versionCode = 169
-        versionName = "1.5.55"
+        versionCode = 170
+        versionName = "1.5.56"
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' } // armeabi-v7a: 32비트 TV·셋톱박스 · x86_64: PC의 가상 기기(에뮬레이터) 테스트용
     }
 
@@ -50,6 +50,11 @@ android {
         jniLibs { useLegacyPackaging = true }
     }
 
+    // 폰·태블릿 앱 화면(GeckoView)의 내장 확장: src/main/assets/tdext + 빌드 때 웹 화면 스크립트를 같이 (아래 tdExtScripts)
+    sourceSets {
+        main { assets.srcDir(layout.buildDirectory.dir('generated/tdext').get().asFile) }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -65,4 +70,14 @@ dependencies {
     implementation 'androidx.media3:media3-ui:1.8.0'
     // 브라우저 모드: 유튜브 화면(모든 프레임)에 광고 차단 시작 스크립트 (WebViewCompat.addDocumentStartJavaScript)
     implementation 'androidx.webkit:webkit:1.12.1'
+    // 폰·태블릿 앱 화면: Firefox 엔진 (12-28 사용자: 안드로이드 WebView 는 유튜브가 앱 확인 뒤 멈춤 → Firefox 엔진으로, 앱 크기는 상관없음)
+    // 64비트 ARM 만 넣음 (TV·32비트 기기·PC 가상 기기는 WebView 그대로)
+    implementation 'org.mozilla.geckoview:geckoview-arm64-v8a:162.0.20261218144139'
 }
+
+// 유튜브 화면 스크립트(웹 화면과 같은 파일)를 내장 확장 안으로 — 고치면 다음 빌드에 저절로
+def tdExtScripts = tasks.register('tdExtScripts', Copy) {
+    from(rootProject.file('../tubedeck/web')) { include 'ywpage.js', 'adblock-base.js' }
+    into(layout.buildDirectory.dir('generated/tdext/tdext'))
+}
+tasks.named('preBuild') { dependsOn tdExtScripts }

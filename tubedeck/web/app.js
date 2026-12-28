@@ -1319,6 +1319,7 @@ const Views = {
       ${window.TDAndroid ? `<div class="setRow"><div class="sl"><b>미리보기</b><span>썸네일에서 소리 없이 미리 재생합니다. 아래 진행 막대를 누르거나 밀어서 원하는 곳으로 옮길 수 있습니다. (오른쪽 아래 버튼으로 소리 켜기)</span></div>${sw('hoverPreview')}</div>
       <div class="setRow"><div class="sl"><b>썸네일 길게 누르기</b><span>미리보기: 그 자리에서 미리 재생 · 메뉴: 나중에 볼 동영상·공유 같은 메뉴</span></div>${sel('longPress', [['preview', '미리보기'], ['menu', '메뉴']])}</div>
       <div class="setRow"><div class="sl"><b>다른 화면으로 가도 계속 재생</b><span>영상을 보다가 홈·구독 같은 다른 화면으로 가면, 보던 영상을 화면 구석의 작은 화면으로 이어서 재생합니다. 앱은 그대로 쓸 수 있어요. 작은 화면은 끌어서 옮기고, 두 번 누르면 크게/작게. 끄면 영상을 닫습니다.</span></div>${sw('miniOnLeave')}</div>
+      ${(() => { let e = ''; try { e = (TDAndroid.screenEngine && TDAndroid.screenEngine()) || ''; } catch (x) { } return e ? `<div class="setRow"><div class="sl"><b>화면 엔진</b><span>앱 화면을 그리는 엔진입니다. Firefox 엔진(기본)에서는 유튜브 플레이어가 끝까지 재생돼요. 안드로이드 WebView 는 예전 방식으로, 유튜브 플레이어가 재생하다 멈출 수 있어요. 바꾸면 앱 화면을 다시 엽니다.</span></div><select id="scrEng"><option value="gecko"${e === 'gecko' ? ' selected' : ''}>Firefox 엔진</option><option value="webview"${e === 'webview' ? ' selected' : ''}>안드로이드 WebView</option></select></div>` : ''; })()}
       <div class="setRow"><div class="sl"><b>홈 버튼을 누르면 작은 창(PIP)으로</b><span>재생 중에 폰의 홈(가운데 ○) 버튼을 누르면 다른 앱 위에 작은 창으로 띄웁니다. 끄면(기본) 다른 앱처럼 뒤로 가서 소리는 계속 나오고, 알림창·잠금 화면에서 조작할 수 있어요.</span></div>${sw('autoPip')}</div>`
       : `<div class="setRow"><div class="sl"><b>미리보기 버튼</b><span>썸네일에 마우스를 잠시 올려 두면 가운데에 [미리보기] 버튼이 나타납니다. 누르면 소리 없이 미리 재생하고, 썸네일 밖으로 마우스를 옮기면 멈춥니다. 아래 진행 막대를 누르거나 끌어서 원하는 곳으로 옮길 수 있습니다. (오른쪽 아래 버튼으로 소리 켜기)</span></div>${sw('hoverPreview')}</div>
       <div class="setRow"><div class="sl"><b>다른 화면으로 가도 계속 재생</b><span>영상을 보다가 홈·구독 같은 다른 화면으로 가면, 보던 영상을 화면 구석의 작은 플레이어로 이어서 재생합니다. 작은 플레이어는 끌어서 옮기고, 두 번 클릭하면 크게/작게. 끄면 영상을 닫습니다.</span></div>${sw('miniOnLeave')}</div>`}
@@ -1376,6 +1377,7 @@ const Views = {
     const xps = v.querySelector('.xpSend'); if (xps) xps.onclick = () => XPin.send();
     const xpr = v.querySelector('.xpRecv'); if (xpr) xpr.onclick = () => XPin.recv();
     $$('select[data-k]', v).forEach(s => s.onchange = () => saveSettings({ [s.dataset.k]: s.value }));
+    const se = $('#scrEng', v); if (se) se.onchange = () => { try { TDAndroid.setScreenEngine(se.value); } catch (e) { } };
     $$('[data-hs]', v).forEach(t => t.onclick = () => {
       const k = t.dataset.hs, val = !homeShow(k); t.classList.toggle('on', val); saveSettings({ [k]: val }); viewCache.clear();
     });

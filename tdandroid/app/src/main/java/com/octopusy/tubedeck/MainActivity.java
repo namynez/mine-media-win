@@ -66,6 +66,15 @@ public class MainActivity extends Activity {
     static final int REQ_NATIVE = 13; // TV 모드 전체 화면 (ExoPlayer)
     private TvInline tvInline; // TV 모드: 영상 칸 안의 재생기
     private YwOverlay ywo; // 브라우저 모드: 퍼가기 막힌 영상의 유튜브 화면
+    // 폰·태블릿 앱 화면을 Firefox 엔진(GeckoView)으로 (12-28 사용자 결정, Gk.usable). 이때 web 은 null
+    private GkScreen gk;
+    private GkBridge gkb;
+    private GkYw gyw;
+    private boolean gkFull; // Firefox 엔진 화면의 전체 화면
+    // Firefox 엔진 화면에 내놓지 않는 다리 함수: TV 재생기(앱 화면 뒤의 안드로이드 재생기 — 이 화면은 투명하게 비울 수 없음) → 웹 재생기로
+    static final java.util.Set<String> GK_SKIP = new java.util.HashSet<>(java.util.Arrays.asList(
+            "nvLoad", "nvPlay", "nvPause", "nvSeek", "nvVolume", "nvRate", "nvRect", "nvSnap", "nvStop"));
+    static final String WAIT_HTML = "<html><body style='background:#0b0b10;color:#9a9aaa;font-family:sans-serif;display:flex;height:100vh;margin:0;align-items:center;justify-content:center'>TubeDeck 준비 중…</body></html>";
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private final BroadcastReceiver finisher = new BroadcastReceiver() {
@@ -107,7 +116,7 @@ public class MainActivity extends Activity {
             } else {
                 l = in.getSystemWindowInsetLeft(); t = in.getSystemWindowInsetTop(); r = in.getSystemWindowInsetRight(); bt = in.getSystemWindowInsetBottom();
             }
-            if (fullView != null || fakeFs || (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode())) v.setPadding(0, 0, 0, 0); else v.setPadding(l, t, r, bt);
+            if (fullView != null || fakeFs || gkFull || (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode())) v.setPadding(0, 0, 0, 0); else v.setPadding(l, t, r, bt);
             return in;
         });
         if (Build.VERSION.SDK_INT >= 33) {
@@ -115,10 +124,15 @@ public class MainActivity extends Activity {
         }
 
 
-        makeWeb();
-        web.loadDataWithBaseURL(null,
-                "<html><body style='background:#0b0b10;color:#9a9aaa;font-family:sans-serif;display:flex;height:100vh;margin:0;align-items:center;justify-content:center'>TubeDeck 준비 중…</body></html>",
-                "text/html", "utf-8", null);
+        if (Gk.usable(this, new Bridge().isTV())) {
+            try { makeGk(); appLog("화면: Firefox 엔진 (다리 " + gkb.port + ")"); }
+            catch (Throwable t) { appLog("Firefox 엔진 화면을 열지 못함 → WebView: " + t); gk = null; }
+        }
+        if (gk != null) gk.loadData(WAIT_HTML);
+        else {
+            makeWeb();
+            web.loadDataWithBaseURL(null, WAIT_HTML, "text/html", "utf-8", null);
+        }
         handleIntent(getIntent());
         waitEngine();
     }
@@ -144,6 +158,48 @@ public class MainActivity extends Activity {
         lp.setMargins(mx, my, mx, my);
         web.setLayoutParams(lp);
         return true;
+    }
+
+    /** 화면(Firefox 엔진) 만들기 */
+    private void makeGk() throws Exception {
+        if (gkb == null) gkb = new GkBridge(new Bridge(), GK_SKIP);
+        gk = new GkScreen(this, gkb, new GkScreen.Host() {
+            @Override public void onFull(boolean on) {
+                gkFull = on;
+                if (on) setRequestedOrientation(vidH > vidW && vidW > 0 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                else setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                immersive(on);
+                root.requestApplyInsets();
+                if (!on) { ui.postDelayed(() -> js("window.dispatchEvent(new Event('resize'))"), 400); ui.postDelayed(() -> js("window.dispatchEvent(new Event('resize'))"), 1200); }
+            }
+            @Override public void onCrash() {
+                appLog("Firefox 엔진 화면 프로세스 끝남 → 다시 띄움");
+                if (gyw != null) { gyw.close(); gyw = null; }
+                final String last = gk.url;
+                ui.postDelayed(() -> { if (gk != null) gk.reopen(last != null && last.startsWith(BASE) ? last : BASE); }, 300);
+            }
+            @Override public boolean route(Uri u) {
+                String id = youtubeId(u.toString());
+                if (id != null) { load(BASE + "#/watch/" + id); return true; }
+                try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+                return true;
+            }
+            @Override public void onHistory(boolean b, boolean f) {
+                canBack = b; canFwd = f;
+                if (clearOnLoad && gk != null && gk.url.startsWith(BASE)) { clearOnLoad = false; gk.purgeHistory(); canBack = false; }
+            }
+            @Override public void onPage(String url) {
+                if (clearOnLoad && url != null && url.startsWith(BASE)) { clearOnLoad = false; gk.purgeHistory(); canBack = false; }
+                if (loaded && url != null && !url.startsWith(BASE) && !url.startsWith("http")) { appLog("앱 밖 화면으로 돌아옴 → 다시 열기: " + url); load(BASE); }
+            }
+        });
+        root.addView(gk.view, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    /** 앱 화면에 주소 열기 (WebView·Firefox 엔진 어느 쪽이든) */
+    private void load(String url) {
+        if (gk != null) gk.load(url);
+        else if (web != null) web.loadUrl(url);
     }
 
     /** 화면(WebView) 만들기 */
@@ -255,9 +311,8 @@ public class MainActivity extends Activity {
                 try { Thread.sleep(200); } catch (InterruptedException ignored) { }
             }
             appLog("start: 20초간 엔진 응답 없음");
-            ui.post(() -> web.loadDataWithBaseURL(null,
-                    "<html><body style='background:#0b0b10;color:#ddd;font-family:sans-serif;padding:24px'>TubeDeck 엔진을 시작하지 못했어요.<br><br>앱을 완전히 닫았다가 다시 열어 주세요.</body></html>",
-                    "text/html", "utf-8", null));
+            final String fail = "<html><body style='background:#0b0b10;color:#ddd;font-family:sans-serif;padding:24px'>TubeDeck 엔진을 시작하지 못했어요.<br><br>앱을 완전히 닫았다가 다시 열어 주세요.</body></html>";
+            ui.post(() -> { if (gk != null) gk.loadData(fail); else if (web != null) web.loadDataWithBaseURL(null, fail, "text/html", "utf-8", null); });
         }, "wait-engine").start();
     }
 
@@ -286,10 +341,13 @@ public class MainActivity extends Activity {
     private void openMain() {
         loaded = true;
         clearOnLoad = true; // 기록은 앱 화면이 실제로 열린 뒤에 지움 (먼저 지우면 대기 화면이 기록에 남음)
-        web.loadUrl(BASE + pendingHash);
+        load(BASE + pendingHash);
         pendingHash = "";
-        AdBlock.refreshAsync(web); // 브라우저 모드 광고 차단 규칙 (엔진이 매일 공개 목록에서)
-        LoginSync.start(web); // TubeDeck 로그인을 화면의 유튜브(공식 플레이어·유튜브 화면)에도
+        if (gk != null) LoginSync.startGk(getApplicationContext(), gk); // 광고 차단 규칙은 내장 확장이 화면을 열 때마다 엔진에서
+        else {
+            AdBlock.refreshAsync(web); // 브라우저 모드 광고 차단 규칙 (엔진이 매일 공개 목록에서)
+            LoginSync.start(web); // TubeDeck 로그인을 화면의 유튜브(공식 플레이어·유튜브 화면)에도
+        }
         if (pendingXfer != null) { Uri u = pendingXfer; pendingXfer = null; ui.postDelayed(() -> doXfer(u), 2500); }
     }
 
@@ -370,7 +428,7 @@ public class MainActivity extends Activity {
         else ui.postDelayed(screenOff, 60_000);
     }
 
-    private void js(String code) { if (web != null) web.evaluateJavascript(code, null); }
+    private void js(String code) { if (gk != null) gk.js(code, null); else if (web != null) web.evaluateJavascript(code, null); }
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
@@ -460,7 +518,7 @@ public class MainActivity extends Activity {
     @Override
     public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
-        if (web != null && !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode())) ui.postDelayed(() -> web.evaluateJavascript("window.dispatchEvent(new Event('resize'))", null), 300);
+        if ((web != null || gk != null) && !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode())) ui.postDelayed(() -> js("window.dispatchEvent(new Event('resize'))"), 300);
     }
 
     @Override
@@ -493,14 +551,14 @@ public class MainActivity extends Activity {
             String q = d.getQueryParameter("q");
             if (q == null || q.trim().isEmpty()) return;
             String h = "#/find?q=" + Uri.encode(q.trim());
-            if (loaded) web.loadUrl(BASE + h); else pendingHash = h;
+            if (loaded) load(BASE + h); else pendingHash = h;
             return;
         }
         if (!Intent.ACTION_SEND.equals(i.getAction())) return;
         String id = youtubeId(i.getStringExtra(Intent.EXTRA_TEXT));
         if (id == null) return;
         String h = "#/watch/" + id;
-        if (loaded) web.loadUrl(BASE + h); else pendingHash = h;
+        if (loaded) load(BASE + h); else pendingHash = h;
     }
 
     static String youtubeId(String s) {
@@ -529,6 +587,16 @@ public class MainActivity extends Activity {
     public void onBackPressed() { handleBack(); }
 
     private void handleBack() {
+        if (gk != null) {
+            if (gkFull) { gk.exitFullScreen(); return; }
+            if (!loaded) { moveTaskToBack(true); return; }
+            gk.js("(window.tdBack && tdBack()) ? 1 : 0", r -> {
+                if ("1".equals(r)) return;
+                if (canBack) gk.back();
+                else moveTaskToBack(true); // 앱을 끄지 않고 뒤로 (소리는 계속)
+            });
+            return;
+        }
         if (fullView != null) { web.getWebChromeClient().onHideCustomView(); return; }
         if (!loaded) { if (tvMode) quitTv("뒤로"); else moveTaskToBack(true); return; }
         web.evaluateJavascript("(window.tdBack && tdBack()) ? 1 : 0", r -> {
@@ -546,7 +614,7 @@ public class MainActivity extends Activity {
         if (quitting) return; quitting = true;
         appLog("TV: 앱을 나가서 끝냄 (" + why + ")");
         if (tvInline != null) tvInline.stop();
-        if (web != null) web.evaluateJavascript("try{document.querySelectorAll('video').forEach(function(v){v.pause()})}catch(e){}", null);
+        js("try{document.querySelectorAll('video').forEach(function(v){v.pause()})}catch(e){}");
         try { startService(new Intent(this, EngineService.class).setAction(EngineService.ACTION_LEAVE)); } catch (Exception ignored) { }
         finishAndRemoveTask();
     }
@@ -556,16 +624,33 @@ public class MainActivity extends Activity {
         try { unregisterReceiver(finisher); } catch (Exception ignored) { }
         if (tvInline != null) tvInline.stop();
         if (web != null) { web.destroy(); }
+        if (gyw != null) { gyw.close(); gyw = null; }
+        if (gk != null) { gk.close(); gk = null; }
+        if (gkb != null) { gkb.close(); gkb = null; }
         super.onDestroy();
     }
 
     /** 화면(JS)에서 부르는 함수: window.TDAndroid.xxx() */
     class Bridge {
         // ---- 브라우저 모드 (유튜브 공식 플레이어 + 광고 차단): TV 가 아니고 WebView 가 시작 스크립트를 지원할 때 ----
-        @JavascriptInterface public boolean bmOK() { return !isTV() && AdBlock.supported(); }
+        @JavascriptInterface public boolean bmOK() { return !isTV() && (gk != null || AdBlock.supported()); }
+        /** 설정 '화면 엔진': "gecko"(Firefox 엔진) · "webview"(안드로이드 WebView) · ""(이 기기는 고를 수 없음) */
+        @JavascriptInterface public String screenEngine() { return isTV() || !Gk.installed(MainActivity.this) ? "" : (gk != null ? "gecko" : "webview"); }
+        /** 화면 엔진 바꾸기: 저장하고 앱 화면을 다시 엶 */
+        @JavascriptInterface public void setScreenEngine(String e) {
+            if (!"gecko".equals(e) && !"webview".equals(e)) return;
+            getSharedPreferences("td", MODE_PRIVATE).edit().putString("screenEngine", e).apply();
+            appLog("화면 엔진 → " + e);
+            ui.post(MainActivity.this::recreate);
+        }
         /** 퍼가기 막힌 영상: 유튜브 화면 (YwOverlay) */
         @JavascriptInterface public void yw(String json) {
             ui.post(() -> {
+                if (gk != null) {
+                    if (gyw == null) gyw = new GkYw(MainActivity.this, root, gk.view, MainActivity.this::js, ui);
+                    gyw.handle(json);
+                    return;
+                }
                 if (web == null) return;
                 if (ywo == null) ywo = new YwOverlay(MainActivity.this, root, web, ui);
                 ywo.handle(json);
@@ -674,10 +759,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void showIme() {
             ui.post(() -> {
-                if (web == null) return;
-                web.requestFocus();
+                View sv = gk != null ? gk.view : web;
+                if (sv == null) return;
+                sv.requestFocus();
                 android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-                if (imm != null) imm.showSoftInput(web, 0);
+                if (imm != null) imm.showSoftInput(sv, 0);
             });
         }
 

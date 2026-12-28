@@ -10,6 +10,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // 폰·태블릿 앱 화면: Firefox 엔진(GeckoView)
+        maven { url = uri("https://maven.mozilla.org/maven2/") }
     }
 }
 rootProject.name = "TubeDeck"

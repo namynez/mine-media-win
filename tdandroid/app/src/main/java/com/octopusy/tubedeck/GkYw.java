@@ -1,0 +1,213 @@
+package com.octopusy.tubedeck;
+
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Handler;
+import android.util.Log;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.mozilla.geckoview.AllowOrDeny;
+import org.mozilla.geckoview.GeckoResult;
+import org.mozilla.geckoview.GeckoSession;
+import org.mozilla.geckoview.GeckoSessionSettings;
+import org.mozilla.geckoview.GeckoView;
+import org.mozilla.geckoview.WebExtension;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+/**
+ * 퍼가기 막힌 영상의 유튜브 화면 — Firefox 엔진 판 (YwOverlay.java 의 WebView 판과 같은 일).
+ * 앱 화면 위 영상 칸 자리에 m.youtube.com 영상 화면을 겹침. 조작은 web/ywpage.js(내장 확장이 넣음), 통로는 내장 확장의 yt.js.
+ * 웹 화면 → TDAndroid.yw([...]) → handle · 유튜브 화면 → yt.js → state → 웹 화면의 __ywState / __ywCmd
+ */
+final class GkYw {
+    private static final String TAG = "TDYw";
+    private final MainActivity act;
+    private final FrameLayout root;
+    private final View host;
+    private final Consumer<String> hostJs;
+    private final Handler ui;
+    private final FrameLayout clip;
+    private GeckoView view;
+    private GeckoSession session;
+    private WebExtension.Port port;
+    private String id = "";
+    private boolean ready;
+    private final List<JSONObject> pending = new ArrayList<>();
+    private JSONArray lastPos;
+
+    GkYw(MainActivity act, FrameLayout root, View host, Consumer<String> hostJs, Handler ui) {
+        this.act = act; this.root = root; this.host = host; this.hostJs = hostJs; this.ui = ui;
+        clip = new FrameLayout(act);
+        clip.setBackgroundColor(Color.BLACK);
+        clip.setClipChildren(true);
+        clip.setVisibility(View.INVISIBLE);
+        root.addView(clip, new FrameLayout.LayoutParams(1, 1));
+    }
+
+    void handle(String json) {
+        try {
+            JSONArray a = new JSONArray(json);
+            switch (a.optString(0)) {
+                case "open": open(a.optString(1), a.optInt(2)); break;
+                case "close": close(); break;
+                case "pos": place(a); break;
+                case "play": run("play", null); break;
+                case "pause": run("pause", null); break;
+                case "seek": run("seek", a.optDouble(1)); break;
+                case "rate": run("rate", a.optDouble(1)); break;
+                case "vol": run("vol", new JSONArray().put(a.optDouble(1)).put(a.optBoolean(2))); break;
+                case "full": run("full", a.optBoolean(1)); break;
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void make() {
+        GeckoView v = new GeckoView(act);
+        try { v.setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW); } catch (Throwable ignored) { } // 앱 화면(Firefox 엔진) 위에 겹쳐 보이게
+        v.setBackgroundColor(Color.BLACK);
+        GeckoSession s = new GeckoSession(new GeckoSessionSettings.Builder()
+                .usePrivateMode(false).useTrackingProtection(false)
+                .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
+                .viewportMode(GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
+                .suspendMediaWhenInactive(false)
+                .build());
+        s.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
+            @Override
+            public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession g, LoadRequest r) {
+                Uri u = Uri.parse(r.uri);
+                String h = u.getHost() == null ? "" : u.getHost(), sc = u.getScheme() == null ? "" : u.getScheme();
+                if (!sc.startsWith("http") || h.endsWith("youtube.com") || h.endsWith("google.com") || h.endsWith("gstatic.com") || h.endsWith("googlevideo.com")) return GeckoResult.allow();
+                ui.post(() -> { try { act.startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { } });
+                return GeckoResult.deny();
+            }
+            @Override
+            public GeckoResult<GeckoSession> onNewSession(GeckoSession g, String uri) { return null; }
+        });
+        s.setContentDelegate(new GeckoSession.ContentDelegate() {
+            @Override public void onCrash(GeckoSession g) { restart(g); }
+            @Override public void onKill(GeckoSession g) { restart(g); }
+        });
+        s.setPermissionDelegate(Gk.permissions());
+        s.open(Gk.runtime(act));
+        v.setSession(s);
+        s.setActive(true);
+        Gk.whenExt(ext -> { if (session == s) s.getWebExtensionController().setMessageDelegate(ext, messages, "td"); });
+        clip.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        view = v;
+        session = s;
+    }
+
+    private void restart(GeckoSession g) {
+        ui.post(() -> {
+            if (g != session) return;
+            Log.w(TAG, "유튜브 화면 프로세스 끝남 → 다시");
+            String old = id;
+            close();
+            if (!old.isEmpty()) open(old, 0);
+        });
+    }
+
+    private final WebExtension.MessageDelegate messages = new WebExtension.MessageDelegate() {
+        @Override
+        public void onConnect(WebExtension.Port p) {
+            ui.post(() -> {
+                port = p;
+                p.setDelegate(new WebExtension.PortDelegate() {
+                    @Override public void onPortMessage(Object m, WebExtension.Port pp) {
+                        if (m instanceof JSONObject && "yw".equals(((JSONObject) m).optString("t"))) { String j = ((JSONObject) m).optString("j"); ui.post(() -> state(j)); }
+                    }
+                    @Override public void onDisconnect(WebExtension.Port pp) { ui.post(() -> { if (port == pp) port = null; }); }
+                });
+            });
+        }
+    };
+
+    private void open(String vid, int t) {
+        if (vid == null || vid.length() != 11) return;
+        if (view == null) { make(); if (lastPos != null) place(lastPos); }
+        if (vid.equals(id)) return;
+        id = vid;
+        ready = false;
+        pending.clear();
+        final String u = "https://m.youtube.com/watch?v=" + vid + (t > 3 ? "&t=" + t + "s" : "");
+        final GeckoSession s = session;
+        if (Gk.extFailed()) s.loadUri(u); else Gk.whenExt(e -> { if (session == s) s.loadUri(u); }); // 조작 스크립트(확장)가 붙은 뒤에
+    }
+
+    void close() {
+        id = "";
+        ready = false;
+        pending.clear();
+        port = null;
+        clip.setVisibility(View.INVISIBLE);
+        if (view != null) {
+            GeckoView v = view;
+            GeckoSession s = session;
+            view = null;
+            session = null;
+            try { v.releaseSession(); } catch (Throwable ignored) { }
+            clip.removeView(v);
+            try { if (s != null) s.close(); } catch (Throwable ignored) { } // 소리가 남지 않게 버림 (다음에 새로)
+        }
+    }
+
+    // 웹 화면의 CSS 자리 → 화면 픽셀 (YwOverlay 와 같은 계산), 위쪽 고정 막대 밑으로 잘라 냄
+    private void place(JSONArray a) {
+        lastPos = a;
+        double x = a.optDouble(1), y = a.optDouble(2), w = a.optDouble(3), h = a.optDouble(4);
+        boolean vis = a.optBoolean(5);
+        double top = a.optDouble(6, 0), vh = a.optDouble(7, 0), vw = a.optDouble(8, 0);
+        if (vw <= 0) vw = host.getWidth() / act.getResources().getDisplayMetrics().density;
+        float sc = host.getWidth() / (float) Math.max(1, vw);
+        double y0 = Math.max(y, top), y1 = Math.min(y + h, vh > 0 ? vh : host.getHeight() / sc);
+        if (!vis || y1 - y0 < 20 || w < 20 || view == null) { clip.setVisibility(View.INVISIBLE); return; }
+        int ox = host.getLeft() - root.getPaddingLeft(), oy = host.getTop() - root.getPaddingTop();
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) clip.getLayoutParams();
+        int L = ox + Math.round((float) x * sc), T = oy + Math.round((float) y0 * sc);
+        int W = Math.max(1, Math.round((float) w * sc)), H = Math.max(1, Math.round((float) (y1 - y0) * sc));
+        if (lp.leftMargin != L || lp.topMargin != T || lp.width != W || lp.height != H) {
+            lp.leftMargin = L; lp.topMargin = T; lp.width = W; lp.height = H;
+            clip.setLayoutParams(lp);
+        }
+        FrameLayout.LayoutParams wl = (FrameLayout.LayoutParams) view.getLayoutParams();
+        int WH = Math.max(1, Math.round((float) h * sc));
+        if (wl.width != W || wl.height != WH) { wl.width = W; wl.height = WH; view.setLayoutParams(wl); }
+        view.setTranslationY(Math.round((float) (y - y0) * sc));
+        clip.setVisibility(View.VISIBLE);
+        clip.bringToFront();
+    }
+
+    private void run(String c, Object arg) {
+        try {
+            JSONObject m = new JSONObject().put("t", "ywc").put("c", c);
+            if (arg != null) m.put("a", arg);
+            if (view == null || !ready || port == null) { pending.add(m); return; }
+            port.postMessage(m);
+        } catch (Exception e) { Log.w(TAG, "명령: " + e); }
+    }
+
+    private void state(String json) {
+        try {
+            JSONObject o = new JSONObject(json);
+            String c = o.optString("cmd", "");
+            if (c.equals("kick")) { if (port != null) port.postMessage(new JSONObject().put("t", "ywc").put("c", "kick")); return; }
+            if (c.equals("fs") || c.equals("x") || c.equals("rot")) { hostJs.accept("window.__ywCmd&&window.__ywCmd('" + c + "')"); return; }
+            if (o.optBoolean("ok") && !ready && view != null) {
+                ready = true;
+                List<JSONObject> p = new ArrayList<>(pending);
+                pending.clear();
+                for (JSONObject m : p) { if (port != null) port.postMessage(m); }
+            }
+            // 유튜브 화면이 보낸 글은 다시 만든 JSON 으로만 넘김 (그대로 넣으면 웹 화면에서 코드가 될 수 있음)
+            hostJs.accept("window.__ywState&&window.__ywState(" + o.toString() + ")");
+        } catch (Exception ignored) { }
+    }
+}

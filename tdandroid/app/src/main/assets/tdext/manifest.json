@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "TubeDeck",
+  "version": "1.0",
+  "description": "TubeDeck 앱 화면(Firefox 엔진)과 앱을 잇는 내장 확장",
+  "browser_specific_settings": { "gecko": { "id": "tdext@octopusy.com" } },
+  "background": { "scripts": ["bg.js"] },
+  "permissions": ["nativeMessaging", "nativeMessagingFromContent", "geckoViewAddons", "webRequest", "webRequestBlocking", "cookies", "storage"],
+  "optional_permissions": ["userScripts"],
+  "host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    {
+      "matches": ["http://127.0.0.1/*"],
+      "js": ["page.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://www.youtube.com/*", "https://m.youtube.com/*", "https://www.youtube-nocookie.com/*"],
+      "js": ["yt.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": ["https://www.youtube.com/*", "https://m.youtube.com/*", "https://www.youtube-nocookie.com/*"],
+      "js": ["gate.js", "ywpage.js", "adblock-base.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    }
+  ]
+}
