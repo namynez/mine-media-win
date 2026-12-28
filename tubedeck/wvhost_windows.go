@@ -389,7 +389,7 @@ func (w *wvWin) ovWin() *wvWin {
 
 func (w *wvWin) destroy() {
 	if w.ov != nil {
-		w.ov.close()
+		w.ov.destroy()
 		w.ov = nil
 	}
 	if w.c != nil {
@@ -1001,6 +1001,7 @@ type wvOverlay struct {
 	ready   bool
 	pending []string
 	shown   bool
+	alive   bool // 유튜브 화면(ywpage.js)이 떠 있어 영상만 바꿀 수 있음 (12-28 사용자: 부드럽게, 안드로이드 1.5.62 와 같게)
 }
 
 func num(a []any, i int) float64 {
@@ -1055,6 +1056,12 @@ func (o *wvOverlay) open(id string, t int) {
 	if t > 3 {
 		u += "&t=" + strconv.Itoa(t) + "s"
 	}
+	if o.alive && o.win.scriptsReady { // 떠 있는 유튜브 화면에서 영상만 바꿈 (페이지를 새로 열지 않음). 조작 스크립트가 없으면 주소로
+		logf("유튜브 화면: %s 영상만 바꿈", id)
+		o.win.c.Eval("if(window.__yw){__yw.cmd('load',['" + id + "'," + strconv.Itoa(t) + "])}else{location.href='" + u + "'}")
+		return
+	}
+	o.alive = false
 	o.win.navURL = u
 	if o.win.scriptsReady {
 		o.win.c.Navigate(u)
@@ -1097,15 +1104,31 @@ func (o *wvOverlay) make() bool {
 	return true
 }
 
+// 영상을 닫음: 유튜브 화면은 버리지 않고 멈춰서 숨겨 둠 → 다음 영상은 이 화면에서 바로 (12-28 사용자: 메모리를 조금 더 써도 부드럽게)
 func (o *wvOverlay) close() {
 	o.id, o.ready, o.pending, o.shown = "", false, nil, false
+	if o.win == nil {
+		return
+	}
+	if o.win.ready() {
+		o.win.c.Eval("try{window.__yw&&__yw.cmd('pause');document.querySelectorAll('video').forEach(function(v){v.pause()})}catch(e){}")
+	}
+	wShowWindow.Call(o.win.hwnd, 0)
+	if !o.alive && o.win.ready() {
+		o.win.c.Navigate("about:blank")
+	}
+}
+
+// 창이 없어질 때: 버림
+func (o *wvOverlay) destroy() {
+	o.id, o.ready, o.pending, o.shown, o.alive = "", false, nil, false, false
 	if o.win == nil {
 		return
 	}
 	w := o.win
 	o.win = nil
 	wShowWindow.Call(w.hwnd, 0)
-	wDestroyWindow.Call(w.hwnd) // 소리가 남지 않게 버림 (다음에 새로)
+	wDestroyWindow.Call(w.hwnd)
 }
 
 // 화면의 CSS 자리 → 창 픽셀. 위쪽 고정 막대 밑으로 잘라 냄 (안드로이드와 같은 계산)
@@ -1181,6 +1204,7 @@ func (o *wvOverlay) state(m string) {
 	}
 	if v["ok"] == true && !o.ready {
 		o.ready = true
+		o.alive = true
 		for _, p := range o.pending {
 			o.win.c.Eval(p)
 		}

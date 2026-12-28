@@ -292,18 +292,34 @@ final class YwOverlay: NSObject, WKNavigationDelegate, WKUIDelegate {
         ready = false
         var s = "https://m.youtube.com/watch?v=\(vid)"
         if t > 3 { s += "&t=\(t)s" }
+        if alive { // 떠 있는 유튜브 화면에서 영상만 바꿈 (12-28 사용자: 부드럽게 — 안드로이드 1.5.62·PC 와 같게)
+            w.evaluateJavaScript("if(window.__yw){__yw.cmd('load',['\(vid)',\(t)])}else{location.href='\(s)'}", completionHandler: nil)
+            return
+        }
         if let u = URL(string: s) { w.load(URLRequest(url: u)) }
     }
 
+    private var alive = false // 유튜브 화면(pageJS)이 떠 있어 영상만 바꿀 수 있음
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        if webView === web { alive = false } // 새 페이지: 다시 준비(ok)될 때까지
+    }
+
+    // 영상을 닫음: 유튜브 화면은 버리지 않고 멈춰 둠 → 다음 영상은 이 화면에서 바로 (12-28 사용자: 메모리를 조금 더 써도 부드럽게)
     private func close() {
         id = ""
         pending = []
         ready = false
         lastPos = nil
         clip.isHidden = true
-        web?.stopLoading()
-        web?.removeFromSuperview() // 소리가 남지 않게 화면을 버림 (다음에 새로)
-        web = nil
+        guard let web else { return }
+        if alive {
+            web.evaluateJavaScript("try{window.__yw&&__yw.cmd('pause');document.querySelectorAll('video').forEach(function(v){v.pause()})}catch(e){}", completionHandler: nil)
+            return
+        }
+        web.stopLoading()
+        web.removeFromSuperview() // 아직 준비 전이면 버림 (다음에 새로)
+        self.web = nil
     }
 
     private func place(x: Double, y: Double, w: Double, h: Double, vis: Bool, top: Double, vh: Double) {
@@ -341,6 +357,7 @@ final class YwOverlay: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard let d = body as? [String: Any], let data = try? JSONSerialization.data(withJSONObject: d), let s = String(data: data, encoding: .utf8) else { return }
         if (d["ok"] as? Bool) == true, !ready, let web {
             ready = true
+            alive = true
             let p = pending; pending = []
             p.forEach { web.evaluateJavaScript($0, completionHandler: nil) }
         }
@@ -663,13 +680,19 @@ final class YwOverlay: NSObject, WKNavigationDelegate, WKUIDelegate {
     q('.pp').innerHTML = H(paused() ? I.play : I.pause);
     q('.snd').innerHTML = H(muted() ? I.mute : I.snd);
   }
-  var last = '', sized = 0, endSent = false, lastKick = 0;
+  var last = '', sized = 0, endSent = false, lastKick = 0, loadingId = '', loadT = 0;
+  // 지금 플레이어에 들어 있는 영상 번호 (다른 영상으로 바꾸는 중인지 보려고)
+  function curId() { var p = fn('getVideoData'); try { return (p && p.getVideoData().video_id) || ''; } catch (e) { return ''; } }
   setInterval(function () {
     addCss(); mkUi();
     var p = mp(), v = vid();
     if (v && sized < 8) { sized++; window.dispatchEvent(new Event('resize')); } // 플레이어가 새 크기에 맞추게
     // 유튜브가 끝난 뒤 스스로 다음 영상으로 넘어가면: 원래 영상으로 되돌려(처음에서 멈춤) TubeDeck 에 '끝'을 알림
     // → 다음 영상은 TubeDeck 이 목록에서 (12-25: 다시 재생을 누르면 유튜브의 다음 영상이 나오고 주위 내용은 이전 영상이던 것)
+    if (loadingId) { // 앱이 다른 영상으로 바꾸는 중 ('load'): 새 영상이 들어올 때까지 이전 영상 상태는 알리지 않음
+      if (curId() !== loadingId && Date.now() - loadT < 8000) return;
+      loadingId = '';
+    }
     var nowId = (location.search.match(/[?&]v=([\w-]{11})/) || [])[1] || startId;
     if (startId && nowId !== startId) {
       wantPlayUntil = 0;
@@ -693,6 +716,17 @@ final class YwOverlay: NSObject, WKNavigationDelegate, WKUIDelegate {
   window.__yw = {
     cmd: function (c, a) {
       if (c === 'full') { mkUi(); if (ui) ui.classList.toggle('full', !!a); return; }
+      // 같은 유튜브 화면에서 다른 영상으로 (페이지를 다시 열지 않음 — 12-28 사용자: "버벅대는 것보다 부드럽게 이어지는 것이 중요")
+      if (c === 'load') {
+        var nid = a && a[0], ts = (a && +a[1]) || 0;
+        if (!/^[\w-]{11}$/.test(nid || '')) return;
+        var lv = fn('loadVideoById');
+        try { history.replaceState(history.state, '', '/watch?v=' + nid + (ts > 3 ? '&t=' + Math.round(ts) + 's' : '')); } catch (e) { }
+        startId = nid; loadingId = nid; loadT = Date.now(); endSent = false; last = ''; wantPlayUntil = 0;
+        if (lv) lv.loadVideoById({ videoId: nid, startSeconds: ts > 3 ? ts : 0 });
+        else location.replace(location.origin + '/watch?v=' + nid + (ts > 3 ? '&t=' + Math.round(ts) + 's' : ''));
+        return;
+      }
       if (c === 'pip') { if (window.__tdPip) window.__tdPip(); return; }
       if (c === 'play' && (ended() || endSent)) { doSeek(0); endSent = false; }
       if (c === 'play' || c === 'kick') { if (!userMuted) setMuted(false); if (c === 'play') doPlay(); else tryPlay(); } // 앱이 보낸 명령 = 누른 것 → 소리도 이때 켬
