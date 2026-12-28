@@ -115,7 +115,7 @@ final class GkYw {
             if (g != session) return;
             Log.w(TAG, "유튜브 화면 프로세스 끝남 → 다시");
             String old = id;
-            close();
+            destroy();
             if (!old.isEmpty()) open(old, 0);
         });
     }
@@ -125,6 +125,7 @@ final class GkYw {
         public void onConnect(WebExtension.Port p) {
             ui.post(() -> {
                 port = p;
+                alive = false; // 새 페이지: 다시 준비(ok)될 때까지
                 p.setDelegate(new WebExtension.PortDelegate() {
                     @Override public void onPortMessage(Object m, WebExtension.Port pp) {
                         if (m instanceof JSONObject && "yw".equals(((JSONObject) m).optString("t"))) { String j = ((JSONObject) m).optString("j"); ui.post(() -> state(j)); }
@@ -142,15 +143,45 @@ final class GkYw {
         id = vid;
         ready = false;
         pending.clear();
+        openAt = System.currentTimeMillis(); okLogged = false; playLogged = false;
         final String u = "https://www.youtube.com/watch?v=" + vid + (t > 3 ? "&t=" + t + "s" : "");
         reveal(false); // 유튜브 화면이 준비될 때까지(ok) 검게
+        if (alive && port != null) { // 떠 있는 유튜브 화면에서 영상만 바꿈 (12-28 사용자: 부드럽게)
+            Log.i(TAG, "열기 " + vid + " (떠 있는 화면에서 바꿈)");
+            try { port.postMessage(new JSONObject().put("t", "ywc").put("c", "load").put("a", new JSONArray().put(vid).put(t))); return; }
+            catch (Exception e) { Log.w(TAG, "바꾸기: " + e); }
+        }
+        Log.i(TAG, "열기 " + vid + " (페이지 새로)");
+        alive = false;
         final GeckoSession s = session;
         if (Gk.extFailed()) s.loadUri(u); else Gk.whenExt(e -> { if (session == s) s.loadUri(u); }); // 조작 스크립트(확장)가 붙은 뒤에
     }
 
+    private boolean alive; // 유튜브 화면(ywpage.js)이 떠 있어 영상만 바꿀 수 있음
+    private long openAt;
+    private boolean okLogged, playLogged;
+
+    /** 미리 만들어 둠 (첫 영상도 엔진 화면을 만드는 시간 없이) */
+    void warm() { if (view == null) { make(); if (lastPos != null) place(lastPos); } }
+
+    /** 영상을 닫음: 유튜브 화면은 버리지 않고 멈춰 둠 → 다음 영상은 이 화면에서 바로 */
     void close() {
         id = "";
         ready = false;
+        pending.clear();
+        clip.setVisibility(View.INVISIBLE);
+        if (alive && port != null) {
+            try { port.postMessage(new JSONObject().put("t", "ywc").put("c", "pause")); } catch (Exception ignored) { }
+            return;
+        }
+        if (session != null) session.loadUri("about:blank");
+    }
+
+    /** 앱 화면이 없어질 때·화면 프로세스가 죽었을 때: 버림 */
+    void destroy() {
+        id = "";
+        ready = false;
+        alive = false;
         pending.clear();
         port = null;
         clip.setVisibility(View.INVISIBLE);
@@ -216,11 +247,14 @@ final class GkYw {
             if (c.equals("fs") || c.equals("x") || c.equals("rot")) { hostJs.accept("window.__ywCmd&&window.__ywCmd('" + c + "')"); return; }
             if (o.optBoolean("ok") && !ready && view != null) {
                 ready = true;
+                alive = true;
+                if (!okLogged) { okLogged = true; Log.i(TAG, "준비 " + (System.currentTimeMillis() - openAt) + "ms"); }
                 ui.postDelayed(() -> reveal(true), 250);
                 List<JSONObject> p = new ArrayList<>(pending);
                 pending.clear();
                 for (JSONObject m : p) { if (port != null) port.postMessage(m); }
             }
+            if (!playLogged && o.has("p") && !o.optBoolean("p", true)) { playLogged = true; Log.i(TAG, "재생 시작 " + (System.currentTimeMillis() - openAt) + "ms"); }
             // 유튜브 화면이 보낸 글은 다시 만든 JSON 으로만 넘김 (그대로 넣으면 웹 화면에서 코드가 될 수 있음)
             hostJs.accept("window.__ywState&&window.__ywState(" + o.toString() + ")");
         } catch (Exception ignored) { }

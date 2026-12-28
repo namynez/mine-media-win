@@ -174,7 +174,7 @@ public class MainActivity extends Activity {
             }
             @Override public void onCrash() {
                 appLog("Firefox 엔진 화면 프로세스 끝남 → 다시 띄움");
-                if (gyw != null) { gyw.close(); gyw = null; }
+                if (gyw != null) { gyw.destroy(); gyw = null; }
                 final String last = gk.url;
                 ui.postDelayed(() -> { if (gk != null) gk.reopen(last != null && last.startsWith(BASE) ? last : BASE); }, 300);
             }
@@ -227,7 +227,7 @@ public class MainActivity extends Activity {
             @Override
             public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
                 String last = v.getUrl();
-                if (ywo != null) { ywo.close(); ywo = null; }
+                if (ywo != null) { ywo.destroy(); ywo = null; }
                 appLog("WebView 화면 프로세스 종료 (crash=" + d.didCrash() + ") → 다시 띄움");
                 root.removeView(v);
                 v.destroy();
@@ -349,6 +349,12 @@ public class MainActivity extends Activity {
             LoginSync.start(web); // TubeDeck 로그인을 화면의 유튜브(공식 플레이어·유튜브 화면)에도
         }
         if (pendingXfer != null) { Uri u = pendingXfer; pendingXfer = null; ui.postDelayed(() -> doXfer(u), 2500); }
+        // 퍼가기 막힌 영상의 유튜브 화면을 미리 만들어 둠 (첫 영상도 바로, 12-28 사용자: 부드럽게) — 브라우저 모드가 되는 폰만
+        ui.postDelayed(() -> {
+            if (!new Bridge().bmOK()) return;
+            if (gk != null) { if (gyw == null) gyw = new GkYw(this, root, gk.view, this::js, ui); gyw.warm(); }
+            else if (web != null) { if (ywo == null) ywo = new YwOverlay(this, root, web, ui); ywo.warm(); }
+        }, 4000);
     }
 
     /** PC의 TubeDeck에서 로그인 받아 오기 (QR → 브라우저 → 이 앱): 암호문을 받아 열쇠로 풀고 엔진에 넣음 */
@@ -624,7 +630,8 @@ public class MainActivity extends Activity {
         try { unregisterReceiver(finisher); } catch (Exception ignored) { }
         if (tvInline != null) tvInline.stop();
         if (web != null) { web.destroy(); }
-        if (gyw != null) { gyw.close(); gyw = null; }
+        if (ywo != null) { ywo.destroy(); ywo = null; }
+        if (gyw != null) { gyw.destroy(); gyw = null; }
         if (gk != null) { gk.close(); gk = null; }
         if (gkb != null) { gkb.close(); gkb = null; }
         super.onDestroy();

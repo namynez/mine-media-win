@@ -108,6 +108,7 @@ final class YwOverlay {
 
             @Override
             public void onPageStarted(WebView v, String url, android.graphics.Bitmap f) {
+                if (v == web) alive = false; // 새 페이지: ywpage.js 가 다시 준비(ok)될 때까지 영상만 바꾸기는 안 됨
                 if (!AdBlock.supported()) v.evaluateJavascript(js, null); // 시작 스크립트를 못 쓰는 오래된 WebView: 최선으로
             }
 
@@ -124,7 +125,7 @@ final class YwOverlay {
             public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
                 clip.removeView(v);
                 v.destroy();
-                if (web == v) { web = null; String old = id; id = ""; if (!old.isEmpty()) ui.post(() -> open(old, 0)); }
+                if (web == v) { web = null; alive = false; String old = id; id = ""; if (!old.isEmpty()) ui.post(() -> open(old, 0)); }
                 return true;
             }
         });
@@ -149,8 +150,37 @@ final class YwOverlay {
         id = vid;
         ready = false;
         pending.clear();
+        openAt = System.currentTimeMillis(); okLogged = false; playLogged = false;
         reveal(false); // 유튜브 화면이 준비될 때까지(ok) 검게 — 여는 동안 페이지가 바뀌는 모습이 보이지 않게
+        if (alive) { // 12-28 사용자 "부드럽게 이어지는 것이 중요": 떠 있는 유튜브 화면에서 영상만 바꿈 (페이지·WebView 를 새로 만들지 않음)
+            Log.i("TDYw", "열기 " + vid + " (떠 있는 화면에서 바꿈)");
+            web.evaluateJavascript("window.__yw&&__yw.cmd('load',['" + vid + "'," + t + "])", null);
+            return;
+        }
+        Log.i("TDYw", "열기 " + vid + " (페이지 새로)");
         web.loadUrl("https://www.youtube.com/watch?v=" + vid + (t > 3 ? "&t=" + t + "s" : ""));
+    }
+
+    private boolean alive; // 유튜브 화면(ywpage.js)이 떠 있어 영상만 바꿀 수 있음
+    private long openAt;
+    private boolean okLogged, playLogged;
+
+    /** 미리 만들어 둠 (첫 영상도 WebView 를 만드는 시간 없이) */
+    void warm() {
+        if (web != null) return;
+        if (pageJS == null) {
+            new Thread(() -> {
+                String p = "";
+                try { p = fetch("ywpage.js"); } catch (Exception ignored) { }
+                AdBlock.load();
+                final String pp = p;
+                ui.post(() -> { if (pageJS == null) pageJS = pp; warm(); });
+            }, "yw-warm").start();
+            return;
+        }
+        web = make();
+        if (lastPos != null) place(lastPos);
+        web.loadUrl("about:blank");
     }
 
     private static String fetch(String path) throws Exception {
@@ -171,14 +201,19 @@ final class YwOverlay {
         ready = false;
         pending.clear();
         clip.setVisibility(View.INVISIBLE);
-        if (web != null) {
-            WebView w = web;
-            web = null;
-            clip.removeView(w);
-            w.stopLoading();
-            w.loadUrl("about:blank");
-            w.destroy(); // 소리가 남지 않게 버림 (다음에 새로)
+        if (web == null) return;
+        if (alive) { // 버리지 않고 멈춰 둠 → 다음 영상은 이 화면에서 바로 (12-28 사용자: 메모리를 조금 더 써도 부드럽게)
+            web.evaluateJavascript("try{window.__yw&&__yw.cmd('pause');document.querySelectorAll('video').forEach(function(v){v.pause()})}catch(e){}", null);
+            return;
         }
+        web.stopLoading();
+        web.loadUrl("about:blank");
+    }
+
+    /** 앱 화면이 없어질 때: 버림 */
+    void destroy() {
+        close();
+        if (web != null) { WebView w = web; web = null; alive = false; clip.removeView(w); w.stopLoading(); w.destroy(); }
     }
 
     // 웹 화면의 CSS 자리 → 화면 픽셀 (TvInline 과 같은 계산), 위쪽 고정 막대 밑으로 잘라 냄
@@ -231,10 +266,13 @@ final class YwOverlay {
             if (c.equals("fs") || c.equals("x") || c.equals("rot")) { host.evaluateJavascript("window.__ywCmd&&window.__ywCmd('" + c + "')", null); return; }
             if (o.optBoolean("ok") && !ready && web != null) {
                 ready = true;
+                alive = true;
+                if (!okLogged) { okLogged = true; Log.i("TDYw", "준비 " + (System.currentTimeMillis() - openAt) + "ms"); }
                 ui.postDelayed(() -> reveal(true), 250);
                 for (String p : pending) web.evaluateJavascript(p, null);
                 pending.clear();
             }
+            if (!playLogged && o.has("p") && !o.optBoolean("p", true)) { playLogged = true; Log.i("TDYw", "재생 시작 " + (System.currentTimeMillis() - openAt) + "ms"); }
             // 유튜브 화면이 보낸 글은 다시 만든 JSON 으로만 넘김 (그대로 넣으면 웹 화면에서 코드가 될 수 있음)
             host.evaluateJavascript("window.__ywState&&window.__ywState(" + o.toString() + ")", null);
         } catch (Exception ignored) { }
