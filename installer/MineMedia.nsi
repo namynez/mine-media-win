@@ -20,7 +20,7 @@ ${StrStr}
 
 !define APPNAME "MineMedia"
 !define APPTITLE "MineMedia (TubeDeck + MineMusicPlayer + MineImageViewer + PC 리모컨)"
-!define VERSION "2.1.184"
+!define VERSION "2.1.185"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MineMedia"
 
 Name "${APPTITLE}"
@@ -30,7 +30,7 @@ InstallDirRegKey HKLM "Software\MineMedia" "InstallDir"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 BrandingText "MineMedia ${VERSION} · © octopusy"
-VIProductVersion "2.1.184.0"
+VIProductVersion "2.1.185.0"
 VIAddVersionKey /LANG=1042 "ProductName" "${APPTITLE}"
 VIAddVersionKey /LANG=1042 "FileDescription" "TubeDeck · MineMusicPlayer · MineImageViewer · PC 리모컨 설치"
 VIAddVersionKey /LANG=1042 "FileVersion" "${VERSION}"
@@ -451,7 +451,8 @@ SectionGroup "AI 앱 연결 (MineMedia MCP)" SecMCPG
     CreateDirectory "$SMPROGRAMS\MineMedia"
     CreateShortcut "$SMPROGRAMS\MineMedia\Gemini에 연결 (MineMedia).lnk" "${MCP_EXE}" "--register gemini" "${MCP_EXE}" 0 SW_SHOWMINIMIZED
   SectionEnd
-  Section "로컬 AI (음성 명령·받아 적기·사진/영상 AI)" SecAI
+  ; 기본 꺼짐 — 사용자가 고름 (12-28 사용자)
+  Section /o "로컬 AI (음성 명령·받아 적기·사진/영상 AI)" SecAI
     ; 실제 받기는 MineMediaMCP 가 처음 켜질 때 (아래 -mcp 에서 ai-off 표시를 지우거나 남김)
   SectionEnd
 SectionGroupEnd
@@ -578,7 +579,7 @@ SectionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMCPG} "AI 앱(Claude·ChatGPT·Gemini)이 TubeDeck·MineMusic·사진 뷰어와 이 PC의 AI 기능(받아 적기·통역·지켜보기·강의노트·사진 복원 등)을 말로 쓰게 해 줍니다. 쓰지 않는 PC는 고르지 마세요: 아무것도 설치하지 않습니다. 고르면 설치 뒤 시작 메뉴의 'OO에 연결'을 눌러야 연결되고, AI 기능은 처음 쓸 때 실행 환경과 모델(약 65GB)을 받습니다."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMCPClaude} "Claude 데스크톱 앱에 연결 (모든 기능)"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMCPGpt} "ChatGPT 데스크톱 앱의 Codex(로컬) 대화에 연결. 웹·휴대폰 ChatGPT 에서는 쓸 수 없습니다."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecAI} "이 PC 에서 돌리는 AI (음성 명령·이름 부르기, 받아 적기·통역, 사진 복원, 영상 분석, 8523 목소리). 처음 쓸 때 실행 환경과 모델(약 70GB)을 받습니다. 끄면 받지 않고 트레이에도 보이지 않으며, Claude 연결과 다른 기능은 그대로 씁니다."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecAI} "이 PC 에서 돌리는 AI (음성 명령·이름 부르기, 받아 적기·통역, 사진 복원, 영상 분석, 8523 목소리). 기본으로 꺼져 있어요. 고르면 처음 쓸 때 실행 환경과 모델(약 70GB)을 받습니다. 끄면 받지 않고 트레이에도 보이지 않으며, Claude 연결과 다른 기능은 그대로 씁니다."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMCPGem} "Gemini CLI 에 연결. Gemini 웹·휴대폰 앱은 PC 안의 프로그램에 연결할 수 없습니다."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} "바탕 화면에 실행 아이콘을 만듭니다"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
@@ -752,10 +753,13 @@ Function .onInit
   ${Else}
     StrCpy $INSTDIR "$PROGRAMFILES64\MineMedia"
   ${EndIf}
-  ; 로컬 AI: 사용자가 지워 둔 상태(ai-off.json)면 꺼 둠
+  ; 로컬 AI: 처음 설치는 꺼 둠(사용자가 고름, 12-28 사용자). 다시 설치·업데이트는 지금 상태 그대로 —
+  ; 이미 받아 쓰고 있으면(ai 폴더가 있고 ai-off.json 이 없음) 골라 둠, 지워 둔 상태면 꺼 둠
   SetShellVarContext current
-  ${If} ${FileExists} "$LOCALAPPDATA\MineMedia\ai-off.json"
-    !insertmacro UnselectSection ${SecAI}
+  !insertmacro UnselectSection ${SecAI}
+  ${If} ${FileExists} "$LOCALAPPDATA\MineMedia\ai\*.*"
+  ${AndIfNot} ${FileExists} "$LOCALAPPDATA\MineMedia\ai-off.json"
+    !insertmacro SelectSection ${SecAI}
   ${EndIf}
   SetShellVarContext all
   ; AI 앱 연결: 처음 설치면 모두 끔, 다시 설치면 지금 연결된 앱만 골라 둠
