@@ -513,7 +513,10 @@ func fetchAccountInfo() {
 
 // ---------------- 브라우저 프로필에서 쿠키 읽기 (DevTools, 화면 없이) ----------------
 
-func readProfileCookies(prof string) ([]cookie, error) {
+func readProfileCookies(prof string) ([]cookie, error) { return readProfileCookiesAt(prof, "") }
+
+// open: 그 주소를 연 뒤 읽음 ("" 이면 빈 화면). 유튜브를 열면 브라우저가 묶인 로그인(10분짜리 쿠키)을 스스로 새로 받음 → 새 값이 생길 때까지(최대 15초) 기다림
+func readProfileCookiesAt(prof, open string) ([]cookie, error) {
 	b := findAppBrowser()
 	if b == "" {
 		return nil, errors.New("브라우저 없음")
@@ -523,7 +526,7 @@ func readProfileCookies(prof string) ([]cookie, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, b, "--headless=new", "--user-data-dir="+prof, "--remote-debugging-port=0",
-		"--remote-allow-origins=*", "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--mute-audio", "about:blank")
+		"--remote-allow-origins=*", "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--mute-audio", firstNonEmpty(open, "about:blank"))
 	hideWindow(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, err
@@ -551,32 +554,66 @@ func readProfileCookies(prof string) ([]cookie, error) {
 		return nil, err
 	}
 	defer ws.Close()
-	if err := ws.writeText([]byte(`{"id":1,"method":"Storage.getCookies","params":{}}`)); err != nil {
-		return nil, err
-	}
-	ws.SetDeadline(time.Now().Add(20 * time.Second))
-	for {
-		msg, err := ws.readMessage()
-		if err != nil {
+	get := func(id int) ([]cookie, error) {
+		if err := ws.writeText([]byte(fmt.Sprintf(`{"id":%d,"method":"Storage.getCookies","params":{}}`, id))); err != nil {
 			return nil, err
 		}
-		var res struct {
-			ID     int `json:"id"`
-			Result struct {
-				Cookies []cookie `json:"cookies"`
-			} `json:"result"`
-			Error *struct{ Message string } `json:"error"`
+		ws.SetDeadline(time.Now().Add(20 * time.Second))
+		for {
+			msg, err := ws.readMessage()
+			if err != nil {
+				return nil, err
+			}
+			var res struct {
+				ID     int `json:"id"`
+				Result struct {
+					Cookies []cookie `json:"cookies"`
+				} `json:"result"`
+				Error *struct{ Message string } `json:"error"`
+			}
+			if json.Unmarshal(msg, &res) != nil || res.ID != id {
+				continue
+			}
+			if res.Error != nil {
+				return nil, errors.New(res.Error.Message)
+			}
+			return res.Result.Cookies, nil
 		}
-		if json.Unmarshal(msg, &res) != nil || res.ID != 1 {
-			continue
-		}
-		if res.Error != nil {
-			return nil, errors.New(res.Error.Message)
-		}
-		ws.writeText([]byte(`{"id":2,"method":"Browser.close"}`))
-		time.Sleep(800 * time.Millisecond)
-		return res.Result.Cookies, nil
 	}
+	var list []cookie
+	start := time.Now()
+	for id := 1; ; id++ {
+		if open != "" {
+			time.Sleep(700 * time.Millisecond)
+		}
+		if list, err = get(id); err != nil {
+			return nil, err
+		}
+		if open == "" || time.Since(start) > 15*time.Second {
+			break
+		}
+		// 묶인 로그인이면 __Secure-1PSIDRTS 가 새로 생길 때까지, 묶이지 않은 로그인(그 쿠키 없음)이면 4초면 충분
+		now, has, fresh := float64(time.Now().Unix()), false, false
+		for _, c := range list {
+			if c.Name == "__Secure-1PSIDRTS" && strings.HasSuffix(c.Domain, "youtube.com") {
+				has = true
+				fresh = fresh || c.Expires > now+120
+			}
+		}
+		if fresh || (!has && time.Since(start) > 4*time.Second) {
+			break
+		}
+	}
+	ws.writeText([]byte(`{"id":999,"method":"Browser.close"}`))
+	time.Sleep(800 * time.Millisecond)
+	return list, nil
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 // ---- 최소한의 WebSocket 클라이언트 (DevTools 연결용) ----

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -134,6 +135,17 @@ func itPost(ctx context.Context, endpoint string, body map[string]any, auth bool
 
 // noEmptyVD: 로그인 요청에 빈 visitorData 칸을 넣지 않음
 func itPostX(ctx context.Context, endpoint string, body map[string]any, auth, noEmptyVD bool) (map[string]any, error) {
+	j, err := itPostOnce(ctx, endpoint, body, auth, noEmptyVD)
+	// 로그인 요청인데 유튜브가 '로그인 안 됨'으로 답함 → 로그인 창 브라우저에서 새로 받아 한 번 더 (loginrefresh.go)
+	if auth && ((err == nil && ytLoggedOut(j)) || errors.Is(err, errAuthHTTP)) && ctx.Err() == nil && refreshLoginFromBrowser(endpoint) {
+		return itPostOnce(ctx, endpoint, body, auth, noEmptyVD)
+	}
+	return j, err
+}
+
+var errAuthHTTP = errors.New("로그인이 만료되었습니다. 다시 로그인해 주세요")
+
+func itPostOnce(ctx context.Context, endpoint string, body map[string]any, auth, noEmptyVD bool) (map[string]any, error) {
 	if body == nil {
 		body = map[string]any{}
 	}
@@ -199,7 +211,7 @@ func itPostX(ctx context.Context, endpoint string, body map[string]any, auth, no
 		}
 		if auth && (resp.StatusCode == 401 || resp.StatusCode == 403) {
 			markAuthBroken()
-			return nil, fmt.Errorf("로그인이 만료되었습니다. 다시 로그인해 주세요")
+			return nil, errAuthHTTP
 		}
 		return nil, &itError{msg: fmt.Sprintf("유튜브 응답 오류 HTTP %d %s", resp.StatusCode, msg), Body: string(data)}
 	}

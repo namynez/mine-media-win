@@ -15,6 +15,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -83,13 +84,14 @@ func loginSig(list []appCookie) string {
 }
 
 // 창(앱 화면)의 로그인과 맞추기 (12-25 사용자 "응": 양쪽을 맞춤)
-//   win: 창에 지금 있는 youtube.com 쿠키, applied: 창에 마지막으로 넣었거나 받아들인 계정 표시
-//   돌려줌: 이제 창이 가질 표시 · 창에 엔진 것을 넣어야 하는지 · 넣을 것
-//  · 같은 계정: 창에서 바뀐 값(구글이 돌린 것)을 TubeDeck 에 반영
-//  · TubeDeck 이 로그인 안 됨 + 창에서 스스로 로그인함: 창 로그인을 TubeDeck 로그인으로
-//  · 그 밖(TubeDeck 에서 로그인·로그아웃·계정 바꿈): TubeDeck 것을 창으로
-//  · '로그인 정보 함께 보내기' 꺼짐: 창은 따로 (예전에 넣어 준 것만 지움)
-func appLoginSync(win []appCookie, applied string) (string, bool, []appCookie) {
+//
+//	 win: 창에 지금 있는 youtube.com 쿠키, applied: 창에 마지막으로 넣었거나 받아들인 계정 표시
+//	 돌려줌: 이제 창이 가질 표시 · 창에 엔진 것을 넣어야 하는지 · 넣을 것
+//	· 같은 계정: 창에서 바뀐 값(구글이 돌린 것)을 TubeDeck 에 반영
+//	· TubeDeck 이 로그인 안 됨 + 창에서 스스로 로그인함: 창 로그인을 TubeDeck 로그인으로
+//	· 그 밖(TubeDeck 에서 로그인·로그아웃·계정 바꿈): TubeDeck 것을 창으로
+//	· '로그인 정보 함께 보내기' 꺼짐: 창은 따로 (예전에 넣어 준 것만 지움)
+func appLoginSync(src string, win []appCookie, applied string) (string, bool, []appCookie) {
 	var w []appCookie
 	for _, c := range win {
 		if ytCookieDomain(c.Domain) && c.Name != "" {
@@ -106,7 +108,42 @@ func appLoginSync(win []appCookie, applied string) (string, bool, []appCookie) {
 	esig, elist := appLoginCookies()
 	switch {
 	case wsig != "" && wsig == esig:
-		mergeWinCookies(w, false)
+		// 같은 계정: 지난번 맞춘 뒤 창에서 바뀐 값만 TubeDeck 으로, TubeDeck 에서 바뀐 값(새로 받은 로그인 등)은 창으로 (12-30)
+		//   예전: 창 값을 늘 TubeDeck 으로만 → TubeDeck 이 새로 받은 로그인을 창의 옛 값이 15초마다 덮어씀
+		syncMu.Lock()
+		snap := syncSnap[src]
+		syncMu.Unlock()
+		mergeWinChanged(w, snap)
+		esig, elist = appLoginCookies()
+		wv := map[string]string{}
+		for _, c := range w {
+			wv[c.Name+"|"+c.Domain] = c.Value
+		}
+		push := false
+		for _, c := range elist {
+			if v, ok := wv[c.Name+"|"+c.Domain]; !ok || v != c.Value {
+				push = true
+				break
+			}
+		}
+		syncMu.Lock()
+		if push && syncPushAt[src].After(time.Now().Add(-2*time.Minute)) && syncPushSig[src] == listSig(elist) {
+			push = false // 방금 같은 것을 보냈는데 창에 안 들어간 것: 계속 보내지 않음
+		}
+		ns := map[string]string{}
+		if push {
+			for _, c := range elist {
+				ns[c.Name+"|"+c.Domain] = c.Value
+			}
+			syncPushAt[src], syncPushSig[src] = time.Now(), listSig(elist)
+		} else {
+			ns = wv
+		}
+		syncSnap[src] = ns
+		syncMu.Unlock()
+		if push {
+			return esig, true, elist
+		}
 		return esig, false, nil
 	case wsig != "" && wsig != applied && esig == "":
 		mergeWinCookies(w, true)
@@ -116,7 +153,47 @@ func appLoginSync(win []appCookie, applied string) (string, bool, []appCookie) {
 	case wsig == esig:
 		return esig, false, nil
 	}
+	ns := map[string]string{}
+	for _, c := range elist {
+		ns[c.Name+"|"+c.Domain] = c.Value
+	}
+	syncMu.Lock()
+	syncSnap[src] = ns
+	syncMu.Unlock()
 	return esig, true, elist
+}
+
+var (
+	syncMu      sync.Mutex
+	syncSnap    = map[string]map[string]string{} // 창 종류(pc·app) → 지난번 양쪽이 같았던 값
+	syncPushAt  = map[string]time.Time{}
+	syncPushSig = map[string]string{}
+)
+
+func listSig(l []appCookie) string {
+	var p []string
+	for _, c := range l {
+		p = append(p, c.Name+"|"+c.Domain+"="+c.Value)
+	}
+	sort.Strings(p)
+	sum := sha256.Sum256([]byte(strings.Join(p, ";")))
+	return hex.EncodeToString(sum[:8])
+}
+
+// 지난번 맞춘 값(snap)과 다른 창 값만 TubeDeck 으로. snap 이 없으면(앱을 막 켬) 창 값은 받지 않고 TubeDeck 것을 창으로
+func mergeWinChanged(w []appCookie, snap map[string]string) {
+	if snap == nil {
+		return
+	}
+	var ch []appCookie
+	for _, c := range w {
+		if v, ok := snap[c.Name+"|"+c.Domain]; !ok || v != c.Value {
+			ch = append(ch, c)
+		}
+	}
+	if len(ch) > 0 {
+		mergeWinCookies(ch, false)
+	}
 }
 
 // 창의 값으로 TubeDeck 로그인을 고침. fresh: 통째로 바꿈 (창에서 새로 로그인)
@@ -153,7 +230,6 @@ func mergeWinCookies(w []appCookie, fresh bool) {
 	}
 }
 
-
 func registerAppLogin(mux *http.ServeMux) {
 	key := os.Getenv("TD_APPKEY")
 	mux.HandleFunc("/api/applogin", func(w http.ResponseWriter, r *http.Request) {
@@ -172,7 +248,7 @@ func registerAppLogin(mux *http.ServeMux) {
 				http.Error(w, "bad", 400)
 				return
 			}
-			sig, apply, list := appLoginSync(a.Cookies, a.Applied)
+			sig, apply, list := appLoginSync("app", a.Cookies, a.Applied)
 			if list == nil {
 				list = []appCookie{}
 			}

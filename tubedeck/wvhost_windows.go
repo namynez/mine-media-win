@@ -1371,7 +1371,7 @@ func wvLoginSync(w *wvWin) {
 				wvRel(unsafe.Pointer(c))
 			}
 		}()
-		sig, apply, list := appLoginSync(win, wvApplied)
+		sig, apply, list := appLoginSync("pc", win, wvApplied)
 		if apply {
 			for _, c := range have { // 창의 예전 유튜브 로그인 지우고
 				cm.DeleteCookie(c)
