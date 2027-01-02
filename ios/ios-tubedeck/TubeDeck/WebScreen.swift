@@ -119,6 +119,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         guard let u = action.request.url else { return decisionHandler(.allow) }
         let local = u.host == "127.0.0.1" || u.host == "localhost" || u.scheme == "about" || u.scheme == "blob" || u.scheme == "data"
         if !local && action.targetFrame?.isMainFrame != false && (u.scheme == "http" || u.scheme == "https") {
+            if case let (id, t)? = tdYouTubeID(u) { tdOpenInApp(webView, id, t); return decisionHandler(.cancel) } // 유튜브 영상은 유튜브 앱이 아니라 TubeDeck 에서 (01-02 사용자)
             UIApplication.shared.open(u)
             return decisionHandler(.cancel)
         }
@@ -127,7 +128,11 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
 
     // window.open
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let u = action.request.url { if u.host == "127.0.0.1" { webView.load(action.request) } else { UIApplication.shared.open(u) } }
+        if let u = action.request.url {
+            if u.host == "127.0.0.1" { webView.load(action.request) }
+            else if case let (id, t)? = tdYouTubeID(u) { tdOpenInApp(webView, id, t) } // 유튜브 플레이어의 추천·끝 화면·'유튜브에서 보기' 등
+            else { UIApplication.shared.open(u) }
+        }
         return nil
     }
 
@@ -279,4 +284,27 @@ extension WebController {
             send(out.isEmpty && sent == 0 ? "window.__gapDone&&window.__gapDone(\(k),null,'소리 없음')" : "window.__gapDone&&window.__gapDone(\(k),'\(out)','')")
         }
     }
+}
+
+// 유튜브 영상 주소면 (영상 id, 시작 초) — PC wvYouTubeID 와 같게
+func tdYouTubeID(_ u: URL) -> (String, Int)? {
+    guard var h = u.host?.lowercased() else { return nil }
+    for p in ["www.", "m."] where h.hasPrefix(p) { h.removeFirst(p.count) }
+    let q = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    if q.contains(where: { $0.name == "tdext" }) { return nil } // 회원 가입 등 일부러 유튜브로 보내는 것
+    var id = ""
+    if h == "youtu.be" { id = u.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
+    else if h == "youtube.com" || h == "youtube-nocookie.com" || h == "music.youtube.com" {
+        let parts = u.path.split(separator: "/").map(String.init)
+        if u.path == "/watch" { id = q.first(where: { $0.name == "v" })?.value ?? "" }
+        else if parts.count == 2 && ["shorts", "embed", "live"].contains(parts[0]) { id = parts[1] }
+    }
+    guard id.count == 11, id.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil else { return nil }
+    let ts = (q.first(where: { $0.name == "t" })?.value ?? "").replacingOccurrences(of: "s", with: "")
+    return (id, Int(ts) ?? 0)
+}
+
+// TubeDeck 화면에서 그 영상 열기
+func tdOpenInApp(_ web: WKWebView?, _ id: String, _ t: Int) {
+    web?.evaluateJavaScript("location.hash='#/watch/\(id)'" + (t > 0 ? "+'?t=\(t)'" : ""), completionHandler: nil)
 }

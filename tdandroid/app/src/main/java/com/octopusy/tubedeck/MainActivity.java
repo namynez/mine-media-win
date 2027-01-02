@@ -434,6 +434,12 @@ public class MainActivity extends Activity {
         else ui.postDelayed(screenOff, 60_000);
     }
 
+    // 유튜브 화면(퍼가기 막힌 영상) 안에서 다른 영상(추천·끝 화면 등)을 누르면 유튜브 앱이 아니라 TubeDeck 에서 (01-02 사용자)
+    void openInApp(String id) {
+        if (id == null || !id.matches("[A-Za-z0-9_-]{11}")) return;
+        ui.post(() -> { appLog("유튜브 화면 링크 → TubeDeck 에서 열기 " + id); js("location.hash='#/watch/" + id + "'"); });
+    }
+
     private void js(String code) { if (gk != null) gk.js(code, null); else if (web != null) web.evaluateJavascript(code, null); }
 
     @Override
@@ -568,7 +574,7 @@ public class MainActivity extends Activity {
     }
 
     static String youtubeId(String s) {
-        if (s == null) return null;
+        if (s == null || s.contains("tdext=1")) return null; // 회원 가입 등 일부러 유튜브로 보내는 것
         Matcher m = Pattern.compile("(?:youtu\\.be/|[?&]v=|/shorts/|/live/|/embed/)([A-Za-z0-9_-]{11})").matcher(s);
         return m.find() ? m.group(1) : null;
     }

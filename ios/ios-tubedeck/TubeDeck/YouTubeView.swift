@@ -367,6 +367,7 @@ final class YwOverlay: NSObject, WKNavigationDelegate, WKUIDelegate {
     // 유튜브 안에서 다른 곳으로 가는 것: 유튜브·구글(로그인 등)은 이 화면에서, 그 밖은 사파리로
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let u = action.request.url, let h = u.host, action.targetFrame?.isMainFrame != false else { return decisionHandler(.allow) }
+        if case let (v, t)? = tdYouTubeID(u), v != id { tdOpenInApp(host, v, t); return decisionHandler(.cancel) } // 다른 영상(추천 등)은 TubeDeck 에서 (01-02 사용자)
         let ok = h.hasSuffix("youtube.com") || h.hasSuffix("google.com") || h.hasSuffix("gstatic.com") || h.hasSuffix("googlevideo.com")
         if !ok && (u.scheme == "http" || u.scheme == "https") { UIApplication.shared.open(u); return decisionHandler(.cancel) }
         decisionHandler(.allow)
@@ -377,7 +378,10 @@ final class YwOverlay: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let u = action.request.url { UIApplication.shared.open(u) }
+        if let u = action.request.url {
+            if case let (v, t)? = tdYouTubeID(u) { tdOpenInApp(host, v, t) } // 새 창으로 여는 영상도 TubeDeck 에서
+            else { UIApplication.shared.open(u) }
+        }
         return nil
     }
 

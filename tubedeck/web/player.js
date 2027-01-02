@@ -1268,7 +1268,7 @@ class Player {
     const a = e.querySelector('.ea'); a.innerHTML = '';
     const b = document.createElement('button'); b.className = 'btn sm white';
     b.innerHTML = ic('open') + (window.TDAndroid ? '유튜브 앱에서 보기·가입' : '유튜브에서 보기·가입');
-    b.onclick = (ev) => { ev.stopPropagation(); window.open('https://www.youtube.com/watch?v=' + id, '_blank'); };
+    b.onclick = (ev) => { ev.stopPropagation(); window.open('https://www.youtube.com/watch?v=' + id + '&tdext=1', '_blank'); /* tdext: 앱이 TubeDeck 으로 돌리지 않고 유튜브로 */ };
     a.appendChild(b);
     // 안드로이드: 유튜브 앱에서만 · PC 로그인 안 함: 멤버십 계정으로 로그인하면 여기서도 · PC 로그인했는데 안 됨: 엔진이 알려 준 이유
     const android = !!(window.TDAndroid || m.android);

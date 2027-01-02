@@ -84,12 +84,18 @@ final class GkYw {
             public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession g, LoadRequest r) {
                 Uri u = Uri.parse(r.uri);
                 String h = u.getHost() == null ? "" : u.getHost(), sc = u.getScheme() == null ? "" : u.getScheme();
+                String vid = MainActivity.youtubeId(r.uri);
+                if (vid != null && !vid.equals(id) && (h.endsWith("youtube.com") || h.equals("youtu.be"))) { act.openInApp(vid); return GeckoResult.deny(); } // 다른 영상은 TubeDeck 에서
                 if (!sc.startsWith("http") || h.endsWith("youtube.com") || h.endsWith("google.com") || h.endsWith("gstatic.com") || h.endsWith("googlevideo.com")) return GeckoResult.allow();
                 ui.post(() -> { try { act.startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { } });
                 return GeckoResult.deny();
             }
             @Override
-            public GeckoResult<GeckoSession> onNewSession(GeckoSession g, String uri) { return null; }
+            public GeckoResult<GeckoSession> onNewSession(GeckoSession g, String uri) { // 새 창: 유튜브 영상이면 TubeDeck 에서
+                String vid = MainActivity.youtubeId(uri);
+                if (vid != null) act.openInApp(vid);
+                return null;
+            }
         });
         s.setContentDelegate(new GeckoSession.ContentDelegate() {
             @Override public void onCrash(GeckoSession g) { restart(g); }

@@ -749,7 +749,7 @@ func wvYouTubeID(u string) (string, int) {
 			id = p[1]
 		}
 	}
-	if !reVideoID.MatchString(id) {
+	if !reVideoID.MatchString(id) || pu.Query().Has("tdext") { // tdext: 회원 가입 등 일부러 유튜브로 보내는 것
 		return "", 0
 	}
 	t := 0

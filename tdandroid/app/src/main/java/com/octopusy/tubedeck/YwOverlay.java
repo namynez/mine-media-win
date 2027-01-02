@@ -116,6 +116,8 @@ final class YwOverlay {
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
                 String h = u.getHost() == null ? "" : u.getHost();
+                String vid = MainActivity.youtubeId(u.toString());
+                if (vid != null && !vid.equals(id) && (h.endsWith("youtube.com") || h.equals("youtu.be"))) { act.openInApp(vid); return true; } // 다른 영상은 TubeDeck 에서
                 if (h.endsWith("youtube.com") || h.endsWith("google.com") || h.endsWith("gstatic.com") || h.endsWith("googlevideo.com")) return false;
                 try { act.startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
                 return true;
